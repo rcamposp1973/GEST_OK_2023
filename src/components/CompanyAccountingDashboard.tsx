@@ -3048,6 +3048,9 @@ export default function CompanyAccountingDashboard({
 
       await fetchData();
 
+      // XML de los documentos (para verlos en PDF): se descargan solos en segundo plano y quedan guardados en Gest_OK
+      descargarXmlEnSegundoPlano(fetchedDocs, selectedRcvPeriod);
+
       alert(
         ` ¡Rescate RCV vía API SII Exitoso!\n\n` +
         `• Período rescatado: ${selectedRcvPeriod}\n` +
@@ -3896,6 +3899,35 @@ export default function CompanyAccountingDashboard({
     }
   };
   const liberarContabilizacionRcv = (docId: string) => { contabilizandoRcv.current.delete(docId); };
+
+  // Descarga automática de XML (emitidos y recibidos) de los meses de emisión de los documentos sincronizados.
+  // Corre en segundo plano: el SII entrega de a 20 documentos, así que puede tardar algunos minutos.
+  const [avisoXml, setAvisoXml] = useState('');
+  const descargarXmlEnSegundoPlano = async (docs: any[], periodoRcv: string) => {
+    const conXml = (t: any) => TIPOS_DTE_CON_XML.has(String(t));
+    const pares = new Map<string, { y: number; m: number; origen: 'emitidos' | 'recibidos' }>();
+    const [py, pm] = periodoRcv.split('-').map(Number);
+    const limite = `${pm <= 2 ? py - 1 : py}-${String(((pm - 3 + 12) % 12) + 1).padStart(2, '0')}`; // hasta 2 meses antes del período
+    for (const d of docs || []) {
+      if (!conXml(d.tipoDoc ?? d.tipoDocumento)) continue;
+      const per = String(d.fechaEmision || '').slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(per) || per > periodoRcv || per < limite) continue;
+      const origen = d.tipoRegistro === 'Venta' ? 'emitidos' : 'recibidos';
+      const [y, m] = per.split('-').map(Number);
+      pares.set(`${per}|${origen}`, { y, m, origen });
+    }
+    if (!pares.size) return;
+    let total = 0; const fallas: string[] = [];
+    for (const [k, p] of pares) {
+      setAvisoXml(`Descargando XML ${p.origen} ${k.split('|')[0]} desde el SII…`);
+      try {
+        const r = await consultarSiiDirecto({ studyId, companyId: company.id, accion: 'xml', year: p.y, month: p.m, origen: p.origen });
+        if (r?.success) total += Number(r.cantidad) || 0; else fallas.push(`${k.split('|')[0]} ${p.origen}`);
+      } catch { fallas.push(`${k.split('|')[0]} ${p.origen}`); }
+    }
+    setAvisoXml(`XML guardados: ${total} documento(s).${fallas.length ? ` No se pudo en: ${fallas.join(', ')} (reintenta desde "Documentos recibidos/emitidos (XML)").` : ' Ya puedes verlos con el botón "Ver".'}`);
+    setTimeout(() => setAvisoXml(''), 15000);
+  };
 
   // Ver la versión impresa del DTE (XML descargado del SII y guardado en dteXml) desde la fila del RCV
   const verXmlDocumentoRcv = async (docItem: any, rutEmisor: string) => {
@@ -10126,6 +10158,12 @@ export default function CompanyAccountingDashboard({
       )}</PestanaViva>}
 
       {/* TAB: DECLARACIONES JURADAS SII (DDJJ RENTA) */}
+      {avisoXml && (
+        <div className="fixed bottom-4 right-4 z-[90] max-w-sm bg-white border border-teal-200 shadow-lg rounded-xl px-4 py-3 text-xs text-slate-700 flex items-start gap-2">
+          <span className="text-teal-600 font-bold">XML</span><span className="flex-1">{avisoXml}</span>
+          <button onClick={() => setAvisoXml('')} className="text-slate-400 hover:text-slate-700">✕</button>
+        </div>
+      )}
       {pestanaViva('rentaAnual') && <PestanaViva visible={activeTab === 'rentaAnual'}>{(
         !gestRtaActivoEmpresa ? (
           <div className="max-w-xl mx-auto mt-10 bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-2">

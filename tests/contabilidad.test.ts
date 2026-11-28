@@ -543,4 +543,25 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     { startDate: '2025-11-01', endDate: null, baseSalary: 900000 } ] };
   ok('Sueldos: el sueldo vigente depende del mes (subir en noviembre no cambia meses anteriores)', PC.sueldoVigenteDelPeriodo(emp, '2025-06') === 800000 && PC.sueldoVigenteDelPeriodo(emp, '2025-11') === 900000 && PC.sueldoVigenteDelPeriodo({ baseSalary: 500000 } as any, '2025-03') === 500000);
 }
+{ // Facturador gratuito — fase 1 (sólo vista previa)
+  const P = await import('../api/sii/portal');
+  const t = P.totalesFactura([{ nombre: 'A', cantidad: 3, precio: 3333 }, { nombre: 'B', cantidad: 1, precio: 10000, descuentoPct: 10 }]);
+  ok('Factura SII: totales como el formulario (neto, IVA redondeado)', t.lineas[0] === 9999 && t.lineas[1] === 9000 && t.neto === 18999 && t.iva === 3610 && t.total === 22609);
+  const base: any = { tipo: '33', fecha: '2026-11-28', formaPago: '1', ciudadEmisor: 'Santiago', receptor: { rut: '76.293.672-0', razonSocial: 'X SpA', giro: 'Servicios', direccion: 'Calle 1', comuna: 'Ñuñoa', ciudad: 'Santiago' }, items: [{ nombre: 'Asesoría', cantidad: 1, precio: 100000 }] };
+  ok('Factura SII: datos completos pasan la validación', P.validarFactura(base).length === 0);
+  const malo = P.validarFactura({ ...base, ciudadEmisor: '', receptor: { ...base.receptor, rut: '76.293.672-1', giro: '' }, items: [] });
+  ok('Factura SII: valida con las palabras del SII', malo.includes('Debe ingresar Ciudad del contribuyente emisor.') && malo.some(m => /RUT del receptor/.test(m)) && malo.some(m => /Giro del contribuyente receptor/.test(m)) && malo.some(m => /primer item/.test(m)));
+  ok('Factura SII: dígito verificador', P.dvRut('76293672') === '0' && P.dvRut('11111111') === '1');
+  ok('Factura SII: cuerpo en windows-1252 (ñ, tildes, comillas)', P.cuerpoLatin1([['G', 'Diseño gráfico'], ['Q', '‘a’ & b']]) === 'G=Dise%F1o+gr%E1fico&Q=%91a%92+%26+b');
+  const form = P.htmlFormulario('<form name="OTRO"><input name="z"></form><FORM NAME="VIEW_EFXP" action="x"><input type="hidden" name="PTDC_CODIGO" value="33"><input type=text name=EFXP_RZN_SOC value=""><input type="checkbox" name="DESCRIP_01"><input type="checkbox" name="C2" checked><input type="button" name="Button_Update" value="Validar"><select name="EFXP_FMA_PAGO"><option value="1">Contado<option value="2" selected>Crédito</select><textarea name="T">a &amp; b</textarea></form>', 'VIEW_EFXP');
+  const c = P.camposFormulario(form);
+  ok('Factura SII: lee el formulario como un navegador', c.map(x => `${x.nombre}=${x.valor}`).join('|') === 'PTDC_CODIGO=33|EFXP_RZN_SOC=|C2=on|EFXP_FMA_PAGO=2|T=a & b');
+  ok('Factura SII: lee el rechazo del SII', P.alertaSii("<title>Redireccionando</title><script>alert('Debe ingresar Ciudad\\nOtro\\n');window.history.go(-1)</script>") === 'Debe ingresar Ciudad | Otro');
+  const js = P.valoresAsignadosPorJs("document.VIEW_EFXP.EFXP_GIRO_EMIS.value = 'ASESORIAS CONTABLES';\nf.elements['EFXP_DIR_ORIGEN'].value=\"AV. SIEMPRE VIVA 742\";", ['EFXP_GIRO_EMIS', 'EFXP_DIR_ORIGEN', 'EFXP_ACTECO']);
+  ok('Factura SII: datos del emisor que pone el JS de la página', js.EFXP_GIRO_EMIS === 'ASESORIAS CONTABLES' && js.EFXP_DIR_ORIGEN === 'AV. SIEMPRE VIVA 742' && !('EFXP_ACTECO' in js));
+  ok('Factura SII: RUT del emisor del recuadro', P.rutEmisorDelFormulario('<div class="well well-sm"><strong>Rut 76.192.083-9</strong> FACTURA') === '76192083-9');
+  let bloqueado = false;
+  try { await new P.SesionSii().pedir('https://www1.sii.cl/cgi-bin/Portal001/mipeGenXMLFirma.cgi', { method: 'POST', body: 'x=1' }); } catch (e: any) { bloqueado = /Bloqueado/.test(e?.message || ''); }
+  ok('Factura SII: firmar/emitir está bloqueado (no sale ninguna petición)', bloqueado);
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

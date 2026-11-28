@@ -5,8 +5,9 @@
 //   - f29:   F29 presentados del año (folio, fecha, monto, estado)
 //
 // Contratos del portal tomados de proyectos de código abierto con licencia MIT que los observaron en vivo:
-// albertomarturelo/sii (docs/sii-contract: auth-login, rcv, bte, f29) y crilam/mcp-sii. Solo lectura:
+// albertomarturelo/sii (docs/sii-contract: auth-login, rcv, bte, f29, dte-mipyme) y crilam/mcp-sii. Solo lectura:
 // nunca declara, firma ni emite nada.
+//   - factura_preview: arma una factura en el facturador gratuito y trae la VISTA PREVIA del SII (fase 1, sin emitir).
 import type { IncomingMessage, ServerResponse } from 'http';
 import crypto from 'crypto';
 import { getApps, initializeApp, cert } from 'firebase-admin/app';
@@ -104,7 +105,11 @@ const LOGIN_POST = `https://${LOGIN_HOST}/cgi_AUT2000/CAutInicio.cgi`;
 
 export class ErrorSii extends Error { constructor(msg: string, public tipo: 'CLAVE' | 'SESION' | 'ESPERA' | 'PORTAL' = 'PORTAL') { super(msg); } }
 
-interface Respuesta { url: string; status: number; tipo: string; texto: string }
+interface Respuesta { url: string; status: number; tipo: string; texto: string; bytes: Uint8Array }
+
+/** FASE 1 del facturador: estas páginas del SII firman, emiten o graban documentos. Gest_OK NO las llama nunca
+ *  (ni siquiera si el SII redirige a ellas): emitir es irreversible y requiere autorización expresa (fase 2). */
+const URL_PROHIBIDA = /mipeGenXMLFirma|mipeGrabaBorrador|mipeEliminaBorrador|mipeEnvia|mipeFirma|GenXMLFirma/i;
 
 function decodificar(buf: ArrayBuffer, tipo: string): string {
   const bytes = new Uint8Array(buf);
@@ -121,6 +126,7 @@ export class SesionSii {
   async pedir(url: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}): Promise<Respuesta> {
     let actual = url, metodo = init.method || 'GET', cuerpo = init.body, cab = { ...(init.headers || {}) };
     for (let salto = 0; salto <= 10; salto++) {
+      if (URL_PROHIBIDA.test(actual)) throw new ErrorSii('Bloqueado: Gest_OK no firma ni emite documentos en el SII en esta etapa.');
       const h = new Headers();
       for (const [k, v] of Object.entries({ ...NAVEGADOR, ...cab })) h.set(k, v);
       const galletas = this.frasco.cabecera(actual);
@@ -138,10 +144,11 @@ export class SesionSii {
         continue;
       }
       const tipo = r.headers.get('content-type') || '';
-      const texto = decodificar(await r.arrayBuffer(), tipo);
+      const buf = await r.arrayBuffer();
+      const texto = /pdf|octet-stream/i.test(tipo) ? '' : decodificar(buf, tipo);
       // Sesión vencida: el SII responde una página chica que solo redirige por JS al login
       const stub = texto.length < 1500 && /location\.(replace|href)\s*\(?\s*['"]https?:\/\/zeusr\.sii\.cl/i.test(texto);
-      return { url: stub ? LOGIN_PAGINA : actual, status: r.status, tipo, texto };
+      return { url: stub ? LOGIN_PAGINA : actual, status: r.status, tipo, texto, bytes: new Uint8Array(buf) };
     }
     throw new ErrorSii('Demasiadas redirecciones del SII.');
   }
@@ -582,6 +589,285 @@ export async function leerXmlEmitidos(s: SesionSii, rutEmpresa: string, anio: nu
   return { documentos: [...unicos.values()], pendientes };
 }
 
+// ─────────────────────────── Factura en el facturador gratuito (Portal MIPYME) — FASE 1 ───────────────────────────
+// Sólo arma el documento y pide al SII su VISTA PREVIA (PDF timbrado "VISTA PREVIA / DOCUMENTO NO VALIDO", sin folio).
+// Nunca firma, graba ni emite: las páginas que lo hacen están bloqueadas en SesionSii.pedir (URL_PROHIBIDA).
+// Contrato observado en vivo y documentado con licencia MIT en albertomarturelo/sii (docs/sii-contract/dte-mipyme.md).
+const MIPE_STATIC = 'https://www1.sii.cl/Portal001';
+const FORM_FACTURA = `${MIPE}/mipeGenFacEx.cgi`;
+const CAMPOS_EMISOR = ['EFXP_RZN_SOC', 'EFXP_GIRO_EMIS', 'EFXP_ACTECO', 'EFXP_DIR_ORIGEN', 'EFXP_CMNA_ORIGEN', 'EFXP_CIUDAD_ORIGEN', 'EFXP_CDG_SII_SUCUR', 'EFXP_EMAIL_EMISOR', 'EFXP_FONO_EMISOR'];
+
+export interface FacturaItem { nombre: string; descripcion?: string; cantidad: number; unidad?: string; precio: number; descuentoPct?: number }
+export interface FacturaEntrada {
+  tipo: '33'; fecha: string; formaPago: '1' | '2' | '3'; ciudadEmisor: string;
+  receptor: { rut: string; razonSocial: string; giro: string; direccion: string; comuna: string; ciudad: string; contacto?: string };
+  items: FacturaItem[];
+}
+
+/** Cuenta los montos igual que el formulario del SII: subtotal por línea redondeado, IVA = round(neto × 19%). */
+export function totalesFactura(items: FacturaItem[]) {
+  const lineas = items.map(it => {
+    const bruto = (Number(it.cantidad) || 0) * (Number(it.precio) || 0);
+    return Math.round(bruto - bruto * (Number(it.descuentoPct) || 0) / 100);
+  });
+  const neto = lineas.reduce((a, b) => a + b, 0);
+  const iva = Math.round(neto * 0.19);
+  return { lineas, neto, iva, total: neto + iva };
+}
+
+/** Valida lo que el SII exigiría, con sus mismas palabras cuando se conocen. Devuelve la lista de faltas. */
+export function validarFactura(f: FacturaEntrada): string[] {
+  const e: string[] = [];
+  const r = f.receptor || ({} as any);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.fecha || '')) e.push('Falta la fecha de emisión.');
+  if (!String(f.ciudadEmisor || '').trim()) e.push('Debe ingresar Ciudad del contribuyente emisor.');
+  const pr = partirRut(r.rut || '');
+  if (!pr.cuerpo || !pr.dv || dvRut(pr.cuerpo) !== pr.dv) e.push('El RUT del receptor no es válido.');
+  if (!String(r.razonSocial || '').trim()) e.push('Debe ingresar la razón social del receptor.');
+  if (!String(r.giro || '').trim()) e.push('Debe ingresar el campo : Giro del contribuyente receptor.');
+  if (!String(r.direccion || '').trim()) e.push('Debe ingresar la dirección del receptor.');
+  if (!String(r.comuna || '').trim()) e.push('Debe ingresar la comuna del receptor.');
+  if (!String(r.ciudad || '').trim()) e.push('Debe ingresar la ciudad del receptor.');
+  if (!Array.isArray(f.items) || !f.items.length) e.push('Debe ingresar nombre del primer item del detalle.');
+  if ((f.items || []).length > 10) e.push('El facturador gratuito admite hasta 10 líneas de detalle.');
+  (f.items || []).forEach((it, i) => {
+    if (!String(it.nombre || '').trim()) e.push(`Línea ${i + 1}: falta el nombre del producto o servicio.`);
+    if (!(Number(it.cantidad) > 0)) e.push(`Línea ${i + 1}: la cantidad debe ser mayor que cero.`);
+    if (!(Number(it.precio) > 0)) e.push(`Línea ${i + 1}: el precio debe ser mayor que cero.`);
+    const d = Number(it.descuentoPct) || 0; if (d < 0 || d >= 100) e.push(`Línea ${i + 1}: el descuento debe estar entre 0 y 99%.`);
+  });
+  return e;
+}
+
+export function dvRut(cuerpo: string): string {
+  let suma = 0, m = 2;
+  for (let i = cuerpo.length - 1; i >= 0; i--) { suma += Number(cuerpo[i]) * m; m = m === 7 ? 2 : m + 1; }
+  const r = 11 - (suma % 11);
+  return r === 11 ? '0' : r === 10 ? 'K' : String(r);
+}
+
+const desEscapar = (v: string) => v.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+  .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&amp;/g, '&');
+const atributo = (tag: string, nombre: string): string | undefined => {
+  const m = new RegExp(`\\s${nombre}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag);
+  return m ? desEscapar(m[1] ?? m[2] ?? m[3] ?? '') : undefined;
+};
+const tieneAtributo = (tag: string, nombre: string) => new RegExp(`\\s${nombre}(?:\\s|=|>|/)`, 'i').test(tag);
+
+/** HTML de un formulario por nombre (el SII a veces no lo cierra: se toma hasta el próximo <form o el final). */
+export function htmlFormulario(html: string, nombre: string): string {
+  const ini = new RegExp(`<form[^>]*name\\s*=\\s*["']?${nombre}["']?[^>]*>`, 'i').exec(html);
+  if (!ini) return '';
+  const resto = html.slice(ini.index);
+  const fin = resto.search(/<\/form>/i);
+  return fin > 0 ? resto.slice(0, fin) : resto;
+}
+
+/** Campos de un formulario tal como los enviaría un navegador (inputs, selects y textareas; casillas sólo si están marcadas). */
+export function camposFormulario(form: string): { nombre: string; valor: string; tipo: string }[] {
+  const out: { nombre: string; valor: string; tipo: string }[] = [];
+  const re = /<input\b[^>]*>|<select\b[^>]*>[\s\S]*?<\/select>|<textarea\b[^>]*>[\s\S]*?<\/textarea>/gi;
+  for (let m = re.exec(form); m; m = re.exec(form)) {
+    const t = m[0];
+    const tag = /^<[^>]*>/.exec(t)![0];
+    const nombre = atributo(tag, 'name');
+    if (!nombre) continue;
+    if (/^<input/i.test(t)) {
+      const tipo = (atributo(tag, 'type') || 'text').toLowerCase();
+      if (['button', 'submit', 'reset', 'image', 'file'].includes(tipo)) continue;
+      if ((tipo === 'checkbox' || tipo === 'radio') && !tieneAtributo(tag, 'checked')) continue;
+      out.push({ nombre, valor: atributo(tag, 'value') ?? (tipo === 'checkbox' ? 'on' : ''), tipo });
+    } else if (/^<select/i.test(t)) {
+      const ops = [...t.matchAll(/<option\b([^>]*)>([^<]*)/gi)];
+      const elegido = ops.find(o => /\sselected/i.test(' ' + o[1])) || ops[0];
+      const valor = elegido ? (atributo('<x ' + elegido[1] + '>', 'value') ?? elegido[2].trim()) : '';
+      out.push({ nombre, valor, tipo: 'select' });
+    } else {
+      out.push({ nombre, valor: desEscapar(t.replace(/^<[^>]*>/, '').replace(/<\/textarea>$/i, '')), tipo: 'textarea' });
+    }
+  }
+  return out;
+}
+
+/** Mensaje de rechazo del SII: página "Redireccionando" con alert('…') y history.go(-1). */
+export function alertaSii(html: string): string | null {
+  if (!/Redireccionando|history\.go\(-1\)|history\.back/i.test(html)) return null;
+  const raw = /alert\(\s*['"]([\s\S]*?)['"]\s*\)/.exec(html)?.[1];
+  return raw ? raw.replace(/\\n/g, ' | ').replace(/\s*\|\s*$/, '').replace(/\s+/g, ' ').trim() : null;
+}
+
+/** Cuerpo x-www-form-urlencoded en windows-1252, el juego de caracteres de las páginas del portal (si no, "Diseño" llega como "DiseÃ±o"). */
+const CP1252: Record<number, number> = { 0x20ac: 0x80, 0x201a: 0x82, 0x0192: 0x83, 0x201e: 0x84, 0x2026: 0x85, 0x2020: 0x86, 0x2021: 0x87, 0x02c6: 0x88, 0x2030: 0x89,
+  0x0160: 0x8a, 0x2039: 0x8b, 0x0152: 0x8c, 0x017d: 0x8e, 0x2018: 0x91, 0x2019: 0x92, 0x201c: 0x93, 0x201d: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97,
+  0x02dc: 0x98, 0x2122: 0x99, 0x0161: 0x9a, 0x203a: 0x9b, 0x0153: 0x9c, 0x017e: 0x9e, 0x0178: 0x9f };
+export function cuerpoLatin1(campos: Iterable<readonly [string, string]>): string {
+  const enc = (raw: string) => {
+    let o = '';
+    for (const ch of raw) {
+      const c = ch.codePointAt(0) ?? 0;
+      if (/[A-Za-z0-9*\-._]/.test(ch)) o += ch;
+      else if (ch === ' ') o += '+';
+      else { const b = c <= 0xff ? c : CP1252[c]; o += b === undefined ? encodeURIComponent(`&#${c};`) : `%${b.toString(16).toUpperCase().padStart(2, '0')}`; }
+    }
+    return o;
+  };
+  return [...campos].map(([k, v]) => `${enc(k)}=${enc(v)}`).join('&');
+}
+
+/** Registro de diagnóstico en los logs del servidor, en trozos (los logs cortan líneas largas). Nunca incluye claves ni cookies. */
+function diag(etiqueta: string, texto: string, max = 12) {
+  const t = String(texto || '');
+  const n = Math.min(max, Math.ceil(t.length / 3000) || 1);
+  for (let i = 0; i < n; i++) console.log(`[mipe-diag] ${etiqueta} ${i + 1}/${n}: ${t.slice(i * 3000, (i + 1) * 3000)}`);
+}
+/** Trozos del HTML/JS alrededor de cada palabra buscada. */
+function contextos(texto: string, palabras: string[], radio = 400, porPalabra = 3): string {
+  const out: string[] = [];
+  for (const p of palabras) {
+    let desde = 0;
+    for (let k = 0; k < porPalabra; k++) {
+      const i = texto.indexOf(p, desde);
+      if (i < 0) break;
+      out.push(`«${p}» …${texto.slice(Math.max(0, i - radio), i + radio).replace(/\s+/g, ' ')}…`);
+      desde = i + p.length;
+    }
+  }
+  return out.join('\n');
+}
+
+/** Valores del emisor que el JavaScript de la página asigna a los campos (`campo.value = "…"`, `["campo"].value='…'`). */
+export function valoresAsignadosPorJs(js: string, campos: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const c of campos) {
+    const re = new RegExp(`(?:\\b${c}\\b|['"]${c}['"]\\s*\\])\\s*(?:\\)\\s*)?\\.value\\s*=\\s*(['"])((?:\\\\.|(?!\\1)[^\\\\])*)\\1`, 'g');
+    for (let m = re.exec(js); m; m = re.exec(js)) { const v = m[2].replace(/\\(.)/g, '$1').trim(); if (v) { out[c] = v; break; } }
+  }
+  return out;
+}
+
+/** RUT del emisor del recuadro del documento (`<strong>Rut 76192083-9</strong> FACTURA ELECTRÓNICA`). */
+export function rutEmisorDelFormulario(html: string): string {
+  const m = /<strong>\s*Rut\s+([\d.]{7,12}-[\dkK])\s*<\/strong>/i.exec(html);
+  return m ? partirRut(m[1]).conGuion : '';
+}
+
+/** Abre el facturador gratuito con la empresa elegida: primero con la cuenta de la empresa y, si no está autorizada, con su representante. */
+async function abrirMipyme(s: SesionSii, c: any, sec: any): Promise<{ s: SesionSii; cuenta: 'empresa' | 'representante' } | { error: string }> {
+  if (await seleccionarEmpresaMipyme(s, c.rut)) return { s, cuenta: 'empresa' };
+  const rutRep = sec.rutRepresentante || c.dteConfig?.rutRepresentante || c.legalRepRut || '';
+  const claveRep = decryptSecret(sec.claveRepresentanteEncrypted || '');
+  if (!rutRep || !claveRep) return { error: 'La cuenta SII de la empresa no está autorizada en el facturador gratuito. Guarda el RUT y la clave tributaria del representante (usuario autorizado) en la configuración de la empresa.' };
+  const s2 = new SesionSii();
+  await s2.ingresar(rutRep, claveRep);
+  if (!(await seleccionarEmpresaMipyme(s2, c.rut))) return { error: 'Ni la empresa ni su representante están autorizados para esta empresa en el facturador gratuito del SII.' };
+  return { s: s2, cuenta: 'representante' };
+}
+
+/** Arma la factura en el formulario del SII y pide su VISTA PREVIA en PDF. No firma, no graba, no emite. */
+export async function vistaPreviaFactura(s: SesionSii, c: any, f: FacturaEntrada, fallbackEmisor: Record<string, string>, diagnostico: boolean) {
+  const avisos: string[] = [];
+  const urlForm = `${FORM_FACTURA}?PTDC_CODIGO=${f.tipo}`;
+  const rForm = await s.pedir(urlForm);
+  if (new URL(rForm.url).hostname === LOGIN_HOST) throw new ErrorSii('La sesión del SII se cerró antes de abrir el formulario de factura.', 'SESION');
+  const html = rForm.texto;
+  const form = htmlFormulario(html, 'VIEW_EFXP');
+  if (!form) throw new ErrorSii('El SII no entregó el formulario de factura (VIEW_EFXP). Puede que la cuenta no esté habilitada para emitir facturas en el facturador gratuito.');
+  const rutForm = rutEmisorDelFormulario(html);
+  if (rutForm && rutForm.toUpperCase() !== partirRut(c.rut).conGuion.toUpperCase()) {
+    throw new ErrorSii(`El facturador del SII quedó en otra empresa (${rutForm}). Se detuvo por seguridad.`);
+  }
+  const base = camposFormulario(form);
+
+  // JavaScript que llena los datos del emisor: el de la página y el de sus archivos .js del portal
+  const scripts = [...html.matchAll(/<script\b[^>]*\ssrc\s*=\s*["']([^"']+)["']/gi)].map(m => new URL(m[1], rForm.url).toString())
+    .filter(u => /sii\.cl\/Portal001\//i.test(u)).slice(0, 12);
+  let js = [...html.matchAll(/<script\b(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1]).join('\n');
+  const jsArchivos: Record<string, string> = {};
+  for (const u of scripts) { try { const t = (await s.pedir(u)).texto; jsArchivos[u] = t; } catch { /* no indispensable */ } }
+  const desdeJs = valoresAsignadosPorJs(js, CAMPOS_EMISOR);
+
+  // Campos del marco de la vista previa: dicen el nombre exacto de cada columna del detalle
+  const marco = (await s.pedir(`${MIPE_STATIC}/PreViewFrame.html`)).texto;
+  const formMarco = htmlFormulario(marco, 'VIEW');
+  const camposMarco = camposFormulario(formMarco).length ? camposFormulario(formMarco) : [...formMarco.matchAll(/<input\b[^>]*>/gi)].map(m => ({ nombre: atributo(m[0], 'name') || '', valor: atributo(m[0], 'value') ?? '', tipo: 'hidden' })).filter(x => x.nombre);
+  const columnasDetalle = [...new Set(camposMarco.map(x => /^(.*)_01$/.exec(x.nombre)?.[1]).filter(Boolean) as string[])];
+
+  if (diagnostico) {
+    diag('form-campos', base.map(x => `${x.nombre}[${x.tipo}]=${x.valor.slice(0, 50)}`).join(' | '));
+    diag('form-rut', `rutForm=${rutForm} url=${rForm.url} largo=${html.length}`);
+    diag('form-scripts', scripts.join(' , '));
+    diag('form-js-emisor', contextos(html, ['datosArray', 'EFXP_GIRO_EMIS', 'EFXP_DIR_ORIGEN', 'EFXP_ACTECO', 'EFXP_CDG_SII_SUCUR', 'EFXP_RUT_RECEP', 'dibujaDetalles', 'cantTotCol']), 8);
+    for (const [u, t] of Object.entries(jsArchivos)) {
+      const cx = contextos(t, ['datosArray', 'EFXP_GIRO_EMIS', 'EFXP_DIR_ORIGEN', 'EFXP_CDG_SII_SUCUR', 'function dibujaDetalles', 'EFXP_SUBT_', 'EFXP_MNT_NETO', 'EFXP_RUT_RECEP'], 350, 2);
+      if (cx) diag(`js ${u.split('/').pop()}`, cx, 6);
+    }
+    diag('js-asignado', JSON.stringify(desdeJs));
+    diag('marco-campos', camposMarco.map(x => `${x.nombre}=${x.valor.slice(0, 20)}`).join(' | '));
+    diag('marco-columnas', columnasDetalle.join(','));
+  }
+
+  // Cuerpo del formulario: valores del SII + los del emisor que pone su JS + lo que el usuario armó en Gest_OK
+  const campos = new Map<string, string>();
+  for (const x of base) if (!/^(EFXP_(NMB|QTY|UNMD|PRC|PCTD|SUBT|DSC_ITEM)|DESCRIP)_\d\d$/.test(x.nombre)) campos.set(x.nombre, x.valor);
+  for (const [k, v] of Object.entries(desdeJs)) if (!String(campos.get(k) || '').trim()) campos.set(k, v);
+  for (const [k, v] of Object.entries(fallbackEmisor)) {
+    if (v && !String(campos.get(k) || '').trim()) { campos.set(k, v); avisos.push(`${k.replace('EFXP_', '')} del emisor tomado de Mi SII / Gest_OK.`); }
+  }
+  const pr = partirRut(f.receptor.rut);
+  const t = totalesFactura(f.items);
+  const fijar: Record<string, string> = {
+    PTDC_CODIGO: f.tipo, ES_BORR: 'FALSE', EFXP_CIUDAD_ORIGEN: f.ciudadEmisor.trim(), EFXP_FCH_EMIS: f.fecha, EFXP_FMA_PAGO: f.formaPago,
+    EFXP_RUT_RECEP: pr.cuerpo, EFXP_DV_RECEP: pr.dv, EFXP_RZN_SOC_RECEP: f.receptor.razonSocial.trim(), EFXP_DIR_RECEP: f.receptor.direccion.trim(),
+    EFXP_CMNA_RECEP: f.receptor.comuna.trim(), EFXP_CIUDAD_RECEP: f.receptor.ciudad.trim(), EFXP_GIRO_RECEP: f.receptor.giro.trim(),
+    EFXP_CONTACTO: (f.receptor.contacto || '').trim(), CANT_DET: String(f.items.length),
+    EFXP_MNT_NETO: String(t.neto), EFXP_TASA_IVA: '19', EFXP_IVA: String(t.iva), EFXP_MNT_TOTAL: String(t.total),
+  };
+  for (const [k, v] of Object.entries(fijar)) campos.set(k, v);
+  const columnas = columnasDetalle.length ? columnasDetalle : ['EFXP_NMB', 'EFXP_QTY', 'EFXP_UNMD', 'EFXP_PRC', 'EFXP_PCTD', 'EFXP_SUBT'];
+  f.items.forEach((it, i) => {
+    const n = String(i + 1).padStart(2, '0');
+    const val: Record<string, string> = { EFXP_NMB: it.nombre.trim(), EFXP_QTY: String(it.cantidad), EFXP_UNMD: (it.unidad || '').trim(), EFXP_PRC: String(it.precio),
+      EFXP_PCTD: it.descuentoPct ? String(it.descuentoPct) : '', EFXP_SUBT: String(t.lineas[i]), EFXP_DSC_ITEM: (it.descripcion || '').trim() };
+    for (const col of new Set([...columnas, 'EFXP_NMB', 'EFXP_QTY', 'EFXP_UNMD', 'EFXP_PRC', 'EFXP_PCTD', 'EFXP_SUBT'])) campos.set(`${col}_${n}`, val[col] ?? '');
+    if (it.descripcion) { campos.set(`DESCRIP_${n}`, 'on'); campos.set(`EFXP_DSC_ITEM_${n}`, val.EFXP_DSC_ITEM); }
+  });
+  const faltanEmisor = ['EFXP_RZN_SOC', 'EFXP_GIRO_EMIS', 'EFXP_DIR_ORIGEN'].filter(k => !String(campos.get(k) || '').trim());
+  if (diagnostico) diag('cuerpo-enviado', [...campos].map(([k, v]) => `${k}=${v.slice(0, 40)}`).join(' | '));
+  if (faltanEmisor.length) avisos.push(`El formulario del SII no trajo: ${faltanEmisor.join(', ')}.`);
+
+  // 1) Revisión: mipeDisplayPreView.cgi devuelve la página "Validar y visualizar" con el documento en campos ocultos
+  const rev = await s.pedir(`${MIPE}/mipeDisplayPreView.cgi`, { method: 'POST', body: cuerpoLatin1(campos),
+    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://www1.sii.cl', referer: urlForm } });
+  const rechazo = alertaSii(rev.texto);
+  if (diagnostico) diag('revision', `status=${rev.status} url=${rev.url} rechazo=${rechazo || '-'} :: ${rev.texto.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 2500)}`, 2);
+  if (rechazo) return { ok: false as const, error: `El SII rechazó el documento: ${rechazo}`, avisos, totales: t };
+  const ocultos: Record<string, string> = {};
+  for (const x of camposFormulario(htmlFormulario(rev.texto, 'PreViewDTE'))) ocultos[x.nombre] = x.valor;
+  if (!Object.keys(ocultos).length) return { ok: false as const, error: 'El SII no entregó la vista previa del documento (no llegó el formulario PreViewDTE). Puede que haya rechazado algún dato.', avisos, totales: t };
+  if (diagnostico) diag('revision-ocultos', Object.entries(ocultos).filter(([, v]) => v).map(([k, v]) => `${k}=${v.slice(0, 40)}`).join(' | '));
+
+  // 2) PDF: el marco PreViewFrame.html copia los campos de la revisión a su propio formulario y lo envía a mipePreView.cgi
+  if (!camposMarco.length) return { ok: false as const, error: 'El SII cambió la página de vista previa (PreViewFrame.html sin campos).', avisos, totales: t };
+  const cuerpoPdf = cuerpoLatin1(camposMarco.map(x => [x.nombre, ocultos[x.nombre] ?? x.valor] as const));
+  const pdf = await s.pedir(`${MIPE}/mipePreView.cgi`, { method: 'POST', body: cuerpoPdf, headers: {
+    'content-type': 'application/x-www-form-urlencoded', referer: `${MIPE_STATIC}/PreViewFrame.html`, origin: 'https://www1.sii.cl',
+    'sec-fetch-dest': 'iframe', 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'same-origin', 'upgrade-insecure-requests': '1',
+    accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' } });
+  const esPdf = pdf.bytes.length > 4 && String.fromCharCode(...pdf.bytes.slice(0, 4)) === '%PDF';
+  if (!esPdf) {
+    const txt = pdf.texto || new TextDecoder('latin1').decode(pdf.bytes.slice(0, 4000));
+    const msg = /alert\('([\s\S]*?)'\)/.exec(txt)?.[1]?.replace(/\\n/g, ' ').trim() || (/Error al contribuyente/i.test(txt) ? 'Error al contribuyente' : '');
+    if (diagnostico) diag('pdf-no', `tipo=${pdf.tipo} status=${pdf.status} :: ${txt.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 1500)}`, 1);
+    return { ok: false as const, error: `El SII no generó la vista previa${msg ? `: ${msg}` : ` (respondió ${pdf.tipo || 'otra cosa'})`}.`, avisos, totales: t };
+  }
+  const emisor = { razonSocial: ocultos.EFXP_RZN_SOC || campos.get('EFXP_RZN_SOC') || '', giro: ocultos.EFXP_GIRO_EMIS || campos.get('EFXP_GIRO_EMIS') || '',
+    direccion: ocultos.EFXP_DIR_ORIGEN || campos.get('EFXP_DIR_ORIGEN') || '', comuna: ocultos.EFXP_CMNA_ORIGEN || campos.get('EFXP_CMNA_ORIGEN') || '',
+    ciudad: ocultos.EFXP_CIUDAD_ORIGEN || f.ciudadEmisor, sucursal: ocultos.EFXP_CDG_SII_SUCUR || campos.get('EFXP_CDG_SII_SUCUR') || '' };
+  const totalesSii = { neto: Number(ocultos.EFXP_MNT_NETO) || t.neto, iva: Number(ocultos.EFXP_IVA) || t.iva, total: Number(ocultos.EFXP_MNT_TOTAL) || t.total };
+  if (totalesSii.total !== t.total) avisos.push(`El SII calculó un total de $${totalesSii.total.toLocaleString('es-CL')} y Gest_OK $${t.total.toLocaleString('es-CL')}. Manda el del SII.`);
+  return { ok: true as const, pdfBase64: Buffer.from(pdf.bytes).toString('base64'), avisos, totales: totalesSii, emisor };
+}
+
 // ─────────────────────────── Endpoint ───────────────────────────
 async function leerCuerpo(req: IncomingMessage): Promise<any> {
   return new Promise(resolve => { let b = ''; req.on('data', c => (b += c)); req.on('end', () => { try { resolve(b ? JSON.parse(b) : {}); } catch { resolve({}); } }); });
@@ -603,7 +889,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const b: any = await leerCuerpo(req);
   const { accion, studyId, companyId } = b;
   try {
-    if (!['datos', 'rcv', 'f29', 'xml'].includes(accion)) return responder(400, { success: false, error: 'Acción no reconocida.' });
+    if (!['datos', 'rcv', 'f29', 'xml', 'factura_preview'].includes(accion)) return responder(400, { success: false, error: 'Acción no reconocida.' });
     if (!studyId || !companyId) return responder(400, { success: false, error: 'Falta indicar el estudio y la empresa.' });
     if (usuario.role !== 'SUPER_USER' && usuario.studyId !== studyId) return responder(403, { success: false, error: 'No tienes permisos sobre esta empresa.' });
     const comp = await adminDb.collection('studies').doc(String(studyId)).collection('companies').doc(String(companyId)).get();
@@ -647,16 +933,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         if (de.unidadOperativa) await comp.ref.set({ siiUnidadOperativa: de.unidadOperativa }, { merge: true });
       } catch { /* no es indispensable */ }
       // El portal de facturación gratuita lo opera normalmente la persona autorizada, no la cuenta de la empresa
-      let cuenta = 'empresa';
-      if (!(await seleccionarEmpresaMipyme(s, c.rut))) {
-        const rutRep = sec.rutRepresentante || c.dteConfig?.rutRepresentante || c.legalRepRut || '';
-        const claveRep = decryptSecret(sec.claveRepresentanteEncrypted || '');
-        if (!rutRep || !claveRep) return responder(200, { success: false, error: 'La cuenta SII de la empresa no está autorizada en el facturador gratuito. Guarda el RUT y la clave tributaria del representante (usuario autorizado) en la configuración de la empresa.' });
-        s = new SesionSii();
-        await s.ingresar(rutRep, claveRep);
-        if (!(await seleccionarEmpresaMipyme(s, c.rut))) return responder(200, { success: false, error: 'Ni la empresa ni su representante están autorizados para esta empresa en el facturador gratuito del SII.' });
-        cuenta = 'representante';
-      }
+      const ab = await abrirMipyme(s, c, sec);
+      if ('error' in ab) return responder(200, { success: false, error: ab.error });
+      s = ab.s;
+      const cuenta = ab.cuenta;
       const origen: OrigenXml = b.origen === 'recibidos' ? 'RCP' : 'ENV';
       const { documentos, pendientes } = await leerXmlEmitidos(s, c.rut, anio, mes, 240000, origen);
       const col = comp.ref.collection('dteXml');
@@ -672,6 +952,32 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       }
       resultado = { cantidad: nuevos, pendientes, cuenta, lado: origen === 'RCP' ? 'RECIBIDO' : 'EMITIDO', period: `${anio}-${String(mes).padStart(2, '0')}` };
       console.log('[sii-portal] xml', JSON.stringify({ origen, cantidad: nuevos, pendientes: pendientes.length }));
+    } else if (accion === 'factura_preview') {
+      // FASE 1: sólo vista previa. No se firma, no se graba borrador y no se emite (URL_PROHIBIDA en SesionSii.pedir).
+      const f: FacturaEntrada = { tipo: '33', fecha: String(b.fecha || ''), formaPago: (['1', '2', '3'].includes(String(b.formaPago)) ? String(b.formaPago) : '1') as any,
+        ciudadEmisor: String(b.ciudadEmisor || ''), receptor: { ...(b.receptor || {}) }, items: (Array.isArray(b.items) ? b.items : []).map((it: any) => ({
+          nombre: String(it?.nombre || ''), descripcion: String(it?.descripcion || ''), cantidad: Number(it?.cantidad) || 0, unidad: String(it?.unidad || ''),
+          precio: Math.round(Number(it?.precio) || 0), descuentoPct: Number(it?.descuentoPct) || 0 })) };
+      for (const k of ['rut', 'razonSocial', 'giro', 'direccion', 'comuna', 'ciudad', 'contacto']) (f.receptor as any)[k] = String((f.receptor as any)[k] || '');
+      const faltas = validarFactura(f);
+      if (faltas.length) return responder(200, { success: false, error: faltas.join(' '), faltas });
+      let de: any = null;
+      try { de = await leerDatosEmpresa(s); } catch { /* sólo para completar datos del emisor si el formulario no los trae */ }
+      const ab = await abrirMipyme(s, c, sec);
+      if ('error' in ab) return responder(200, { success: false, error: ab.error });
+      s = ab.s;
+      const fallback: Record<string, string> = {
+        EFXP_RZN_SOC: de?.razonSocial || c.name || '', EFXP_GIRO_EMIS: c.giro || de?.glosaActividad || '',
+        EFXP_DIR_ORIGEN: c.address || c.direccion || (de?.direcciones || [])[0] || '', EFXP_CMNA_ORIGEN: c.comuna || '', EFXP_EMAIL_EMISOR: c.email || de?.email || '',
+      };
+      const r = await vistaPreviaFactura(s, c, f, fallback, b.diagnostico !== false);
+      try {
+        await comp.ref.collection('facturasSii').add({ estado: r.ok ? 'VISTA_PREVIA' : 'RECHAZADA_EN_VISTA_PREVIA', tipo: f.tipo, fecha: f.fecha, formaPago: f.formaPago,
+          ciudadEmisor: f.ciudadEmisor, receptor: f.receptor, items: f.items, totales: r.totales, avisos: r.avisos, error: r.ok ? '' : r.error,
+          cuenta: ab.cuenta, creadoPor: usuario.email || usuario.uid, creadoEn: new Date().toISOString() });
+      } catch (e: any) { console.warn('[sii-portal] factura: no se pudo guardar el registro', e?.message); }
+      if (!r.ok) return responder(200, { success: false, error: r.error, avisos: r.avisos, totales: r.totales });
+      resultado = { pdfBase64: r.pdfBase64, totales: r.totales, avisos: r.avisos, emisor: r.emisor, cuenta: ab.cuenta };
     } else {
       const anio = Number(b.year) || new Date().getFullYear();
       const hasta = anio === new Date().getFullYear() ? new Date().getMonth() + 1 : 12;

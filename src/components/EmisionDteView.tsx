@@ -10,6 +10,7 @@ import { fetchRcvFromSii, apiKeyGuardadaEnNavegador } from '../utils/siiRcvClien
 import { separarCredenciales, guardarSecretosSii } from '../utils/credencialesSii';
 import { formatRut } from '../utils/rutMatcher';
 import { getOfficialDolar, getOfficialEuro } from '../utils/chileanEconomicIndicators';
+import FacturaMipymeView from './FacturaMipymeView';
 
 interface EmisionDteViewProps {
   studyId: string;
@@ -29,7 +30,7 @@ export default function EmisionDteView({
   onRefreshData,
 }: EmisionDteViewProps) {
   // Main view state
-  const [activeTab, setActiveTab] = useState<'emision' | 'historial' | 'configuracion'>('emision');
+  const [activeTab, setActiveTab] = useState<'facturaSii' | 'emision' | 'historial' | 'configuracion'>('facturaSii');
   const [isModuleEnabled, setIsModuleEnabled] = useState<boolean>(company.dteModuleEnabled || false);
   const [loading, setLoading] = useState<boolean>(false);
   const [dteDocs, setDteDocs] = useState<DTEDocument[]>([]);
@@ -1065,6 +1066,16 @@ export default function EmisionDteView({
         <>
           <div className="flex border-b border-slate-200 gap-2">
             <button
+              onClick={() => setActiveTab('facturaSii')}
+              className={`px-4 py-2.5 font-bold text-xs rounded-t-lg transition-colors flex items-center gap-2 ${
+                activeTab === 'facturaSii'
+                  ? 'bg-teal-600 text-white border-b-2 border-teal-600 shadow-xs'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              <span>Factura en el facturador gratuito del SII</span>
+            </button>
+            <button
               onClick={() => setActiveTab('emision')}
               className={`px-4 py-2.5 font-bold text-xs rounded-t-lg transition-colors flex items-center gap-2 ${
                 activeTab === 'emision'
@@ -1095,6 +1106,10 @@ export default function EmisionDteView({
               <span> Credenciales & Firma Digital (Bóveda Segura)</span>
             </button>
           </div>
+
+          {activeTab === 'facturaSii' && (
+            <FacturaMipymeView studyId={studyId} company={company} auxiliaries={auxiliaries} />
+          )}
 
           {/* TAB 1: NUEVA EMISIÓN DTE */}
           {activeTab === 'emision' && (

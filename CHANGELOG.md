@@ -9,6 +9,10 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 ---
 
+## 1.39.4 — 2026-11-28
+- RCV: al sincronizar compras y ventas, Gest_OK descarga solo (en segundo plano) los XML de los documentos del mes y de hasta dos meses antes, y los deja guardados; un aviso abajo a la derecha muestra el avance.
+- RCV: botón "Ver" en cada documento que abre la factura en PDF desde el XML guardado (sin volver a descargar del SII).
+
 ## 1.39.3 — 2026-11-28
 - Indicadores previsionales para TODO el sistema desde previred.com: el servidor lee la página oficial (UF al último día, UTM/UTA, topes AFP/IPS/AFC, rentas mínimas, tasas AFP, SIS, seguro social, AFC, asignación familiar) y los guarda en la colección global. Se actualiza solo cada día y cuando un mes no tiene indicadores; todas las empresas usan los mismos.
 - Prioridad: indicadores globales (Previred o corregidos a mano por el Super Admin, que la lectura automática no pisa) → ajuste de una empresa sólo si se fijó para ella.

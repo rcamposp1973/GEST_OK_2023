@@ -140,7 +140,7 @@ export default function ExecutiveHeader({
             >
               <div>
                 <div className="flex items-center gap-2">
-                  <LogoGestOk alto={28} />
+                  <LogoGestOk alto={19} sutil />
                   <span 
                     className="text-[10px] font-mono font-semibold bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200 leading-none"
                   >

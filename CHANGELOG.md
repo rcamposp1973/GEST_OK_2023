@@ -9,6 +9,10 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 ---
 
+## 1.39.5 — 2026-11-29
+- Nuevo logo de Gest_OK: "Gest_" con el timbre OK naranja. Grande en la pantalla de ingreso y la portada; discreto (más chico y transparente) dentro del sistema. También en la pestaña del navegador.
+- Panel del estudio: se quitó la marca repetida; ahora muestra el nombre del estudio.
+
 ## 1.39.4 — 2026-11-28
 - RCV: al sincronizar compras y ventas, Gest_OK descarga solo (en segundo plano) los XML de los documentos del mes y de hasta dos meses antes, y los deja guardados; un aviso abajo a la derecha muestra el avance.
 - RCV: botón "Ver" en cada documento que abre la factura en PDF desde el XML guardado (sin volver a descargar del SII).

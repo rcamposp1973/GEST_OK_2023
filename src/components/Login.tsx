@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
+import LogoGestOk from './ui/LogoGestOk';
 import { signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
 import { auth, db } from '../lib/firebase';
 import { collection, query, where, getDocs, updateDoc, doc, getDoc } from 'firebase/firestore';
 import { 
   Lock, Mail, Eye, EyeOff, ShieldCheck, KeyRound, 
-  ArrowLeft, CheckCircle2, Activity, ArrowRight
+  ArrowLeft, CheckCircle2, ArrowRight
 } from 'lucide-react';
 import { logAuditEvent } from '../utils/auditLogger';
 import { APP_VERSION_FULL } from '../constants/version';
@@ -176,14 +177,9 @@ export default function Login({ onBackToLanding, initialEmail = '' }: LoginProps
           </div>
 
           {/* Logo de Marca Minimalista */}
-          <div className="flex items-center gap-3 mb-6">
-            <div className="w-9 h-9 rounded-lg bg-slate-900 flex items-center justify-center text-white shadow-2xs shrink-0">
-              <Activity className="w-4.5 h-4.5 stroke-[2.25]" />
-            </div>
-            <div>
-              <span className="text-xl font-bold tracking-tight text-slate-900">Gest_OK</span>
-              <p className="text-xs text-slate-500">Contabilidad, finanzas e impuestos</p>
-            </div>
+          <div className="flex flex-col items-start gap-2.5 mb-6">
+            <LogoGestOk alto={36} />
+            <p className="text-xs text-slate-500">Contabilidad, finanzas e impuestos</p>
           </div>
 
           {/* Encabezado del Formulario */}

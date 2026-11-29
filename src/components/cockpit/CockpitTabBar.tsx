@@ -1,11 +1,12 @@
 import { formatearRut } from '../../utils/rutFormato';
+import LogoGestOk, { TimbreOk } from '../ui/LogoGestOk';
 import React, { useRef, useState, useEffect } from 'react';
 import { abrirConfigInactividad } from '../InactividadGuard';
 import { 
   X, Plus, Maximize2, Minimize2, ArrowLeft, Lock, Unlock, 
   Search, Pin, LayoutGrid,
   ChevronLeft, ChevronRight, Keyboard,
-  Activity, Settings, Key, LogOut, Check, Sparkles, Presentation,
+  Settings, Key, LogOut, Check, Sparkles, Presentation,
   Timer,
 } from 'lucide-react';
 import { WorkspaceTab, DockPosition, CATEGORY_COLORS, COCKPIT_MODULE_CATALOG } from './cockpitTypes';
@@ -198,11 +199,9 @@ export const CockpitTabBar: React.FC<CockpitTabBarProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             {/* Logomarca oficial */}
             <div className="flex items-center gap-1.5 mr-0.5 group">
-              <div className="w-7 h-7 rounded-lg bg-slate-900 flex items-center justify-center text-white shadow-2xs">
-                <Activity className="w-4 h-4 stroke-[2.2]" />
-              </div>
-              <div className="hidden 2xl:flex items-center gap-1">
-                <span className="font-bold text-xs tracking-tight text-slate-900">Gest_OK</span>
+              <span className="2xl:hidden inline-flex"><TimbreOk alto={24} /></span>
+              <div className="hidden 2xl:flex items-center gap-1.5">
+                <LogoGestOk alto={24} />
                 <span className="text-[9px] font-mono font-semibold bg-slate-100 text-slate-700 px-1 py-0.2 rounded border border-slate-200">ERP</span>
               </div>
             </div>

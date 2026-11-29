@@ -1,8 +1,9 @@
 import { formatearRut } from '../utils/rutFormato';
+import LogoGestOk from './ui/LogoGestOk';
 import React, { useState, useEffect } from 'react';
 import { UserRole, Company, Study } from '../types';
 import { generateOfficialChileanIndicators, syncOnlineChileanIndicators, DailyIndicator } from '../utils/chileanEconomicIndicators';
-import { Building2, Home, LogOut, Settings, BarChart3, ChevronDown, Check, X, Key, Activity, ShieldCheck, Sparkles } from 'lucide-react';
+import { Building2, Home, LogOut, Settings, BarChart3, ChevronDown, Check, X, Key, ShieldCheck, Sparkles } from 'lucide-react';
 import ChangePasswordModal from './ChangePasswordModal';
 import { APP_VERSION_FULL } from '../constants/version';
 import FormatSwitcherDropdown from './FormatSwitcherDropdown';
@@ -137,14 +138,9 @@ export default function ExecutiveHeader({
               className="flex items-center gap-2.5 group cursor-pointer text-left focus:outline-hidden"
               title="Ir al Inicio / Selección de Estudio y Empresa"
             >
-              <div className="w-8 h-8 rounded-lg bg-slate-900 flex items-center justify-center text-white shadow-2xs group-hover:bg-slate-800 transition-colors shrink-0">
-                <Activity className="w-4 h-4 stroke-[2.25]" />
-              </div>
               <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="font-bold text-sm tracking-tight text-slate-900 group-hover:text-blue-600 transition-colors">
-                    Gest_OK
-                  </span>
+                <div className="flex items-center gap-2">
+                  <LogoGestOk alto={28} />
                   <span 
                     className="text-[10px] font-mono font-semibold bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200 leading-none"
                   >

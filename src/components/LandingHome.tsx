@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import LogoGestOk from './ui/LogoGestOk';
 import { Check } from 'lucide-react';
 import { APP_VERSION } from '../constants/version';
 import { db } from '../lib/firebase';
@@ -87,8 +88,8 @@ export default function LandingHome({ onGoToLogin }: LandingHomeProps) {
       {/* Cabecera */}
       <header className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-slate-200">
         <div className="max-w-6xl mx-auto px-5 h-16 flex items-center justify-between gap-4">
-          <a href="#" className="flex items-baseline gap-2" aria-label="Gest_OK, inicio">
-            <span className="text-lg font-extrabold tracking-tight text-slate-900">Gest_OK</span>
+          <a href="#" className="flex items-center gap-3" aria-label="Gest_OK, inicio">
+            <LogoGestOk alto={30} />
             <span className="hidden sm:inline text-sm text-slate-500">Contabilidad para estudios en Chile</span>
           </a>
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600" aria-label="Secciones">

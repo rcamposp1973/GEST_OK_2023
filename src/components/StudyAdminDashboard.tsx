@@ -947,17 +947,11 @@ export default function StudyAdminDashboard({
       {/* Header del Estudio con Estilo Linear / Mercury */}
       <div className="bg-white text-slate-900 p-4 sm:p-5 rounded-xl shadow-2xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border border-slate-200">
         <div className="flex items-center gap-3">
-          {/* Logo Oficial Gest_OK */}
-          <div className="w-9 h-9 rounded-lg bg-slate-900 flex items-center justify-center text-white shadow-2xs shrink-0">
-            <Activity className="w-4.5 h-4.5 stroke-[2.25]" />
-          </div>
+          {/* La marca Gest_OK va sólo en la cabecera superior; aquí se muestra el estudio */}
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-bold text-base text-slate-900 tracking-tight">
-                Gest_OK
-              </span>
-              <span className="text-[10px] font-mono font-semibold bg-slate-100 text-slate-700 px-1.5 py-0.2 rounded border border-slate-200">
-                ERP
+                {studyData?.name || 'Estudio'}
               </span>
               <span className="text-[10px] px-2 py-0.5 rounded font-mono font-semibold bg-slate-100 text-slate-700 border border-slate-200">
                 {isAnalyst ? 'Analista' : isObserver ? 'Cliente Observador' : isAccountant ? 'Contador' : isSuperUser ? 'Super Admin (Lectura)' : 'Administración Estudio'}

@@ -199,9 +199,9 @@ export const CockpitTabBar: React.FC<CockpitTabBarProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             {/* Logomarca oficial */}
             <div className="flex items-center gap-1.5 mr-0.5 group">
-              <span className="2xl:hidden inline-flex"><TimbreOk alto={24} /></span>
+              <span className="2xl:hidden inline-flex"><TimbreOk alto={17} sutil /></span>
               <div className="hidden 2xl:flex items-center gap-1.5">
-                <LogoGestOk alto={24} />
+                <LogoGestOk alto={17} sutil />
                 <span className="text-[9px] font-mono font-semibold bg-slate-100 text-slate-700 px-1 py-0.2 rounded border border-slate-200">ERP</span>
               </div>
             </div>

@@ -564,4 +564,11 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   try { await new P.SesionSii().pedir('https://www1.sii.cl/cgi-bin/Portal001/mipeGenXMLFirma.cgi', { method: 'POST', body: 'x=1' }); } catch (e: any) { bloqueado = /Bloqueado/.test(e?.message || ''); }
   ok('Factura SII: firmar/emitir está bloqueado (no sale ninguna petición)', bloqueado);
 }
+{ // Copia a pruebas: nunca escribe en producción
+  const C = await import('../api/admin/copiar-a-pruebas');
+  ok('Copia a pruebas: bloqueada en el despliegue de producción', !!C.destinoValido('pruebas', 'production'));
+  ok('Copia a pruebas: bloqueada si el destino es la base de producción', !!C.destinoValido('ai-studio-gestor-0fa27d4a-5ce2-4999-afdb-eb28b01c6d8d', 'preview') && !!C.destinoValido('(default)', 'preview'));
+  ok('Copia a pruebas: bloqueada sin base de destino', !!C.destinoValido('', 'preview'));
+  ok('Copia a pruebas: permitida hacia la base de pruebas fuera de producción', C.destinoValido('pruebas', 'preview') === null);
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import CopiaPruebasPanel from './CopiaPruebasPanel';
 import { auth, db } from '../lib/firebase';
 import {
   collection, collectionGroup, documentId, getCountFromServer, getDocs, limit, orderBy, query, where,
@@ -352,7 +353,7 @@ export default function SuperAdminSystemMonitor({ onSelectStudy }: Props) {
         </>
       )}
 
-      {tab === 'datos' && <div className="space-y-4"><ProtegerClavesSiiCard /><RutMantenimientoCard /></div>}
+      {tab === 'datos' && <div className="space-y-4"><CopiaPruebasPanel /><ProtegerClavesSiiCard /><RutMantenimientoCard /></div>}
 
       {tab === 'sii' && (
         <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">

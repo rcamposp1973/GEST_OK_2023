@@ -16,7 +16,7 @@ import SimpleApiConsumoPanel from './components/SimpleApiConsumoPanel';
 import InactividadGuard from './components/InactividadGuard';
 import { instalarCierreConEscape } from './utils/escapeCloser';
 import { doc, collection, collectionGroup, onSnapshot, deleteDoc, getDoc, getDocs, query, where, addDoc } from 'firebase/firestore';
-import { db, auth } from './lib/firebase';
+import { db, auth, ES_BASE_PRUEBAS, BASE_DATOS } from './lib/firebase';
 import { signOut } from 'firebase/auth';
 import { Study, UserRole, Company } from './types';
 import PlanManager from './components/PlanManager';
@@ -808,6 +808,13 @@ function AppContent() {
 
   return (
     <BrowserRouter>
+      {ES_BASE_PRUEBAS && (
+        <div className="fixed bottom-0 left-0 right-0 z-[9999] pointer-events-none flex justify-center">
+          <div className="bg-amber-400 text-slate-900 text-[11px] font-bold px-3 py-0.5 rounded-t-md shadow">
+            BASE DE PRUEBAS ({BASE_DATOS}): lo que hagas aquí no afecta a Producción
+          </div>
+        </div>
+      )}
       <Routes>
         <Route path="/login" element={currentUser ? <Navigate to="/" /> : <Login />} />
         <Route path="/register" element={currentUser ? <Navigate to="/" /> : <Register />} />

@@ -571,4 +571,8 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok('Copia a pruebas: bloqueada sin base de destino', !!C.destinoValido('', 'preview'));
   ok('Copia a pruebas: permitida hacia la base de pruebas fuera de producción', C.destinoValido('pruebas', 'preview') === null);
 }
+{ // Aviso de versión nueva: reconoce el programa publicado
+  const A = await import('../src/components/AvisoVersionNueva');
+  ok('Aviso de versión: lee el programa publicado del index', A.programaPublicado('<script type="module" crossorigin src="/assets/index-AbC12_x.js"></script>') === 'index-AbC12_x.js' && A.programaPublicado('<html></html>') === '');
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

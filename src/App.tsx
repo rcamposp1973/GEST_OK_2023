@@ -35,6 +35,7 @@ import SuperAdminIndicatorsCenter from './components/SuperAdminIndicatorsCenter'
 import LandingHome from './components/LandingHome';
 import { logAuditEvent } from './utils/auditLogger';
 import { APP_VERSION, BUILD_BRANCH } from './constants/version';
+import AvisoVersionNueva from './components/AvisoVersionNueva';
 import { useCrossTabSessionSync } from './utils/useCrossTabSessionSync';
 import { Building2, PlusCircle, CreditCard, ShieldCheck, Users, ShieldAlert, History, Sparkles, LogOut, Megaphone, Activity, Quote, Trash2, Search, X, TrendingUp } from 'lucide-react';
 
@@ -808,6 +809,7 @@ function AppContent() {
 
   return (
     <BrowserRouter>
+      {ES_BASE_PRUEBAS && <AvisoVersionNueva />}
       {ES_BASE_PRUEBAS && (
         <div className="fixed bottom-0 left-0 right-0 z-[9999] pointer-events-none flex justify-center">
           <div className="bg-amber-400 text-slate-900 text-[11px] font-bold px-3 py-0.5 rounded-t-md shadow">

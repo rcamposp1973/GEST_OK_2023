@@ -108,8 +108,8 @@ export default async function handler(req: IncomingMessage & { method?: string; 
         console.log(`[copiar-a-pruebas] +${Date.now() - inicio}ms escritos ${pag.size - fallas} de ${pag.size} en ${t.ruta}`);
         if (fallas) throw new Error(`No se pudieron escribir ${fallas} documento(s) en ${t.ruta}.`);
         copiados += pag.size;
-        // Subcolecciones bajo documentos del nivel del estudio (las de cada empresa ya se listaron al inicio)
-        if (t.ruta.split('/').length === 3) for (const d of pag.docs) for (const sc of await d.ref.listCollections()) cola.push({ tipo: 'col', ruta: sc.path });
+        // No se buscan subcolecciones documento por documento (era lo que agotaba el tiempo): el sistema no guarda datos
+        // más abajo que las colecciones del estudio y de cada empresa, que ya se listaron al armar la cola.
         if (pag.size < PAGINA) cola.shift(); else cola[0] = { ...t, despues: pag.docs[pag.size - 1].id };
       }
       return responder(res, 200, { success: true, copiados, cola, terminado: cola.length === 0 });

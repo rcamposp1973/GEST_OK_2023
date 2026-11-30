@@ -60,7 +60,22 @@ export default function DteEmitidosView({ studyId, companyId, periodo, unidadSii
     a.href = URL.createObjectURL(new Blob([`<?xml version="1.0" encoding="ISO-8859-1"?>\n${g.xml}`], { type: 'application/xml' }));
     a.download = nombreArchivo(g, 'xml'); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
-  const total = useMemo(() => docs.reduce((a, d) => a + (['61', '112'].includes(d.tipo) ? -d.total : d.total), 0), [docs]);
+  // Nacionales en pesos; exportaciones aparte, en su moneda y con su equivalente en pesos cuando el XML lo trae (nunca se suman dólares como pesos)
+  const total = useMemo(() => docs.filter(d => !['110', '111', '112'].includes(d.tipo)).reduce((a, d) => a + (d.tipo === '61' ? -d.total : d.total), 0), [docs]);
+  const exportacion = useMemo(() => {
+    const ex = docs.filter(d => ['110', '111', '112'].includes(d.tipo));
+    const monedas: Record<string, number> = {}; let pesos = 0, sinPesos = 0;
+    for (const d of ex) {
+      const signo = d.tipo === '112' ? -1 : 1;
+      try {
+        const l = leerDte(d.xml);
+        const mon = l.totales.moneda || 'MONEDA EXTRANJERA';
+        monedas[mon] = (monedas[mon] || 0) + signo * (l.totales.total || d.total);
+        if (l.otraMoneda && /PESO/i.test(l.otraMoneda.moneda)) pesos += signo * Math.round(l.otraMoneda.total); else sinPesos++;
+      } catch { sinPesos++; }
+    }
+    return { n: ex.length, monedas, pesos, sinPesos };
+  }, [docs]);
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 overflow-y-auto">
@@ -111,7 +126,7 @@ export default function DteEmitidosView({ studyId, companyId, periodo, unidadSii
                     <td className="p-2">{NOMBRE_DTE[g.tipo] || g.tipo}</td>
                     <td className="p-2 font-mono">{g.folio}</td>
                     <td className="p-2">{recibidos ? g.razonEmisor : g.razonReceptor}<span className="block text-[10px] text-slate-500">{recibidos ? g.rutEmisor : g.rutReceptor}</span></td>
-                    <td className="p-2 text-right font-mono">{['110', '111', '112'].includes(g.tipo) ? g.total.toLocaleString('es-CL', { minimumFractionDigits: 2 }) : '$ ' + Math.round(g.total).toLocaleString('es-CL')}</td>
+                    <td className="p-2 text-right font-mono">{['110', '111', '112'].includes(g.tipo) ? `${(() => { try { return leerDte(g.xml).totales.moneda || ''; } catch { return ''; } })()} ${g.total.toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '$ ' + Math.round(g.total).toLocaleString('es-CL')}</td>
                     <td className="p-2 whitespace-nowrap text-right">
                       <button onClick={() => ver(g)} className="px-2 py-1 rounded-md bg-indigo-600 text-white font-semibold mr-1">Ver</button>
                       <button onClick={() => bajarPdf(g)} className="px-2 py-1 rounded-md border border-slate-300 font-semibold mr-1">PDF</button>
@@ -120,7 +135,10 @@ export default function DteEmitidosView({ studyId, companyId, periodo, unidadSii
                   </tr>
                 ))}
               </tbody>
-              <tfoot><tr><td colSpan={4} className="p-2 text-right font-semibold">{docs.length} documento(s) · total nacional (notas de crédito restan)</td><td className="p-2 text-right font-mono font-bold">$ {Math.round(total).toLocaleString('es-CL')}</td><td /></tr></tfoot>
+              <tfoot>
+                {docs.length - exportacion.n > 0 && <tr><td colSpan={4} className="p-2 text-right font-semibold">{docs.length - exportacion.n} documento(s) nacionales · total (notas de crédito restan)</td><td className="p-2 text-right font-mono font-bold">$ {Math.round(total).toLocaleString('es-CL')}</td><td /></tr>}
+                {exportacion.n > 0 && <tr><td colSpan={4} className="p-2 text-right font-semibold">{exportacion.n} documento(s) de exportación · {Object.entries(exportacion.monedas).map(([m, v]) => `${m} ${v.toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`).join(' · ')}{exportacion.sinPesos ? ` (${exportacion.sinPesos} sin equivalente en pesos)` : ''}</td><td className="p-2 text-right font-mono font-bold">$ {exportacion.pesos.toLocaleString('es-CL')}</td><td /></tr>}
+              </tfoot>
             </table>
           </div>
         )}

@@ -9,6 +9,12 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 ---
 
+## 1.39.6 — 2026-11-30
+- Emisión DTE: la pestaña "Documentos emitidos" muestra los documentos reales del SII por año (descarga mes a mes), incluida la exportación con su moneda y su equivalente en pesos, y el estado contable según el RCV. Antes consultaba sólo enero y decía que no había documentos.
+- Se eliminó el rescate antiguo que completaba datos inventados y el botón que borraba todo el RCV de la empresa.
+- Las credenciales del SII y el certificado se configuran sólo en el panel del estudio (botón de llave), ya no dentro del módulo.
+- Documentos emitidos del RCV: el total ya no suma dólares como pesos; la exportación va en su propia línea.
+
 ## 1.39.5 — 2026-11-29
 - Nuevo logo de Gest_OK: "Gest_" con el timbre OK naranja. Grande en la pantalla de ingreso y la portada; discreto (más chico y transparente) dentro del sistema. También en la pestaña del navegador.
 - Panel del estudio: se quitó la marca repetida; ahora muestra el nombre del estudio.

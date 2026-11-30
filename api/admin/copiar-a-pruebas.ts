@@ -12,8 +12,8 @@ const PROYECTO = process.env.FIREBASE_PROJECT_ID || 'gen-lang-client-0478013396'
 const BASE_PRODUCCION = 'ai-studio-gestor-0fa27d4a-5ce2-4999-afdb-eb28b01c6d8d';
 const BASE_DESTINO = (process.env.COPIA_DESTINO_DB || process.env.FIREBASE_DATABASE_ID || '').trim();
 const COLECCIONES_GLOBALES = ['previsionalIndicators', 'globalExchangeRates', 'exchangeRates', 'plans', 'superUsers', 'users'];
-const PAGINA = 300;
-const PRESUPUESTO_MS = 45_000;
+const PAGINA = 200;
+const PRESUPUESTO_MS = 35_000;
 
 function initAdmin() {
   if (getApps().length) return getApps()[0];
@@ -97,12 +97,13 @@ export default async function handler(req: IncomingMessage & { method?: string; 
         if (t.despues) q = q.startAfter(t.despues);
         const pag = await q.get();
         if (pag.empty) { cola.shift(); continue; }
-        const lote = destino.batch();
-        for (const d of pag.docs) lote.set(destino.doc(d.ref.path), d.data());
-        await lote.commit();
+        // BulkWriter respeta los límites de tamaño (los XML de DTE pueden ser grandes)
+        const escritor = destino.bulkWriter();
+        for (const d of pag.docs) escritor.set(destino.doc(d.ref.path), d.data());
+        await escritor.close();
         copiados += pag.size;
-        // Subcolecciones más profundas (poco comunes): se agregan a la cola
-        if (t.ruta.split('/').length <= 5) for (const d of pag.docs) for (const sc of await d.ref.listCollections()) cola.push({ tipo: 'col', ruta: sc.path });
+        // Subcolecciones bajo documentos del nivel del estudio (las de cada empresa ya se listaron al inicio)
+        if (t.ruta.split('/').length === 3) for (const d of pag.docs) for (const sc of await d.ref.listCollections()) cola.push({ tipo: 'col', ruta: sc.path });
         if (pag.size < PAGINA) cola.shift(); else cola[0] = { ...t, despues: pag.docs[pag.size - 1].id };
       }
       return responder(res, 200, { success: true, copiados, cola, terminado: cola.length === 0 });

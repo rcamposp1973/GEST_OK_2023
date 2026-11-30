@@ -86,8 +86,10 @@ export default async function handler(req: IncomingMessage & { method?: string; 
         }
       }
       const inicio = Date.now(); let copiados = 0;
+      console.log(`[copiar-a-pruebas] tanda: ${cola.length} tareas pendientes`);
       while (cola.length && Date.now() - inicio < PRESUPUESTO_MS) {
         const t = cola[0];
+        console.log(`[copiar-a-pruebas] +${Date.now() - inicio}ms ${t.tipo} ${t.ruta}${(t as any).despues ? ' desde ' + (t as any).despues : ''}`);
         if (t.tipo === 'doc') {
           const d = await origen.doc(t.ruta).get();
           if (d.exists) { await destino.doc(t.ruta).set(d.data()!); copiados++; }
@@ -99,8 +101,12 @@ export default async function handler(req: IncomingMessage & { method?: string; 
         if (pag.empty) { cola.shift(); continue; }
         // BulkWriter respeta los límites de tamaño (los XML de DTE pueden ser grandes)
         const escritor = destino.bulkWriter();
-        for (const d of pag.docs) escritor.set(destino.doc(d.ref.path), d.data());
+        let fallas = 0;
+        escritor.onWriteError(err => { fallas++; if (fallas <= 3) console.error(`[copiar-a-pruebas] no se pudo escribir ${err.documentRef.path}: ${err.message}`); return false; });
+        for (const d of pag.docs) escritor.set(destino.doc(d.ref.path), d.data()).catch(() => {});
         await escritor.close();
+        console.log(`[copiar-a-pruebas] +${Date.now() - inicio}ms escritos ${pag.size - fallas} de ${pag.size} en ${t.ruta}`);
+        if (fallas) throw new Error(`No se pudieron escribir ${fallas} documento(s) en ${t.ruta}.`);
         copiados += pag.size;
         // Subcolecciones bajo documentos del nivel del estudio (las de cada empresa ya se listaron al inicio)
         if (t.ruta.split('/').length === 3) for (const d of pag.docs) for (const sc of await d.ref.listCollections()) cola.push({ tipo: 'col', ruta: sc.path });

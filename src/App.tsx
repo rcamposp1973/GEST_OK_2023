@@ -34,7 +34,7 @@ import SuperAdminSystemMonitor from './components/SuperAdminSystemMonitor';
 import SuperAdminIndicatorsCenter from './components/SuperAdminIndicatorsCenter';
 import LandingHome from './components/LandingHome';
 import { logAuditEvent } from './utils/auditLogger';
-import { APP_VERSION } from './constants/version';
+import { APP_VERSION, BUILD_BRANCH } from './constants/version';
 import { useCrossTabSessionSync } from './utils/useCrossTabSessionSync';
 import { Building2, PlusCircle, CreditCard, ShieldCheck, Users, ShieldAlert, History, Sparkles, LogOut, Megaphone, Activity, Quote, Trash2, Search, X, TrendingUp } from 'lucide-react';
 
@@ -811,7 +811,7 @@ function AppContent() {
       {ES_BASE_PRUEBAS && (
         <div className="fixed bottom-0 left-0 right-0 z-[9999] pointer-events-none flex justify-center">
           <div className="bg-amber-400 text-slate-900 text-[11px] font-bold px-3 py-0.5 rounded-t-md shadow">
-            BASE DE PRUEBAS ({BASE_DATOS}): lo que hagas aquí no afecta a Producción
+            {BUILD_BRANCH === 'V2' ? 'INSTANCIA V2 · ' : ''}BASE DE PRUEBAS ({BASE_DATOS}): lo que hagas aquí no afecta a Producción
           </div>
         </div>
       )}

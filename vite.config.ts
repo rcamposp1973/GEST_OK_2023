@@ -13,6 +13,7 @@ export default defineConfig(() => {
     define: {
       __APP_VERSION__: JSON.stringify(APP_PKG_VERSION),
       __BUILD_ID__: JSON.stringify((process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7)),
+      __BUILD_BRANCH__: JSON.stringify(process.env.VERCEL_GIT_COMMIT_REF || ''),
     },
     resolve: {
       alias: [

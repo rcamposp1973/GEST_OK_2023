@@ -49,6 +49,15 @@ const cuandoTxt = (iso: string) => {
   return isNaN(t.getTime()) ? iso : t.toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 };
 
+/** Clave general de SimpleAPI: se guarda y se consulta sólo en el servidor (cifrada). */
+async function claveSimpleApi(cuerpo: any): Promise<any> {
+  const token = await auth.currentUser?.getIdToken();
+  const r = await fetch('/api/sii/rescatar-rcv', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(cuerpo) });
+  const d = await r.json().catch(() => null);
+  if (!d?.success) throw new Error(d?.error || `HTTP ${r.status}`);
+  return d;
+}
+
 async function cargarPanel(): Promise<Panel> {
   const chequeos: Chequeo[] = [];
   const t0 = performance.now();
@@ -115,10 +124,11 @@ async function cargarPanel(): Promise<Panel> {
     }
   } catch { chequeos.push({ id: 'ind', nombre: 'Indicadores UF/dólar', estado: 'error', detalle: 'No se pudo leer' }); }
 
-  // Clave del gateway SII (se guarda en este equipo)
-  let clave = false;
-  try { clave = !!localStorage.getItem('gest_ok_master_api_key'); } catch { /* sin acceso */ }
-  chequeos.push({ id: 'sii', nombre: 'Clave API del SII (este equipo)', estado: clave ? 'ok' : 'aviso', detalle: clave ? 'Configurada en este navegador' : 'No configurada en este navegador' });
+  // Clave general de SimpleAPI (respaldo del RCV), cifrada en el servidor
+  try {
+    const e = await claveSimpleApi({ accion: 'estado_clave_simpleapi' });
+    chequeos.push({ id: 'sii', nombre: 'Clave SimpleAPI (respaldo RCV)', estado: e.configurada ? 'ok' : 'aviso', detalle: e.configurada ? 'Guardada cifrada en el servidor' : 'No configurada: el RCV no tendrá respaldo si el SII no responde' });
+  } catch { chequeos.push({ id: 'sii', nombre: 'Clave SimpleAPI (respaldo RCV)', estado: 'aviso', detalle: 'No se pudo consultar' }); }
 
   return {
     cargadoEn: Date.now(), estudios,
@@ -141,7 +151,7 @@ export default function SuperAdminSystemMonitor({ onSelectStudy }: Props) {
   const [busca, setBusca] = useState('');
   const [logs, setLogs] = useState<AuditLog[] | null>(null);
   const [cargandoLogs, setCargandoLogs] = useState(false);
-  const [claveSii, setClaveSii] = useState(() => { try { return localStorage.getItem('gest_ok_master_api_key') || ''; } catch { return ''; } });
+  const [claveSii, setClaveSii] = useState('');
   const [verClave, setVerClave] = useState(false);
   const [claveOk, setClaveOk] = useState(false);
   const [prueba, setPrueba] = useState<{ estado: 'enviando' | 'ok' | 'error'; texto: string } | null>(null);
@@ -357,9 +367,9 @@ export default function SuperAdminSystemMonitor({ onSelectStudy }: Props) {
 
       {tab === 'sii' && (
         <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
-          <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2"><Key className="w-4 h-4 text-indigo-600" /> Clave API del SII</h3>
+          <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2"><Key className="w-4 h-4 text-indigo-600" /> Clave SimpleAPI (respaldo del RCV)</h3>
           <p className="text-xs text-slate-600">
-            Esta clave se guarda <b>solo en este navegador</b>. No se comparte con los demás usuarios: la consulta automática del RCV funciona únicamente desde este equipo hasta que la clave se mueva al servidor (pendiente).
+            Clave de SimpleAPI, el <b>respaldo</b> del RCV cuando el SII no responde. Se guarda <b>cifrada en el servidor</b>, una para todo el sistema; nunca queda en el navegador. Escríbela sólo para cambiarla.
           </p>
           <div className="relative">
             <input type={verClave ? 'text' : 'password'} value={claveSii} onChange={e => { setClaveSii(e.target.value); setClaveOk(false); }}
@@ -369,9 +379,10 @@ export default function SuperAdminSystemMonitor({ onSelectStudy }: Props) {
               {verClave ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
           </div>
-          <button onClick={() => { try { localStorage.setItem('gest_ok_master_api_key', claveSii.trim()); setClaveOk(true); } catch { setError('No se pudo guardar en este navegador'); } }}
-            className="w-full min-h-11 rounded-xl bg-slate-900 text-white text-sm font-bold active:scale-[.99]">Guardar en este navegador</button>
-          {claveOk && <p className="text-xs font-semibold text-emerald-700">Guardada en este navegador.</p>}
+          <button onClick={async () => { setError(''); try { await claveSimpleApi({ accion: 'guardar_clave_simpleapi', clave: claveSii.trim() }); setClaveSii(''); setClaveOk(true); try { localStorage.removeItem('gest_ok_master_api_key'); } catch { /* nada */ } } catch (e: any) { setError(e.message); } }}
+            disabled={claveSii.trim().length < 10}
+            className="w-full min-h-11 rounded-xl bg-slate-900 disabled:bg-slate-300 text-white text-sm font-bold active:scale-[.99]">Guardar cifrada en el servidor</button>
+          {claveOk && <p className="text-xs font-semibold text-emerald-700">Guardada cifrada en el servidor. Ya sirve para todas las empresas.</p>}
         </div>
       )}
 

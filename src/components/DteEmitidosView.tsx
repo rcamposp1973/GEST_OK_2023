@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import bwipjs from 'bwip-js/browser';
 import { db } from '../lib/firebase';
-import { consultarSiiDirecto } from '../utils/siiRcvClient';
+import { siiXml } from '../servicios/sii';
 import { leerDte, crearPdfDte, textoTimbre, NOMBRE_DTE } from '../utils/dteRepresentacion';
 
 interface DteGuardado { id: string; tipo: string; folio: string; fecha: string; rutEmisor?: string; razonEmisor?: string; rutReceptor: string; razonReceptor: string; total: number; xml: string; nroResol?: string; fchResol?: string; lado?: 'EMITIDO' | 'RECIBIDO' }
@@ -42,7 +42,7 @@ export default function DteEmitidosView({ studyId, companyId, periodo, unidadSii
   const descargarDesdeSii = async () => {
     const [y, m] = periodo.split('-').map(Number);
     setCargando(true); setAviso('');
-    const r = await consultarSiiDirecto({ studyId, companyId, accion: 'xml', year: y, month: m, origen: recibidos ? 'recibidos' : 'emitidos' });
+    const r = await siiXml({ studyId, companyId, year: y, month: m, origen: recibidos ? 'recibidos' : 'emitidos' });
     setCargando(false);
     if (!r.success) { setAviso(r.error || 'No se pudo descargar desde el SII.'); return; }
     const pend: string[] = r.pendientes || [];

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { collection, getDocs, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { consultarSiiDirecto } from '../utils/siiRcvClient';
+import { siiXml } from '../servicios/sii';
 import { leerDte, NOMBRE_DTE } from '../utils/dteRepresentacion';
 import { pdfDeDte } from './DteEmitidosView';
 import { formatoCL } from './ui/NumeroCL';
@@ -78,7 +78,7 @@ export default function HistoricoDteView({ studyId, companyId, unidadSii }: { st
       const per = `${anio}-${String(m).padStart(2, '0')}`;
       setDescargando(`Descargando ${per} (${m} de ${ultimo})…`);
       try {
-        const r = await consultarSiiDirecto({ studyId, companyId, accion: 'xml', year: anio, month: m, origen: 'emitidos' });
+        const r = await siiXml({ studyId, companyId, year: anio, month: m, origen: 'emitidos' });
         if (r?.success) { total += Number(r.cantidad) || 0; if ((r.pendientes || []).length) fallas.push(`${per} (incompleto)`); }
         else { fallas.push(per); if (m === 1 && /autorizad|clave|contraseña|credencial/i.test(r?.error || '')) { setAviso(r.error); break; } }
       } catch { fallas.push(per); }

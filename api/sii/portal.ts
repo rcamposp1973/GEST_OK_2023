@@ -873,6 +873,24 @@ async function leerCuerpo(req: IncomingMessage): Promise<any> {
   return new Promise(resolve => { let b = ''; req.on('data', c => (b += c)); req.on('end', () => { try { resolve(b ? JSON.parse(b) : {}); } catch { resolve({}); } }); });
 }
 
+/** Respaldo del RCV: SimpleAPI, llamado desde el servidor (nunca desde la pantalla). Una sola puerta al SII para el navegador. */
+async function respaldoSimpleApi(req: IncomingMessage, token: string, b: any, motivo: string): Promise<any> {
+  const host = String(req.headers['x-forwarded-host'] || req.headers['host'] || '');
+  const proto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0];
+  if (!host) return { success: false, error: motivo };
+  try {
+    const r = await fetch(`${proto}://${host}/api/sii/rescatar-rcv`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ studyId: b.studyId, companyId: b.companyId, year: Number(b.year), month: String(b.month).padStart(2, '0'), tipo: 'ALL' }),
+    });
+    const d: any = await r.json().catch(() => null);
+    if (!d) return { success: false, error: `${motivo} (el respaldo SimpleAPI no respondió, HTTP ${r.status})` };
+    return { ...d, respaldo: 'SimpleAPI', motivoRespaldo: motivo };
+  } catch (e: any) {
+    return { success: false, error: `${motivo} (respaldo SimpleAPI: ${e?.message || e})` };
+  }
+}
+
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   const responder = (code: number, payload: any) => {
     if (!payload?.success) console.warn(`[sii-portal] respuesta ${code}: ${payload?.error || ''}`);
@@ -898,7 +916,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const sec: any = (await adminDb.collection('companySecrets').doc(String(companyId)).get()).data() || {};
     if (sec.studyId && sec.studyId !== studyId) return responder(403, { success: false, error: 'No tienes permisos sobre las credenciales de esta empresa.' });
     const clave = decryptSecret(sec.claveSiiEncrypted || '');
-    if (!c.rut || !clave) return responder(200, { success: false, error: 'La empresa no tiene guardada su clave tributaria del SII (Configuración de la empresa).' });
+    if (!c.rut || !clave) {
+      const motivo = 'La empresa no tiene guardada su clave tributaria del SII (Configuración de la empresa).';
+      if (accion === 'rcv') return responder(200, await respaldoSimpleApi(req, token, b, motivo));
+      return responder(200, { success: false, error: motivo });
+    }
 
     let s = new SesionSii();
     await s.ingresar(c.rut, clave);
@@ -922,6 +944,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         intento('Honorarios', () => leerHonorariosRecibidos(s, c.rut, nombre, anio, mes)),
       ]);
       const documents = [...ventas, ...compras, ...honorarios];
+      if (!documents.length && errores.length === 3) return responder(200, await respaldoSimpleApi(req, token, b, `El SII no respondió: ${errores.join(' | ')}`));
       resultado = { documents, count: documents.length, source: 'SII_DIRECTO', period: `${anio}-${String(mes).padStart(2, '0')}`,
         resumen: { ventas: ventas.length, compras: compras.length, honorarios: honorarios.length }, apiErrors: errores.length ? errores : undefined };
     } else if (accion === 'xml') {
@@ -990,6 +1013,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return responder(200, { success: true, ...resultado });
   } catch (e: any) {
     console.warn(`[sii-portal] ${accion} empresa=${companyId} error en ${Date.now() - inicio} ms: ${e?.message}`);
+    if (accion === 'rcv' && studyId && companyId) return responder(200, await respaldoSimpleApi(req, token, b, e?.message || String(e)));
     return responder(200, { success: false, tipoError: e instanceof ErrorSii ? e.tipo : 'INTERNO', error: e?.message || String(e) });
   }
 }

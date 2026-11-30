@@ -84,7 +84,7 @@ import * as XLSX from 'xlsx';
 import { useProcess } from '../context/ProcessContext';
 import { validateVoucherLine, isCustomAnalysisRequired, sanitizeVoucherLine, sanitizeVoucherLines } from '../utils/voucherValidation';
 import { getLatestOpenPeriod, getCurrentPeriodStr, checkIsPeriodClosed as checkIsPeriodClosedUtil, getNextOpenPeriodAndDate } from '../utils/periodUtils';
-import { fetchRcvFromSii, apiKeyGuardadaEnNavegador, consultarSiiDirecto } from '../utils/siiRcvClient';
+import { siiRcv, siiXml } from '../servicios/sii';
 import { separarCredenciales, guardarSecretosSii } from '../utils/credencialesSii';
 import { formatRut } from '../utils/rutMatcher';
 import DemoFerreteriaManagerModal from './DemoFerreteriaManagerModal';
@@ -398,47 +398,8 @@ export default function CompanyAccountingDashboard({
   const [showForeignCurrencyCorrectorModal, setShowForeignCurrencyCorrectorModal] = useState<boolean>(false);
   const [isRescatandoRcvApi, setIsRescatandoRcvApi] = useState<boolean>(false);
   const [showManualUpload, setShowManualUpload] = useState<boolean>(false);
-  const [showQuickApiConfig, setShowQuickApiConfig] = useState<boolean>(false);
-  const [quickApiProvider, setQuickApiProvider] = useState<string>('SIMPLE_API');
-  const [quickApiUrl, setQuickApiUrl] = useState<string>('');
-  const [quickApiKey, setQuickApiKey] = useState<string>('');
-
-  // Sync quick API config inputs whenever company changes
-  useEffect(() => {
-    if (company?.dteConfig) {
-      setQuickApiProvider(company.dteConfig.siiApiProvider || (company.dteConfig.siiApiKey ? 'SIMPLE_API' : 'DIRECT_SII'));
-      setQuickApiUrl(company.dteConfig.siiApiUrl || '');
-      setQuickApiKey('');
-    }
-  }, [company]);
-
-  const handleSaveQuickApiSettings = async () => {
-    try {
-      let finalUrl = quickApiUrl.trim();
-      if (quickApiProvider === 'SIMPLE_API' && (!finalUrl || finalUrl.includes('GenerarApiKey') || finalUrl.includes('/Productos'))) {
-        finalUrl = 'https://api.simpleapi.cl/v1';
-      }
-      const updatedDteConfig = {
-        ...(company.dteConfig || {}),
-        siiApiProvider: quickApiProvider as any,
-        siiApiUrl: finalUrl,
-        siiApiKey: quickApiKey.trim(),
-        siiConnectionStatus: 'Conectado'
-      };
-      // La clave de la API va cifrada al servidor; en la empresa queda solo la marca
-      const { limpio, secretos, haySecretos } = separarCredenciales(updatedDteConfig);
-      await updateDoc(companyRef, {
-        dteConfig: limpio
-      });
-      if (haySecretos) await guardarSecretosSii(studyId, company.id, secretos);
-      await fetchData();
-      setShowQuickApiConfig(false);
-      alert(`Configuración de API Guardada con Éxito para ${company.name}:\n\n• Proveedor: ${quickApiProvider}\n• API Key: ${quickApiKey ? '••••' + quickApiKey.slice(-4) : 'Sin Key'}\n• URL Endpoint: ${finalUrl}`);
-    } catch (err) {
-      console.error('Error saving API settings:', err);
-      alert('Error al guardar la configuración de la API.');
-    }
-  };
+  // La configuración de proveedores de API por empresa se retiró: el SII se consulta sólo por el conector de la base común
+  // y la clave de SimpleAPI (respaldo) es una sola, cifrada en el servidor (Súper admin).
 
   // Notification for pending modules
   const handlePendingClick = (moduleName: string) => {
@@ -2777,21 +2738,10 @@ export default function CompanyAccountingDashboard({
 
     setIsRescatandoRcvApi(true);
     try {
-      // Las credenciales del SII se resuelven en el servidor (cifradas). El navegador no las lee ni las envía.
-      // Primero la API propia de Gest_OK (directo al SII con la clave tributaria de la empresa).
-      // Si la empresa no tiene clave tributaria o el SII no responde, se usa SimpleAPI como respaldo.
-      let data: any = await consultarSiiDirecto({ studyId, companyId: company.id, accion: 'rcv', year: parseInt(yearStr, 10), month: parseInt(monthStr, 10) });
-      if (!data.success && !data.periodoCerrado) {
-        console.warn('API propia SII no disponible, se usa SimpleAPI:', data.error);
-        data = await fetchRcvFromSii({
-          studyId,
-          companyId: company.id,
-          year: parseInt(yearStr, 10),
-          month: monthStr,
-          tipo: 'ALL',
-          apiKeyNavegador: apiKeyGuardadaEnNavegador(),
-        });
-      }
+      // Una sola puerta al SII (conector de la base común). El servidor resuelve las claves cifradas y,
+      // si el SII no responde, usa SimpleAPI como respaldo. La pantalla no decide caminos.
+      const data: any = await siiRcv({ studyId, companyId: company.id, year: parseInt(yearStr, 10), month: parseInt(monthStr, 10) });
+      if (data.respaldo) console.warn(`RCV obtenido por respaldo ${data.respaldo}: ${data.motivoRespaldo}`);
 
       if (!data.success && data.needsCertificate) {
         setShowManualUpload(true);
@@ -3060,7 +3010,7 @@ export default function CompanyAccountingDashboard({
         `• Duplicados ya existentes omitidos: ${duplicateCount}\n` +
         (impuestosCompletadosApi > 0 ? `• Documentos ya cargados a los que se agregó el detalle de otros impuestos: ${impuestosCompletadosApi}\n` : '') +
         (data.message ? `\nDetalle: ${data.message}\n` : '') +
-        `\n• Conexión: ${data.source || 'SimpleAPI.cl'}`
+        `\n• Conexión: ${data.respaldo ? `${data.respaldo} (respaldo: ${data.motivoRespaldo || 'el SII no respondió'})` : 'SII directo (Gest_OK)'}`
       );
 
     } catch (err: any) {
@@ -3921,7 +3871,7 @@ export default function CompanyAccountingDashboard({
     for (const [k, p] of pares) {
       setAvisoXml(`Descargando XML ${p.origen} ${k.split('|')[0]} desde el SII…`);
       try {
-        const r = await consultarSiiDirecto({ studyId, companyId: company.id, accion: 'xml', year: p.y, month: p.m, origen: p.origen });
+        const r = await siiXml({ studyId, companyId: company.id, year: p.y, month: p.m, origen: p.origen });
         if (r?.success) total += Number(r.cantidad) || 0; else fallas.push(`${k.split('|')[0]} ${p.origen}`);
       } catch { fallas.push(`${k.split('|')[0]} ${p.origen}`); }
     }

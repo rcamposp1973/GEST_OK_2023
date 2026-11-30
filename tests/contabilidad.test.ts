@@ -575,4 +575,13 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const A = await import('../src/components/AvisoVersionNueva');
   ok('Aviso de versión: lee el programa publicado del index', A.programaPublicado('<script type="module" crossorigin src="/assets/index-AbC12_x.js"></script>') === 'index-AbC12_x.js' && A.programaPublicado('<html></html>') === '');
 }
+{ // Base común: una sola puerta al SII desde las pantallas
+  const fs = await import('fs'); const path = await import('path');
+  const archivos: string[] = [];
+  const recorrer = (d: string) => { for (const f of fs.readdirSync(d)) { const r = path.join(d, f); if (fs.statSync(r).isDirectory()) recorrer(r); else if (/\.(ts|tsx)$/.test(f)) archivos.push(r); } };
+  recorrer('src');
+  const permitidos = [path.join('src', 'servicios', 'sii.ts'), path.join('src', 'components', 'SuperAdminSystemMonitor.tsx')];
+  const fuera = archivos.filter(a => !permitidos.includes(a) && /\/api\/sii\/|simpleapi\.cl|gest_ok_master_api_key/i.test(fs.readFileSync(a, 'utf8')));
+  ok(`Conector SII único: ninguna pantalla llama al SII por otro camino${fuera.length ? ' (' + fuera.join(', ') + ')' : ''}`, fuera.length === 0);
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

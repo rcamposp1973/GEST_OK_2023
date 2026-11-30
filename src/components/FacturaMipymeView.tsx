@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { collection, doc, getDoc, getDocs, limit, query, setDoc, where } from 'firebase/firestore';
-import { db, auth } from '../lib/firebase';
+import { db } from '../lib/firebase';
+import { siiFacturaVistaPrevia } from '../servicios/sii';
 import { Auxiliary, Company } from '../types';
 import { InputNumeroCL, formatoCL } from './ui/NumeroCL';
 import { leerDte } from '../utils/dteRepresentacion';
@@ -101,12 +102,7 @@ export default function FacturaMipymeView({ studyId, company, auxiliaries }: { s
     const items = lineas.filter(l => l.nombre.trim());
     setEnviando(true);
     try {
-      const token = await auth.currentUser?.getIdToken();
-      if (!token) { setError('Sesión expirada. Vuelve a iniciar sesión.'); return; }
-      const r = await fetch('/api/sii/portal', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ accion: 'factura_preview', studyId, companyId: company.id, fecha, formaPago, ciudadEmisor, receptor: { ...receptor, rut: rutConGuion(receptor.rut) }, items }) });
-      const d = await r.json().catch(() => null);
-      if (!d) { setError(`El servidor no respondió correctamente (HTTP ${r.status}).`); return; }
+      const d = await siiFacturaVistaPrevia({ studyId, companyId: company.id, fecha, formaPago, ciudadEmisor, receptor: { ...receptor, rut: rutConGuion(receptor.rut) }, items });
       setAvisos(d.avisos || []);
       if (!d.success) { setError(d.error || 'El SII no entregó la vista previa.'); return; }
       const bytes = Uint8Array.from(atob(d.pdfBase64), ch => ch.charCodeAt(0));

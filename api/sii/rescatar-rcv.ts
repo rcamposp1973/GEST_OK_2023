@@ -277,6 +277,22 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       res.end(JSON.stringify(payload));
     };
 
+    // Clave general de SimpleAPI (una para todo el sistema), guardada cifrada en el servidor. Sólo súper administrador.
+    if (body.accion === 'estado_clave_simpleapi' || body.accion === 'guardar_clave_simpleapi') {
+      if (decodedToken?.role !== 'SUPER_USER') return responder(403, { success: false, error: 'Sólo el súper administrador.' });
+      const ref = adminDb.collection('systemSecrets').doc('simpleApi');
+      if (body.accion === 'guardar_clave_simpleapi') {
+        const nueva = String(body.clave || '').trim();
+        if (nueva.length < 10) return responder(400, { success: false, error: 'La clave parece incompleta.' });
+        const enc = encryptSecret(nueva);
+        if (decryptSecret(enc) !== nueva) return responder(500, { success: false, error: 'No se pudo cifrar la clave.' });
+        await ref.set({ apiKeyEncrypted: enc, updatedAt: new Date().toISOString(), updatedBy: decodedToken.email || decodedToken.uid });
+      }
+      const snap = await ref.get();
+      const d: any = snap.exists ? snap.data() : {};
+      return responder(200, { success: true, configurada: !!process.env.SII_API_KEY || !!decryptSecret(d?.apiKeyEncrypted || ''), desdeVariable: !!process.env.SII_API_KEY, actualizada: d?.updatedAt || null });
+    }
+
     console.log(`[rescatar-rcv] inicio empresa=${companyId} periodo=${year}-${month}`);
     if (!studyId || !companyId) return responder(400, { success: false, error: 'Falta indicar el estudio y la empresa.' });
     if (decodedToken?.role !== 'SUPER_USER' && decodedToken?.studyId !== studyId) {

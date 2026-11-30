@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { consultarSiiDirecto } from '../utils/siiRcvClient';
+import { consultarSii } from '../servicios/sii';
 
 // Prueba de la API propia de Gest_OK contra el SII (sin SimpleAPI). Solo lectura: no importa nada.
 export default function SiiDirectoPrueba({ studyId, companyId, periodo, onClose }: { studyId: string; companyId: string; periodo: string; onClose: () => void }) {
@@ -9,7 +9,7 @@ export default function SiiDirectoPrueba({ studyId, companyId, periodo, onClose 
   const correr = async (accion: 'datos' | 'rcv' | 'f29') => {
     setCargando(accion);
     const t0 = Date.now();
-    const r = await consultarSiiDirecto({ studyId, companyId, accion, year: anio, month: mes });
+    const r = await consultarSii(accion, { studyId, companyId, year: anio, month: mes });
     setSalida(s => ({ ...s, [accion]: { ...r, segundos: ((Date.now() - t0) / 1000).toFixed(1) } }));
     setCargando('');
   };

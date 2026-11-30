@@ -11,7 +11,7 @@ import { getAuth } from 'firebase-admin/auth';
 const PROYECTO = process.env.FIREBASE_PROJECT_ID || 'gen-lang-client-0478013396';
 const BASE_PRODUCCION = 'ai-studio-gestor-0fa27d4a-5ce2-4999-afdb-eb28b01c6d8d';
 const BASE_DESTINO = (process.env.COPIA_DESTINO_DB || process.env.FIREBASE_DATABASE_ID || '').trim();
-const COLECCIONES_GLOBALES = ['previsionalIndicators', 'globalExchangeRates', 'exchangeRates', 'plans', 'superUsers', 'users'];
+const COLECCIONES_GLOBALES = ['previsionalIndicators', 'globalExchangeRates', 'exchangeRates', 'plans', 'superUsers', 'users', 'systemSecrets'];
 const PAGINA = 200;
 const PRESUPUESTO_MS = 35_000;
 

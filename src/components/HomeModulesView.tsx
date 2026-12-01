@@ -61,13 +61,29 @@ export default function HomeModulesView({ onOpenModule, stats = [], pinnedIds = 
   const card = 'bg-white border border-slate-200 shadow-sm';
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-gradient-to-b from-sky-50 to-slate-50 p-5 sm:p-7 space-y-6">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <p className="text-[11px] tracking-[0.2em] text-sky-700 font-semibold">Centro de control{periodLabel ? ` · ${periodLabel}` : ''}</p>
-          <h2 className="text-2xl font-semibold text-slate-900 mt-1">¿Qué quieres hacer hoy?</h2>
+    <div className="rounded-2xl border border-slate-200 bg-gradient-to-b from-sky-50 to-slate-50 p-4 sm:p-5 space-y-4">
+      {/* Accesos frecuentes + buscador */}
+      <div className="flex flex-col md:flex-row md:items-start gap-3">
+        <div className="flex-1 min-w-0">
+          {frecuentes.length > 0 && (
+            <>
+              <p className="text-[10px] text-slate-500 font-semibold mb-2">Accesos frecuentes</p>
+              <div className="flex flex-wrap gap-2">
+                {frecuentes.map(m => {
+                  const Icon = m.icon;
+                  return (
+                    <button key={m.id} type="button" onClick={() => onOpenModule(m.id)}
+                      className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-sm font-medium text-slate-800 ${card} hover:border-sky-400 hover:text-sky-800 transition-colors cursor-pointer`}>
+                      {Icon && <Icon className="w-3.5 h-3.5 text-sky-600" />}
+                      {m.shortLabel || m.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </div>
-        <div className="relative w-full md:w-96">
+        <div className="relative w-full md:w-80 shrink-0">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             value={q}
@@ -76,7 +92,7 @@ export default function HomeModulesView({ onOpenModule, stats = [], pinnedIds = 
             className={`w-full pl-10 pr-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 rounded-xl ${card} outline-none focus:ring-2 focus:ring-sky-400`}
           />
           {resultados.length > 0 && (
-            <div className="absolute z-10 mt-2 w-full rounded-xl bg-white border border-slate-200 shadow-xl overflow-hidden">
+            <div className="absolute z-30 mt-2 w-full rounded-xl bg-white border border-slate-200 shadow-xl overflow-hidden">
               {resultados.map(m => {
                 const Icon = m.icon;
                 return (
@@ -93,78 +109,50 @@ export default function HomeModulesView({ onOpenModule, stats = [], pinnedIds = 
         </div>
       </div>
 
-      {stats.length > 0 && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {stats.map(s => (
-            <div key={s.label} className={`rounded-xl p-4 ${card}`}>
-              <p className="text-[10px] text-slate-500 font-semibold">{s.label}</p>
-              <p className="text-2xl font-semibold text-slate-900 mt-1 tabular-nums">{s.value}</p>
-              {s.hint && <p className="text-[11px] text-slate-500 mt-0.5">{s.hint}</p>}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {frecuentes.length > 0 && (
-        <div>
-          <p className="text-[10px] text-slate-500 font-semibold mb-2">Accesos frecuentes</p>
-          <div className="flex flex-wrap gap-2">
-            {frecuentes.map(m => {
-              const Icon = m.icon;
-              return (
-                <button key={m.id} type="button" onClick={() => onOpenModule(m.id)}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-sm font-medium text-slate-800 ${card} hover:border-sky-400 hover:text-sky-800 transition-colors cursor-pointer`}>
-                  {Icon && <Icon className="w-3.5 h-3.5 text-sky-600" />}
-                  {m.shortLabel || m.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      <div>
-        <p className="text-[10px] text-slate-500 font-semibold mb-2">Áreas</p>
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+      {/* Áreas: siempre a la vista (quedan fijas arriba al bajar por los módulos) */}
+      <div className="sticky top-0 z-20 -mx-4 sm:-mx-5 px-4 sm:px-5 py-2 bg-slate-50/95 backdrop-blur border-b border-slate-200/70">
+        <p className="text-[10px] text-slate-500 font-semibold mb-1.5">Áreas</p>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
           {AREAS.map(a => {
             const Icon = a.icon;
             const activa = abierta === a.cat;
             return (
-              <button key={a.cat} type="button" onClick={() => setAbierta(a.cat)}
-                className={`flex flex-col items-center gap-1.5 rounded-xl px-2 py-3 border transition-all cursor-pointer ${activa ? 'bg-white shadow-md' : 'bg-white/70 border-slate-200 hover:bg-white'}`}
+              <button key={a.cat} type="button" onClick={() => setAbierta(a.cat)} title={a.desc}
+                className={`flex items-center gap-2 rounded-lg px-2.5 py-2 border text-left transition-all cursor-pointer ${activa ? 'bg-white shadow-md' : 'bg-white/80 border-slate-200 hover:bg-white'}`}
                 style={activa ? { borderColor: a.tono, boxShadow: `0 0 0 1px ${a.tono}` } : undefined}>
-                <Icon className="w-5 h-5" style={{ color: a.tono }} />
-                <span className="text-xs font-semibold text-slate-800 text-center leading-tight">{a.titulo}</span>
+                <Icon className="w-4 h-4 shrink-0" style={{ color: a.tono }} />
+                <span className="text-xs font-semibold text-slate-800 leading-tight">{a.titulo}</span>
               </button>
             );
           })}
         </div>
+      </div>
 
-        <div className={`rounded-xl p-4 mt-3 ${card}`} style={{ borderColor: areaAbierta.tono }}>
-          <div className="flex items-baseline gap-2 mb-3">
-            <p className="text-sm font-bold text-slate-900">{areaAbierta.titulo}</p>
-            <p className="text-xs text-slate-500">{areaAbierta.desc}</p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {modulosAbiertos.map(m => {
-              const Icon = m.icon;
-              return (
-                <button key={m.id} type="button" onClick={() => onOpenModule(m.id)} title={m.description}
-                  className="group flex items-center gap-3 px-3 py-2.5 rounded-lg border border-slate-100 text-left hover:bg-slate-50 hover:border-slate-300 cursor-pointer">
-                  {Icon && <Icon className="w-4 h-4 shrink-0" style={{ color: areaAbierta.tono }} />}
-                  <span className="min-w-0">
-                    <span className="block text-sm font-medium text-slate-900 truncate">{m.shortLabel || m.label}</span>
-                    <span className="block text-[11px] text-slate-500 truncate">{m.description}</span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-slate-600 ml-auto shrink-0" />
-                </button>
-              );
-            })}
-          </div>
-          {modulosAbiertos.length === 0 && (
-            <p className="text-xs text-slate-500">Esta área aún no tiene módulos: se construye en V2 según el mapa de microservicios.</p>
-          )}
+      {/* Módulos del área elegida */}
+      <div className={`rounded-xl p-4 ${card}`} style={{ borderColor: areaAbierta.tono }}>
+        <div className="flex items-baseline gap-2 mb-3">
+          <p className="text-sm font-bold text-slate-900">{areaAbierta.titulo}</p>
+          <p className="text-xs text-slate-500">{areaAbierta.desc}</p>
         </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          {modulosAbiertos.map(m => {
+            const Icon = m.icon;
+            return (
+              <button key={m.id} type="button" onClick={() => onOpenModule(m.id)} title={m.description}
+                className="group flex items-center gap-3 px-3 py-2.5 rounded-lg border border-slate-100 text-left hover:bg-slate-50 hover:border-slate-300 cursor-pointer">
+                {Icon && <Icon className="w-4 h-4 shrink-0" style={{ color: areaAbierta.tono }} />}
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-slate-900 truncate">{m.shortLabel || m.label}</span>
+                  <span className="block text-[11px] text-slate-500 truncate">{m.description}</span>
+                </span>
+                <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-slate-600 ml-auto shrink-0" />
+              </button>
+            );
+          })}
+        </div>
+        {modulosAbiertos.length === 0 && (
+          <p className="text-xs text-slate-500">Esta área aún no tiene módulos: se construye en V2 según el mapa de microservicios.</p>
+        )}
       </div>
     </div>
   );

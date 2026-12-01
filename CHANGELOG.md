@@ -9,6 +9,10 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 ---
 
+## 1.39.7 — 2026-12-01
+- SII: Gest_OK cierra la sesión en el SII al terminar cada consulta (RCV, XML, F29, datos de la empresa). El SII limita las sesiones abiertas a la vez por RUT y estaba rechazando el ingreso con "superado el máximo de sesiones autenticadas".
+- Si el SII igual rechaza por ese motivo, el mensaje lo explica en palabras simples.
+
 ## 1.39.6 — 2026-11-30
 - Emisión DTE: la pestaña "Documentos emitidos" muestra los documentos reales del SII por año (descarga mes a mes), incluida la exportación con su moneda y su equivalente en pesos, y el estado contable según el RCV. Antes consultaba sólo enero y decía que no había documentos.
 - Se eliminó el rescate antiguo que completaba datos inventados y el botón que borraba todo el RCV de la empresa.

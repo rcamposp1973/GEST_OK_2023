@@ -575,4 +575,17 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const A = await import('../src/components/AvisoVersionNueva');
   ok('Aviso de versión: lee el programa publicado del index', A.programaPublicado('<script type="module" crossorigin src="/assets/index-AbC12_x.js"></script>') === 'index-AbC12_x.js' && A.programaPublicado('<html></html>') === '');
 }
+{ // Exportaciones: contabilidad en pesos con el tipo de cambio oficial de la fecha de emisión
+  const F = await import('../src/utils/exportacionFx');
+  const tasa = (m: string, f: string) => (m === 'USD' && f === '2026-11-30' ? 940.12 : 0);
+  const c = F.conversionExportacion({ tipoDoc: '110', folio: 23, fechaEmision: '2026-11-30', monedaExportacion: 'USD', montoMonedaExtranjera: 2000, tipoCambioDocumento: 925.25, pesosDocumento: 1850500 }, tasa);
+  ok('Exportación: USD × dólar observado de la fecha (no el del documento)', c.pesos === 1880240 && c.tipoCambio === 940.12 && c.tipoCambioDocumento === 925.25);
+  let e1 = ''; try { F.conversionExportacion({ tipoDoc: '110', folio: 1, fechaEmision: '2026-11-30' }, tasa); } catch (e: any) { e1 = e.message; }
+  ok('Exportación: sin XML no contabiliza (no inventa el monto)', /descarga su XML/.test(e1));
+  let e2 = ''; try { F.conversionExportacion({ tipoDoc: '110', folio: 1, fechaEmision: '2026-11-29', montoMonedaExtranjera: 10 }, tasa); } catch (e: any) { e2 = e.message; }
+  ok('Exportación: sin tipo de cambio publicado no contabiliza', /No hay tipo de cambio oficial/.test(e2));
+  const xml = '<DTE><Documento><Encabezado><IdDoc><TipoDTE>110</TipoDTE><Folio>23</Folio></IdDoc><Totales><TpoMoneda>DOLAR USA</TpoMoneda><MntExe>2000</MntExe><MntTotal>2000</MntTotal></Totales><OtraMoneda><TpoMoneda>PESO CL</TpoMoneda><TpoCambio>925.25</TpoCambio><MntExeOtrMnda>1850500</MntExeOtrMnda><MntTotOtrMnda>1850500</MntTotOtrMnda></OtraMoneda></Encabezado></Documento></DTE>';
+  const d = F.datosMonedaDesdeXml(xml);
+  ok('Exportación: lee moneda, monto y T/C del documento desde el XML', !!d && d.monedaExportacion === 'USD' && d.montoMonedaExtranjera === 2000 && d.tipoCambioDocumento === 925.25 && d.pesosDocumento === 1850500);
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

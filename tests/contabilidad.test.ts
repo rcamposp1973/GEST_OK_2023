@@ -583,6 +583,7 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const permitidos = [path.join('src', 'servicios', 'sii.ts'), path.join('src', 'components', 'SuperAdminSystemMonitor.tsx')];
   const fuera = archivos.filter(a => !permitidos.includes(a) && /\/api\/sii\/|simpleapi\.cl|gest_ok_master_api_key/i.test(fs.readFileSync(a, 'utf8')));
   ok(`Conector SII único: ninguna pantalla llama al SII por otro camino${fuera.length ? ' (' + fuera.join(', ') + ')' : ''}`, fuera.length === 0);
+}
 { // Exportaciones: contabilidad en pesos con el tipo de cambio oficial de la fecha de emisión
   const F = await import('../src/utils/exportacionFx');
   const tasa = (m: string, f: string) => (m === 'USD' && f === '2026-11-30' ? 940.12 : 0);

@@ -515,12 +515,12 @@ export const COCKPIT_MODULE_CATALOG: CockpitModuleItem[] = [
   },
   {
     id: 'auxiliaries',
-    label: 'Maestro de Auxiliares',
-    shortLabel: 'Clientes/Prov',
+    label: 'Maestro de RUT',
+    shortLabel: 'Maestro RUT',
     category: 'CONFIGURACIONES',
     icon: Users,
     colorScheme: 'slate',
-    description: 'Catálogo de clientes, proveedores y otros auxiliares'
+    description: 'Un solo registro de clientes, proveedores, trabajadores y socios para todas las áreas'
   },
   {
     id: 'periods',

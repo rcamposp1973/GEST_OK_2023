@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { registrarAsiento } from '../servicios/finanzas';
+import { asegurarEnMaestro } from '../servicios/maestroRut';
 import { InputNumeroEvento } from './ui/NumeroCL';
 import { getNextVoucherNumber, reserveVoucherNumberBatch } from '../utils/voucherCounter';
 import BandejaMovimientosModal, { evaluarMovimientos } from './BandejaMovimientosModal';
@@ -2013,10 +2014,8 @@ export default function ConciliacionBancariaView({
     // Save new auxiliary on-the-fly if provided
     if (customData?.newAuxiliaryToSave) {
       try {
-        const auxSnap = await getDocs(query(collection(companyRef, 'auxiliaries'), where('rut', '==', customData.newAuxiliaryToSave.rut)));
-        if (auxSnap.empty) {
-          await addDoc(collection(companyRef, 'auxiliaries'), sanitizeForFirestore(customData.newAuxiliaryToSave));
-        }
+        // Maestro de RUT: busca el RUT escrito de cualquier forma y no duplica
+        await asegurarEnMaestro({ studyId, companyId: company.id }, sanitizeForFirestore(customData.newAuxiliaryToSave) as any);
       } catch (e) {
         console.warn('No se pudo guardar automáticamente el nuevo auxiliar:', e);
       }

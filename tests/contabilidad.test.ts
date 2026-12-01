@@ -715,4 +715,32 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok(`Áreas V2: las 10 áreas acordadas y cada módulo en una sola${sinArea.length ? ' — sin área: ' + sinArea.join(', ') : ''}${repetidos.length ? ' — repetidos: ' + repetidos.join(', ') : ''}`,
     H.AREAS.map(a => a.titulo).join('|') === 'Base común|Finanzas|Comercial|Personas|Propiedad, planta y equipos|Tributario|Tesorería|Operaciones|Proyectos|Gestión y reportes' && sinArea.length === 0 && repetidos.length === 0);
 }
+{ // Base común: maestro de RUT (una sola ficha por RUT para todas las áreas)
+  const M = await import('../src/servicios/maestroRut');
+  ok('Maestro RUT: dígito verificador (módulo 11)', M.dvCorrecto('12.345.678-5') && M.dvCorrecto('11111111-1') && M.dvCorrecto('77.710.929-4') && !M.dvCorrecto('12.345.678-9') && M.dvCorrecto('10.000.013-K') === M.dvCorrecto('10000013k'));
+  ok('Maestro RUT: cliente + proveedor = Ambos; no se reemplaza Personal ni Ambos', M.rolCombinado('Deudor', 'Acreedor') === 'Ambos' && M.rolCombinado('Ambos', 'Deudor') === 'Ambos' && M.rolCombinado('Personal', 'Deudor') === 'Personal' && M.rolCombinado(undefined, 'Acreedor') === 'Acreedor');
+  const aux: any[] = [
+    { id: 'a1', rut: '12.345.678-5', name: 'Uno', role: 'Deudor' },
+    { id: 'a2', rut: '123456785', name: 'Uno bis', role: 'Acreedor' },
+    { id: 'a3', rut: '12.345.678-9', name: 'Mal escrito', role: 'Acreedor' },
+  ];
+  const emp: any[] = [{ id: 'e1', rut: '11.111.111-1', name: 'Trabajador' }, { id: 'e2', rut: '12.345.678-5', name: 'Uno' }];
+  const rcv: any[] = [
+    { tipoRegistro: 'Compra', rutEmisor: '76.000.000-1', razonSocialEmisor: 'Proveedor' },
+    { tipoRegistro: 'Venta', rutEmisor: '77.710.929-4', rutReceptor: '76.000.000-1', razonSocialReceptor: 'Proveedor' },
+    { tipoRegistro: 'Venta', rutReceptor: '66.666.666-6', razonSocialReceptor: 'Boleta' },
+    { tipoRegistro: 'Compra', rutEmisor: '12.345.678-5', razonSocialEmisor: 'Uno' },
+  ];
+  const r = M.revisarMaestro(aux, emp, rcv, '77.710.929-4');
+  ok('Maestro RUT: detecta RUT repetidos escritos distinto', r.duplicados.length === 1 && r.duplicados[0].fichas.length === 2);
+  ok('Maestro RUT: detecta dígito verificador incorrecto', r.dvInvalidos.length === 1 && r.dvInvalidos[0].id === 'a3');
+  ok('Maestro RUT: trabajadores sin ficha', r.trabajadoresFuera.length === 1 && r.trabajadoresFuera[0].employeeId === 'e1');
+  ok('Maestro RUT: contrapartes del RCV sin ficha (sin la empresa ni RUT genéricos; compra y venta = ambos)', r.contrapartesFuera.length === 1 && r.contrapartesFuera[0].role === 'Ambos' && r.contrapartesFuera[0].documentos === 2);
+  const fs = await import('fs'); const path = await import('path');
+  const archivos: string[] = [];
+  const recorrer = (d: string) => { for (const x of fs.readdirSync(d)) { const p = path.join(d, x); if (fs.statSync(p).isDirectory()) recorrer(p); else if (/\.(ts|tsx)$/.test(x)) archivos.push(p); } };
+  recorrer('src');
+  const crean = archivos.filter(a => !a.includes(path.join('servicios', 'maestroRut')) && /addDoc\(\s*collection\([^;]*?'auxiliaries'/.test(fs.readFileSync(a, 'utf8')));
+  ok(`Maestro RUT: ninguna pantalla crea fichas por su cuenta${crean.length ? ' — ' + crean.join(', ') : ''}`, crean.length === 0);
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

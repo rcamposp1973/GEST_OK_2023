@@ -1,5 +1,6 @@
 import { formatearRut } from '../utils/rutFormato';
 import { registrarAsiento } from '../servicios/finanzas';
+import { asegurarEnMaestro } from '../servicios/maestroRut';
 import React, { useState } from 'react';
 import { db, auth } from '../lib/firebase';
 import { collection, getDocs, addDoc, setDoc, doc } from 'firebase/firestore';
@@ -783,8 +784,9 @@ export default function ExcelImportCenterModal({
               if (existingAux) {
                 await setDoc(doc(companyRef, 'auxiliaries', existingAux.id), auxPayload, { merge: true });
               } else {
-                const newRef = await addDoc(collection(companyRef, 'auxiliaries'), auxPayload);
-                existingAuxList.push({ id: newRef.id, ...auxPayload });
+                // Maestro de RUT: una sola ficha por RUT
+                const newRef = await asegurarEnMaestro({ studyId, companyId: company.id }, auxPayload as any);
+                existingAuxList.push({ ...auxPayload, id: newRef.id } as any);
               }
               successCount++;
             }

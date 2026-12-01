@@ -67,6 +67,8 @@ import { validarNaturalezaParametros } from '../utils/validarParametros';
 import { puedeUsarAgente, AGENTE_FASE_PILOTO } from '../utils/agenteAcceso';
 import { crearComprobante, reversarLineas, type ContextoContable } from '../utils/capaContable';
 import { registrarAsiento, actualizarAsiento, anularAsiento, reactivarAsiento, eliminarAsientos, exigirPeriodosAbiertos } from '../servicios/finanzas';
+import { asegurarEnMaestro } from '../servicios/maestroRut';
+import MaestroRutPanel from './MaestroRutPanel';
 import MarcaFinanzas, { textoMarcaFinanzas } from './ui/MarcaFinanzas';
 import { StockKardexView } from './StockKardexView';
 import { WarehousesView } from './WarehousesView';
@@ -159,7 +161,7 @@ const QUICK_ACCESS_ITEMS = [
   { id: 'informeMensual', label: 'Informe mensual (foto fija)', group: 'INDICADORES', icon: FileText, tab: 'informeMensual' },
   { id: 'exchange', label: 'Indicadores Económicos (UF/USD/UTM)', group: 'INDICADORES', icon: Calendar, tab: 'exchange' },
   { id: 'accounts', label: 'Plan de Cuentas', group: 'CONFIGURACIONES', icon: FolderTree, tab: 'accounts' },
-  { id: 'auxiliaries', label: 'Maestro de Auxiliares', group: 'CONFIGURACIONES', icon: Users, tab: 'auxiliaries' },
+  { id: 'auxiliaries', label: 'Maestro de RUT', group: 'CONFIGURACIONES', icon: Users, tab: 'auxiliaries' },
   { id: 'periods', label: 'Períodos Contables', group: 'CONFIGURACIONES', icon: Calendar, tab: 'periods' },
   { id: 'tablasAnalisis', label: 'Catálogos de Análisis', group: 'CONFIGURACIONES', icon: FolderTree, tab: 'tablasAnalisis' },
   { id: 'agenticStudy2040', label: 'Auditoría Agéntica 2040', group: 'FINANZAS', icon: Sparkles, tab: 'agenticStudy2040' },
@@ -504,6 +506,11 @@ export default function CompanyAccountingDashboard({
         createdAt: emp.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString()
       }, { merge: true });
+      // Maestro de RUT: el trabajador queda también en el registro único de RUT (rol Personal); no bloquea si falla
+      if (String(emp.rut || '').replace(/[^0-9kK]/g, '').length >= 7) {
+        asegurarEnMaestro({ studyId, companyId: company.id }, { rut: emp.rut, name: emp.name, role: 'Personal', estado: 'Activo' })
+          .catch(err => console.warn('No se pudo registrar el trabajador en el maestro de RUT:', err));
+      }
       await fetchData();
     } catch (e: any) {
       console.error("Error saving employee:", e);
@@ -1641,7 +1648,8 @@ export default function CompanyAccountingDashboard({
             defaultDebtorAccountIds: [],
             defaultCreditorAccountIds: []
           };
-          const auxRef = await addDoc(collection(companyRef, 'auxiliaries'), newAuxData);
+          // Maestro de RUT: una sola ficha por RUT (servicios/maestroRut.ts)
+          const auxRef = await asegurarEnMaestro({ studyId, companyId: company.id }, newAuxData as any);
           aux = { id: auxRef.id, ...newAuxData };
           currentAuxs.push(aux);
           newAuxCount++;
@@ -2575,7 +2583,8 @@ export default function CompanyAccountingDashboard({
                 lastModifiedBy: userUid,
                 lastModifiedAt: nowIso
               };
-              const auxRef = await addDoc(collection(companyRef, 'auxiliaries'), newAuxData);
+              // Maestro de RUT: una sola ficha por RUT (servicios/maestroRut.ts)
+              const auxRef = await asegurarEnMaestro({ studyId, companyId: company.id }, newAuxData as any);
               aux = { id: auxRef.id, ...newAuxData };
               currentAuxs.push(aux);
               newAuxCount++;
@@ -2921,7 +2930,8 @@ export default function CompanyAccountingDashboard({
               lastModifiedBy: userUid,
               lastModifiedAt: nowIso
             };
-            const auxRef = await addDoc(collection(companyRef, 'auxiliaries'), newAuxData);
+            // Maestro de RUT: una sola ficha por RUT (servicios/maestroRut.ts)
+            const auxRef = await asegurarEnMaestro({ studyId, companyId: company.id }, newAuxData as any);
             currentAuxs.push({ id: auxRef.id, ...newAuxData });
             newAuxCount++;
           } else if (existingAux.role !== targetRole && existingAux.role !== 'Ambos') {
@@ -5554,7 +5564,8 @@ export default function CompanyAccountingDashboard({
         payload.createdBy = userUid;
         payload.createdByUserEmail = userEmail;
         payload.createdAt = nowIso;
-        await addDoc(collection(companyRef, 'auxiliaries'), payload);
+        // Maestro de RUT: una sola ficha por RUT (si ya existía con otro formato, se completa en vez de duplicar)
+        await asegurarEnMaestro({ studyId, companyId: company.id }, payload as any);
 
         // Audit Log
         logAuditEvent({
@@ -6049,6 +6060,7 @@ export default function CompanyAccountingDashboard({
       {/* TAB 2: AUXILIARIES */}
       {pestanaViva('auxiliaries') && <PestanaViva visible={activeTab === 'auxiliaries'}>{(
         <div className="space-y-4">
+          <MaestroRutPanel studyId={studyId} companyId={company.id} companyRut={company.rut} auxiliares={auxiliaries} empleados={employees} rcv={rcvDocuments} onActualizado={() => fetchData()} />
           <AuxiliariesGrid
             studyId={studyId}
             companyId={company.id}
@@ -7519,15 +7531,8 @@ export default function CompanyAccountingDashboard({
                           if (cleanRut && cleanRut.length >= 7 && cleanRut !== cleanCompRut && !isGeneric) {
                             const auxMatch = auxiliaries.find(a => (a.rut || '').replace(/[^0-9kK]/g, '').toUpperCase() === cleanRut);
                             if (!auxMatch) {
-                              await addDoc(collection(companyRef, 'auxiliaries'), {
-                                rut: rut,
-                                name: razon,
-                                role: isVenta ? 'Deudor' : 'Acreedor',
-                                estado: 'Activo',
-                                defaultDebtorAccountIds: [],
-                                defaultCreditorAccountIds: [],
-                                createdAt: new Date().toISOString()
-                              });
+                              // Maestro de RUT: una sola ficha por RUT
+                              await asegurarEnMaestro({ studyId, companyId: company.id }, { rut, name: razon, role: isVenta ? 'Deudor' : 'Acreedor', estado: 'Activo' });
                             }
                           }
 

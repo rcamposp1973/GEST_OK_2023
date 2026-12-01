@@ -1,4 +1,6 @@
 import DteEmitidosView, { pdfDeDte } from './DteEmitidosView';
+import { getOfficialDolar, getOfficialEuro } from '../utils/chileanEconomicIndicators';
+import { esExportacion, conversionExportacion, datosMonedaDesdeXml } from '../utils/exportacionFx';
 import SiiDirectoPrueba from './SiiDirectoPrueba';
 import { formatearRut } from '../utils/rutFormato';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -3200,6 +3202,35 @@ export default function CompanyAccountingDashboard({
   };
 
   // Helper to build a complete double-entry voucher from an RCVDocument
+  /** Exportaciones: completa moneda, monto en moneda extranjera y tipo de cambio del documento desde su XML del SII (y lo guarda). */
+  const enriquecerExportacion = async (docItem: RCVDocument): Promise<RCVDocument> => {
+    const d: any = docItem;
+    if (!esExportacion(d.tipoDoc) || Number(d.montoMonedaExtranjera) > 0) return docItem;
+    const cuerpo = String((d.tipoRegistro === 'Venta' ? company.rut : d.rutEmisor) || '').replace(/[^0-9kK]/g, '').slice(0, -1);
+    const folio = String(d.folio).replace(/[^0-9]/g, '');
+    try {
+      const snap = await getDoc(doc(db, 'studies', studyId, 'companies', company.id, 'dteXml', `${cuerpo}_${String(d.tipoDoc).trim()}_${folio}`));
+      const datos = snap.exists() ? datosMonedaDesdeXml(String((snap.data() as any).xml || '')) : null;
+      if (!datos) return docItem;
+      await updateDoc(doc(db, 'studies', studyId, 'companies', company.id, 'rcvDocuments', docItem.id), { ...datos }).catch(() => {});
+      return { ...docItem, ...datos } as any;
+    } catch { return docItem; }
+  };
+
+  // Al ver un período, las exportaciones que ya tienen su XML descargado muestran su moneda y tipo de cambio
+  useEffect(() => {
+    const pendientes = rcvDocuments.filter(d => d.period === selectedRcvPeriod && esExportacion(d.tipoDoc) && !(Number((d as any).montoMonedaExtranjera) > 0));
+    if (!pendientes.length) return;
+    let vivo = true;
+    (async () => {
+      let cambios = false;
+      for (const d of pendientes.slice(0, 80)) { if (!vivo) return; const e: any = await enriquecerExportacion(d); if (Number(e.montoMonedaExtranjera) > 0) cambios = true; }
+      if (vivo && cambios) fetchData();
+    })();
+    return () => { vivo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedRcvPeriod, rcvDocuments.length]);
+
   const buildVoucherForRcvDocument = (
     docItem: RCVDocument,
     voucherNumber: number
@@ -3476,9 +3507,18 @@ export default function CompanyAccountingDashboard({
       }
 
     } else if (docItem.tipoRegistro === 'Venta') {
-      // 1. Cliente por Cobrar -> PRIORIDAD: 1. Doc Override -> 2. Ficha Auxiliar (Deudor) -> 3. Config General RCV
+      // Exportación (110/111/112): monto en moneda extranjera × tipo de cambio oficial de la FECHA DE EMISIÓN (contabilidad en pesos).
+      // El tipo de cambio del documento sólo es referencia de la exportación; la diferencia se reconoce como diferencia de cambio.
+      const fxExp = esExportacion(docItem.tipoDoc)
+        ? conversionExportacion(docItem as any, (mon, f) => (mon === 'EUR' ? getOfficialEuro(f) : getOfficialDolar(f)))
+        : null;
+      const fxTexto = fxExp
+        ? ` (${fxExp.moneda} ${fxExp.montoOriginal.toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} × ${fxExp.tipoCambio.toLocaleString('es-CL')}${fxExp.tipoCambioDocumento ? `; T/C documento ${fxExp.tipoCambioDocumento.toLocaleString('es-CL')}` : ''})`
+        : '';
+      const marcarFx = (l: VoucherLine): VoucherLine => fxExp ? { ...l, moneda: fxExp.moneda, tipoCambio: fxExp.tipoCambio, montoMonedaOriginal: fxExp.montoOriginal, gloss: `${l.gloss}${fxTexto}` } : l;
+      // 1. Cliente por Cobrar -> PRIORIDAD: 1. Doc Override -> 2. Ficha Auxiliar (Deudor) -> 3. Clientes extranjeros (exportación) -> 4. Config General RCV
       const customerAcc = resolveAccountDetails(
-        docItem.cuentaContrapartidaId || aux?.defaultDebtorAccountId || rcvParams?.defaultCustomerAccountId,
+        docItem.cuentaContrapartidaId || aux?.defaultDebtorAccountId || (fxExp ? rcvParams?.foreignCustomerAccountId : '') || rcvParams?.defaultCustomerAccountId,
         ['1104001', '1.1.02.001', '1.1.02', 'cliente'],
         'Activo',
         '1104001',
@@ -3506,7 +3546,7 @@ export default function CompanyAccountingDashboard({
       // 4. Exento
       const exentoVentaAntiguo = accounts.find(a => a.id === rcvParams?.exentoAccountId);
       const exentoAcc = resolveAccountDetails(
-        rcvParams?.exentoVentaAccountId || (exentoVentaAntiguo && getNaturaleza(exentoVentaAntiguo as any) === 'INGRESO' ? rcvParams?.exentoAccountId : ''),
+        (fxExp ? rcvParams?.exportSalesIncomeAccountId : '') || rcvParams?.exentoVentaAccountId || (exentoVentaAntiguo && getNaturaleza(exentoVentaAntiguo as any) === 'INGRESO' ? rcvParams?.exentoAccountId : ''),
         ['3101002', '3101', '3.1.01', '5101001', '5101', 'exenta', 'no afecta'],
         'Ingreso',
         '3101002',
@@ -3531,10 +3571,10 @@ export default function CompanyAccountingDashboard({
         'Crédito Especial Empresas Constructoras (Art. 21 D.L. 910)'
       );
 
-      const totalAmount = Number(docItem.montoTotal) || 0;
-      const netoAmount = Number(docItem.montoNeto) || (docItem.montoIva === 0 && docItem.montoExento === 0 ? totalAmount : 0);
-      const ivaAmount = Number(docItem.montoIva) || 0;
-      const exentoAmount = Number(docItem.montoExento) || 0;
+      const totalAmount = fxExp ? fxExp.pesos : Number(docItem.montoTotal) || 0;
+      const netoAmount = fxExp ? 0 : Number(docItem.montoNeto) || (docItem.montoIva === 0 && docItem.montoExento === 0 ? totalAmount : 0);
+      const ivaAmount = fxExp ? 0 : Number(docItem.montoIva) || 0;
+      const exentoAmount = fxExp ? fxExp.pesos : Number(docItem.montoExento) || 0;
 
       // Franquicia Constructora CEEC (Art. 21 D.L. 910)
       const isConstructoraCompany = Boolean(
@@ -3545,8 +3585,8 @@ export default function CompanyAccountingDashboard({
         (company.giro && (company.giro.toUpperCase().includes('CONSTRUCTORA') || company.giro.toUpperCase().includes('CONSTRUCCION') || company.giro.toUpperCase().includes('EDIFICACION') || company.giro.toUpperCase().includes('OBRAS')))
       );
 
-      let ceecAmount = Number(docItem.montoCeec) || 0;
-      if (ceecAmount === 0 && (isConstructoraCompany || (docItem.montoRetencion && docItem.montoRetencion > 0))) {
+      let ceecAmount = fxExp ? 0 : Number(docItem.montoCeec) || 0;
+      if (!fxExp && ceecAmount === 0 && (isConstructoraCompany || (docItem.montoRetencion && docItem.montoRetencion > 0))) {
         const expectedTotal = netoAmount + ivaAmount + exentoAmount;
         if (totalAmount > 0 && totalAmount < expectedTotal) {
           ceecAmount = expectedTotal - totalAmount;
@@ -3555,7 +3595,7 @@ export default function CompanyAccountingDashboard({
         }
       }
 
-      const explicitOtros = Number(docItem.montoOtrosImpuestos) || 0;
+      const explicitOtros = fxExp ? 0 : Number(docItem.montoOtrosImpuestos) || 0;
       // Solo si el total supera el neto + iva + exento (restando CEEC) hay otros impuestos positivos (ILA, etc.)
       const expectedWithCeec = (netoAmount + ivaAmount + exentoAmount) - ceecAmount;
       const calculatedOtros = totalAmount - expectedWithCeec;
@@ -3591,12 +3631,12 @@ export default function CompanyAccountingDashboard({
         }
 
         if (exentoAmount > 0) {
-          lines.push(makeLine(exentoAcc, exentoAmount, 0, `Reverso Venta Exenta ${docRefStr}${refNotice}`, partyRut, partyName, docRefStr));
+          lines.push(makeLine(exentoAcc, exentoAmount, 0, `${fxExp ? 'Reverso Venta Exportación' : 'Reverso Venta Exenta'} ${docRefStr}${refNotice}${fxTexto}`, partyRut, partyName, docRefStr));
         }
 
         const baseNcCustomer = `NC Cliente ${docRefStr}${refInfoText} - ${partyName}`;
         const ncCustomerGloss = aux?.defaultGloss ? `${baseNcCustomer} - ${aux.defaultGloss.trim()}` : baseNcCustomer;
-        lines.push(makeLine(customerAcc, 0, totalAmount, ncCustomerGloss, partyRut, partyName, docRefStr));
+        lines.push(marcarFx(makeLine(customerAcc, 0, totalAmount, ncCustomerGloss, partyRut, partyName, docRefStr)));
 
         // Reverso de Franquicia Constructora CEEC (Art. 21 DL 910) al Haber
         if (ceecAmount > 0) {
@@ -3614,7 +3654,7 @@ export default function CompanyAccountingDashboard({
         // Cliente (Debe)
         const baseCustomerGloss = `Por Cobrar ${docRefStr} - ${partyName}`;
         const customerGloss = aux?.defaultGloss ? `${baseCustomerGloss} - ${aux.defaultGloss.trim()}` : baseCustomerGloss;
-        lines.push(makeLine(customerAcc, totalAmount, 0, customerGloss, partyRut, partyName, docRefStr));
+        lines.push(marcarFx(makeLine(customerAcc, totalAmount, 0, customerGloss, partyRut, partyName, docRefStr)));
 
         // Franquicia Constructora CEEC (Art. 21 D.L. 910) al Debe (Activo tributario por recuperar de PPM o F29)
         if (ceecAmount > 0) {
@@ -3663,7 +3703,7 @@ export default function CompanyAccountingDashboard({
         }
 
         if (exentoAmount > 0) {
-          lines.push(makeLine(exentoAcc, 0, exentoAmount, `Venta Exenta ${docRefStr}`, partyRut, partyName, docRefStr));
+          lines.push(makeLine(exentoAcc, 0, exentoAmount, `${fxExp ? 'Venta Exportación' : 'Venta Exenta'} ${docRefStr}${fxTexto}`, partyRut, partyName, docRefStr));
         }
       }
 
@@ -3938,7 +3978,7 @@ export default function CompanyAccountingDashboard({
             message: `Generando Comprobante N° ${nextVoucherNum}`,
             stage: `${docItem.razonSocialEmisor || docItem.rutEmisor}`
           });
-          const voucherData = buildVoucherForRcvDocument(docItem, nextVoucherNum);
+          const voucherData = buildVoucherForRcvDocument(await enriquecerExportacion(docItem), nextVoucherNum);
 
           // Create voucher in Firestore
           const newVoucherRef = await addDoc(collection(companyRef, 'vouchers'), voucherData);
@@ -4019,7 +4059,7 @@ export default function CompanyAccountingDashboard({
               stage: docItem.razonSocialEmisor || docItem.rutEmisor
             });
 
-            const voucherData = buildVoucherForRcvDocument(docItem, currentMaxNum);
+            const voucherData = buildVoucherForRcvDocument(await enriquecerExportacion(docItem), currentMaxNum);
             const newVoucherRef = await addDoc(collection(companyRef, 'vouchers'), voucherData);
 
             const docRef = doc(companyRef, 'rcvDocuments', id);
@@ -4094,7 +4134,7 @@ export default function CompanyAccountingDashboard({
 
             let voucherData: any;
             try {
-              voucherData = buildVoucherForRcvDocument(docItem, currentMaxNum);
+              voucherData = buildVoucherForRcvDocument(await enriquecerExportacion(docItem), currentMaxNum);
             } catch (e: any) {
               // p. ej. falta una cuenta en Parámetros RCV: se informa y se sigue con los demás
               errores.push(`${docItem.tipoDoc} N° ${docItem.folio}: ${e?.message || e}`);
@@ -7128,6 +7168,17 @@ export default function CompanyAccountingDashboard({
                                 className="px-1.5 py-[1px] rounded border border-teal-200 bg-teal-50 text-teal-700 hover:bg-teal-100 font-sans font-semibold text-[10px]">Ver</button>
                             )}
                           </div>
+                          {esExportacion(docItem.tipoDoc) && Number((docItem as any).montoMonedaExtranjera) > 0 && (() => {
+                            const d: any = docItem;
+                            const tc = d.monedaExportacion === 'EUR' ? getOfficialEuro(String(d.fechaEmision || '').slice(0, 10)) : getOfficialDolar(String(d.fechaEmision || '').slice(0, 10));
+                            const usd = Number(d.montoMonedaExtranjera).toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                            return (
+                              <div className="text-sky-900 bg-sky-50 border border-sky-200 px-1.5 py-0.5 rounded text-[10px] font-mono mt-0.5 inline-block" title="Contabilidad: tipo de cambio oficial de la fecha de emisión. El del documento es sólo referencia de la exportación.">
+                                {d.monedaExportacion} {usd} · T/C contable {tc ? `${tc.toLocaleString('es-CL')} = $${Math.round(Number(d.montoMonedaExtranjera) * tc).toLocaleString('es-CL')}` : 'sin publicar'}
+                                {d.tipoCambioDocumento ? ` · T/C documento ${Number(d.tipoCambioDocumento).toLocaleString('es-CL')}` : ''}
+                              </div>
+                            );
+                          })()}
                           {docItem.refFolioOrig && (
                             <div className="text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded text-[10px] font-mono mt-0.5 inline-block font-semibold">
                               ↪ Modifica Factura #{docItem.refFolioOrig}

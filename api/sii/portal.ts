@@ -145,7 +145,8 @@ export class SesionSii {
       }
       const tipo = r.headers.get('content-type') || '';
       const buf = await r.arrayBuffer();
-      const texto = /pdf|octet-stream/i.test(tipo) ? '' : decodificar(buf, tipo);
+      // Sólo el PDF se deja como bytes: el XML del SII llega como application/octet-stream y debe leerse como texto
+      const texto = /application\/pdf/i.test(tipo) ? '' : decodificar(buf, tipo);
       // Sesión vencida: el SII responde una página chica que solo redirige por JS al login
       const stub = texto.length < 1500 && /location\.(replace|href)\s*\(?\s*['"]https?:\/\/zeusr\.sii\.cl/i.test(texto);
       return { url: stub ? LOGIN_PAGINA : actual, status: r.status, tipo, texto, bytes: new Uint8Array(buf) };

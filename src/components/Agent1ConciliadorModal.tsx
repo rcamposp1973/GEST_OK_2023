@@ -1,4 +1,5 @@
 import { formatearRut } from '../utils/rutFormato';
+import { registrarAsiento } from '../servicios/finanzas';
 import React, { useState, useMemo } from 'react';
 import { getNextVoucherNumber } from '../utils/voucherCounter';
 import { 
@@ -170,8 +171,8 @@ export default function Agent1ConciliadorModal({
       };
 
       // Guardar comprobante en Firestore
-      const companyRef = doc(db, 'studies', studyId, 'companies', company.id);
-      await addDoc(collection(companyRef, 'vouchers'), newVoucher);
+      // Finanzas valida y graba (servicios/finanzas.ts)
+      await registrarAsiento({ studyId, companyId: company.id }, { comprobante: newVoucher as any });
 
       // Remover el resultado de la lista analizada
       setResults(prev => prev.filter(r => r.transactionId !== result.transactionId));

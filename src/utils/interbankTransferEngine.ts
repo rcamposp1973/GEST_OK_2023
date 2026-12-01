@@ -1,4 +1,5 @@
 import { db, auth } from '../lib/firebase';
+import { registrarAsiento } from '../servicios/finanzas';
 import { reserveVoucherNumberBatch } from './voucherCounter';
 import { 
   collection, 
@@ -698,7 +699,8 @@ export async function executeInterbankTransfers(
       };
 
       const sanitizedVoucher = sanitizeForFirestore(newVoucherPayload);
-      const voucherDocRef = await addDoc(collection(companyRef, 'vouchers'), sanitizedVoucher);
+      // Finanzas valida y graba con el número reservado del contador único
+      const voucherDocRef = await registrarAsiento({ studyId, companyId: company.id }, { comprobante: sanitizedVoucher as any });
 
       // 3. Mark Statement Lines as Conciliated in both Bank Accounts
       let originLinesCount = 0;

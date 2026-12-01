@@ -1,4 +1,5 @@
 import { formatearRut } from '../utils/rutFormato';
+import { registrarAsiento } from '../servicios/finanzas';
 import React, { useState } from 'react';
 import { db, auth } from '../lib/firebase';
 import { collection, getDocs, addDoc, setDoc, doc } from 'firebase/firestore';
@@ -1061,7 +1062,8 @@ export default function ExcelImportCenterModal({
                 lastModifiedAt: nowIso
               };
 
-              await addDoc(collection(companyRef, 'vouchers'), voucherPayload);
+              // Finanzas valida y graba con el número que trae la importación
+              await registrarAsiento({ studyId, companyId: company.id }, { comprobante: voucherPayload as any });
               successCount++;
             }
 

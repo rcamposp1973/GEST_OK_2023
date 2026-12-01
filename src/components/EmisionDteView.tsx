@@ -1,4 +1,5 @@
 import { formatearRut } from '../utils/rutFormato';
+import { registrarAsiento } from '../servicios/finanzas';
 import React, { useState, useEffect } from 'react';
 import { InputNumeroEvento } from './ui/NumeroCL';
 import { db } from '../lib/firebase';
@@ -582,14 +583,13 @@ export default function EmisionDteView({
         });
       }
 
-      // Calculate max voucher number
+      // El número lo asigna Finanzas con el contador único
       const maxVoucherNum = vouchers.length > 0 ? Math.max(...vouchers.map(v => v.voucherNumber || 0)) : 0;
-      const nextVoucherNum = maxVoucherNum + 1;
       const sanitizedLines = sanitizeVoucherLines(lines, accounts);
 
       const newVoucher: Voucher = {
         id: '',
-        voucherNumber: nextVoucherNum,
+        voucherNumber: 0,
         date: dateStr,
         period: periodStr,
         type: isNotaCredito ? 'Traspaso' : 'Ingreso',
@@ -601,8 +601,12 @@ export default function EmisionDteView({
         createdAt: new Date().toISOString(),
       };
 
-      const vRef = await addDoc(collection(companyRef, 'vouchers'), newVoucher);
+      // Finanzas valida, numera y graba (servicios/finanzas.ts)
+      const { id: _sinId, voucherNumber: _sinNumero, ...comprobanteDte } = newVoucher;
+      const vRef = await registrarAsiento({ studyId, companyId: company.id, maxNumeroLocal: maxVoucherNum }, { comprobante: comprobanteDte });
+      const nextVoucherNum = vRef.voucherNumber;
       newVoucher.id = vRef.id;
+      newVoucher.voucherNumber = nextVoucherNum;
 
       // Update DTE with voucher ref
       await updateDoc(doc(companyRef, 'dteDocuments', dteRef.id), {

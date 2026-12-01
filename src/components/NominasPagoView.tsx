@@ -1,4 +1,5 @@
 import { cuentaPorPagarDocumento } from '../utils/cuentaPorPagar';
+import { registrarAsiento, anularAsiento } from '../servicios/finanzas';
 import { formatearRut } from '../utils/rutFormato';
 import { getNextVoucherNumber } from '../utils/voucherCounter';
 import { exigirCuadre } from '../utils/capaContable';
@@ -423,8 +424,8 @@ export default function NominasPagoView({
         createdAt: new Date().toISOString()
       };
 
-      exigirCuadre(newVoucherData.lines as any);
-      const voucherDocRef = await addDoc(collection(companyRef, 'vouchers'), newVoucherData);
+      // Finanzas valida y graba (servicios/finanzas.ts)
+      const voucherDocRef = await registrarAsiento({ studyId, companyId: company.id }, { comprobante: newVoucherData as any });
 
       // 3. Create Payment Batch in Firestore
       const newBatchData: Omit<PaymentBatch, 'id'> = {
@@ -522,19 +523,15 @@ export default function NominasPagoView({
     }
 
     try {
-      // 1. Update Payment Batch status
+      // 1. Finanzas anula el comprobante (exige período abierto); si no puede, la nómina queda como estaba
+      if (batch.voucherId) {
+        await anularAsiento({ studyId, companyId: company.id }, batch.voucherId, `Anulación de Nómina de Pago N° ${batch.batchNumber}`);
+      }
+
+      // 2. Update Payment Batch status
       await updateDoc(doc(companyRef, 'paymentBatches', batch.id), {
         status: 'Anulado'
       });
-
-      // 2. Void voucher if exists
-      if (batch.voucherId) {
-        await updateDoc(doc(companyRef, 'vouchers', batch.voucherId), {
-          status: 'Anulado',
-          anuladoAt: new Date().toISOString(),
-          anuladoReason: `Anulación de Nómina de Pago N° ${batch.batchNumber}`
-        });
-      }
 
       // 3. Register Audit Log
       await logAuditEvent({

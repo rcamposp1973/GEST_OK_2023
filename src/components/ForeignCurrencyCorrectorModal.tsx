@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { corregirAsientos } from '../servicios/finanzas';
 import { InputNumeroEvento } from './ui/NumeroCL';
 import { db } from '../lib/firebase';
 import { doc, collection, writeBatch } from 'firebase/firestore';
@@ -286,7 +287,7 @@ export default function ForeignCurrencyCorrectorModal({
 
       for (let i = 0; i < voucherIds.length; i += BATCH_SIZE) {
         const slice = voucherIds.slice(i, i + BATCH_SIZE);
-        const batch = writeBatch(db);
+        const cambios: { id: string; campos: any }[] = [];
 
         slice.forEach(vId => {
           const originalVoucher = voucherMap.get(vId);
@@ -343,16 +344,12 @@ export default function ForeignCurrencyCorrectorModal({
           const finalDebit = updatedLines.reduce((s, l) => s + (l.debit || 0), 0);
           const finalCredit = updatedLines.reduce((s, l) => s + (l.credit || 0), 0);
 
-          const vRef = doc(companyRef, 'vouchers', vId);
-          batch.update(vRef, {
-            lines: updatedLines,
-            totalDebit: finalDebit,
-            totalCredit: finalCredit,
-            lastModifiedAt: new Date().toISOString()
-          });
+          void finalDebit; void finalCredit;
+          cambios.push({ id: vId, campos: { lines: updatedLines } });
         });
 
-        await batch.commit();
+        // Finanzas revalida cada comprobante corregido (período abierto, cuentas, pesos enteros, cuadre) y graba
+        await corregirAsientos({ studyId, companyId }, cambios);
         processedCount += slice.length;
         setProgress(Math.round(20 + (processedCount / voucherIds.length) * 75));
         setStatusMessage(`Actualizados ${processedCount} de ${voucherIds.length} comprobantes...`);

@@ -694,15 +694,12 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const archivos: string[] = [];
   const recorrer = (d: string) => { for (const x of fs.readdirSync(d)) { const r = path.join(d, x); if (fs.statSync(r).isDirectory()) recorrer(r); else if (/\.(ts|tsx)$/.test(x)) archivos.push(r); } };
   recorrer('src');
-  const escritura = /(?:addDoc|setDoc|updateDoc|deleteDoc)\(\s*(?:collection|doc)\([^;]*?'vouchers'|\.(?:set|update|delete)\(\s*doc\([^;]*?'vouchers'|doc\(collection\([^;]*?'vouchers'\)\)/g;
-  const porMigrar: Record<string, number> = {
-    'Agent1ConciliadorModal.tsx': 1, 'AnalisisCuentasView.tsx': 1, 'CargaMasivaComprobantesView.tsx': 1, 'CierreAperturaAnioView.tsx': 2,
-    'CobranzaView.tsx': 2, 'CompanyAccountingDashboard.tsx': 5, 'ConciliacionBancariaView.tsx': 2, 'EmisionDteView.tsx': 1,
-    'ExcelImportCenterModal.tsx': 1, 'LibroBancoColaborativoView.tsx': 1, 'NominasPagoView.tsx': 2, 'demoFerreteriaGenerator.ts': 2, 'interbankTransferEngine.ts': 1,
-  };
+  const escritura = /(?:addDoc|setDoc|updateDoc|deleteDoc)\(\s*(?:collection|doc)\([^;]*?'vouchers'|\.(?:set|update|delete)\(\s*doc\([^;]*?'vouchers'|doc\(collection\([^;]*?'vouchers'\)\)|=\s*(?:doc|collection)\(\s*\w+,\s*'vouchers'/g;
+  // Única excepción: el generador de la empresa de demostración (datos ficticios, no es contabilidad de un cliente)
+  const porMigrar: Record<string, number> = { 'demoFerreteriaGenerator.ts': 2 };
   const exceso = archivos.filter(a => !a.includes(path.join('servicios', 'finanzas')))
     .map(a => ({ a, n: (fs.readFileSync(a, 'utf8').match(escritura) || []).length }))
     .filter(x => x.n > (porMigrar[path.basename(x.a)] || 0)).map(x => `${x.a} (${x.n})`);
-  ok(`Finanzas: ningún módulo nuevo graba comprobantes por su cuenta${exceso.length ? ' — ' + exceso.join(', ') : ''}`, exceso.length === 0);
+  ok(`Finanzas: ningún módulo graba comprobantes por su cuenta (todo pasa por la solicitud de asiento)${exceso.length ? ' — ' + exceso.join(', ') : ''}`, exceso.length === 0);
 }
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

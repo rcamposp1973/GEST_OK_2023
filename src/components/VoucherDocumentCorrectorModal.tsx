@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { corregirAsientos } from '../servicios/finanzas';
 import { 
   Voucher, 
   VoucherLine, 
@@ -385,7 +386,7 @@ export default function VoucherDocumentCorrectorModal({
 
     try {
       const companyRef = doc(db, 'studies', studyId, 'companies', companyId);
-      const vouchersCollection = collection(companyRef, 'vouchers');
+      const cambiosComprobantes: { id: string; campos: any }[] = [];
       const rcvCollection = collection(companyRef, 'rcvDocuments');
 
       // Group corrections by voucherId
@@ -427,12 +428,7 @@ export default function VoucherDocumentCorrectorModal({
           };
         });
 
-        const vDocRef = doc(vouchersCollection, vId);
-        batch.update(vDocRef, {
-          lines: sanitizeForFirestore(updatedLines),
-          updatedAt: new Date().toISOString()
-        });
-        batchCount++;
+        cambiosComprobantes.push({ id: vId, campos: { lines: sanitizeForFirestore(updatedLines), updatedAt: new Date().toISOString() } as any });
 
         processedVouchers++;
         setProgress(Math.round(10 + (processedVouchers / totalVouchers) * 70));
@@ -444,6 +440,9 @@ export default function VoucherDocumentCorrectorModal({
           batchCount = 0;
         }
       }
+
+      // Finanzas revalida cada comprobante corregido (período abierto, cuentas, cuadre) y lo graba; si uno no cumple, no se toca nada
+      await corregirAsientos({ studyId, companyId }, cambiosComprobantes);
 
       // Update RCV Documents status to 'Pagada'
       if (rcvUpdates.size > 0) {

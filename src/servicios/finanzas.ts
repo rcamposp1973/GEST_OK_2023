@@ -9,7 +9,7 @@
 import { collection, doc, getDoc, getDocs, writeBatch } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import type { ChartOfAccount, FiscalPeriodYear, Voucher } from '../types';
-import { getNextVoucherNumber } from '../utils/voucherCounter';
+import { getNextVoucherNumber, reserveVoucherNumberBatch } from '../utils/voucherCounter';
 import { validarComprobante } from '../utils/capaContable';
 import { checkIsPeriodClosed } from '../utils/periodUtils';
 
@@ -34,6 +34,8 @@ export interface PedidoAsiento {
   reemplaza?: { ids: string[]; motivo: string };
   /** Documentos del área que quedan enlazados al comprobante (misma operación). `coleccion` es relativa a la empresa. */
   enlaces?: { coleccion: string; id: string; campos: (voucherId: string, numero: number) => Record<string, any> }[];
+  /** Documentos NUEVOS del área que nacen con el comprobante (misma operación). `coleccion` es relativa a la empresa. */
+  crear?: { coleccion: string; id: string; datos: (voucherId: string, numero: number) => Record<string, any> }[];
 }
 
 export interface AsientoRegistrado { id: string; voucherNumber: number; anulados: number[] }
@@ -83,46 +85,81 @@ async function validarConPlanVigente(companyRef: ReturnType<typeof doc>, v: Para
 }
 
 export async function registrarAsiento(ctx: ContextoFinanzas, pedido: PedidoAsiento): Promise<AsientoRegistrado> {
-  const companyRef = doc(db, 'studies', ctx.studyId, 'companies', ctx.companyId);
-  const v = pedido.comprobante;
-  const lines = (v.lines || []).filter(l => (Number(l.debit) || 0) !== 0 || (Number(l.credit) || 0) !== 0);
-  const { errores, periodoCerrado } = await validarConPlanVigente(companyRef, { ...v, lines });
+  return (await registrarAsientos(ctx, [pedido]))[0];
+}
 
-  // Lo que se reemplaza debe existir, no estar anulado y estar en un período abierto
-  const reemplazados: { id: string; numero: number }[] = [];
-  for (const id of pedido.reemplaza?.ids || []) {
-    const s = await getDoc(doc(companyRef, 'vouchers', id));
-    if (!s.exists()) continue;
-    const x = s.data() as Voucher;
-    if (x.status === 'Anulado') continue;
-    const m = periodoCerrado(x.period || String(x.date || '').slice(0, 7));
-    if (m) errores.push(`No se puede anular el comprobante N° ${x.voucherNumber}: ${m}`);
-    reemplazados.push({ id, numero: x.voucherNumber });
+/**
+ * Varios comprobantes en UNA sola operación (p. ej. cierre y apertura del ejercicio, o un bloque de carga masiva):
+ * Finanzas valida todos antes de grabar; si uno no cumple, no se graba ninguno y se informan todos los problemas.
+ * Los que no traen número lo reciben del contador único, correlativos y en el orden pedido.
+ */
+export async function registrarAsientos(ctx: ContextoFinanzas, pedidos: PedidoAsiento[]): Promise<AsientoRegistrado[]> {
+  if (!pedidos.length) return [];
+  const companyRef = doc(db, 'studies', ctx.studyId, 'companies', ctx.companyId);
+  const errores: string[] = [];
+  const conLineas = pedidos.map(p => ({ p, lines: (p.comprobante.lines || []).filter(l => (Number(l.debit) || 0) !== 0 || (Number(l.credit) || 0) !== 0) }));
+  // Las reglas (plan y períodos) se leen una vez para todo el bloque; si falta una cuenta, se relee el plan una vez
+  let reglas = await leerReglas(companyRef);
+  const validarTodos = () => conLineas.map(({ p, lines }) => validarComprobante({ ...p.comprobante, lines }, reglas.plan, reglas.periodoCerrado));
+  let resultados = validarTodos();
+  if (resultados.some(r => r.some(e => /no existe en el plan de cuentas/.test(e)))) {
+    planesRecientes.delete(companyRef.path);
+    reglas = await leerReglas(companyRef);
+    resultados = validarTodos();
+  }
+  const periodoCerrado = reglas.periodoCerrado;
+  const preparados: { v: PedidoAsiento['comprobante']; lines: any[]; reemplazados: { id: string; numero: number }[]; p: PedidoAsiento }[] = [];
+  for (const [k, { p, lines }] of conLineas.entries()) {
+    const v = p.comprobante;
+    const r = { errores: resultados[k] };
+    const etiqueta = pedidos.length > 1 ? `Comprobante ${v.voucherNumber ? `N° ${v.voucherNumber}` : k + 1} (${String(v.gloss || '').slice(0, 40)}): ` : '';
+    errores.push(...r.errores.map(e => etiqueta + e));
+    // Lo que se reemplaza debe existir, no estar anulado y estar en un período abierto
+    const reemplazados: { id: string; numero: number }[] = [];
+    for (const id of p.reemplaza?.ids || []) {
+      const s = await getDoc(doc(companyRef, 'vouchers', id));
+      if (!s.exists()) continue;
+      const x = s.data() as Voucher;
+      if (x.status === 'Anulado') continue;
+      const m = periodoCerrado(x.period || String(x.date || '').slice(0, 7));
+      if (m) errores.push(`${etiqueta}No se puede anular el comprobante N° ${x.voucherNumber}: ${m}`);
+      reemplazados.push({ id, numero: x.voucherNumber });
+    }
+    preparados.push({ v, lines, reemplazados, p });
   }
   if (errores.length) throw new ErrorAsiento(errores);
 
-  const numero = Number(v.voucherNumber) > 0 ? Number(v.voucherNumber) : await getNextVoucherNumber(ctx.studyId, ctx.companyId, 0, ctx.maxNumeroLocal || 0);
-  const totalDebit = lines.reduce((s, l) => s + (Number(l.debit) || 0), 0);
-  const totalCredit = lines.reduce((s, l) => s + (Number(l.credit) || 0), 0);
+  // Números: los que no traen, del contador único (un bloque correlativo)
+  const sinNumero = preparados.filter(x => !(Number(x.v.voucherNumber) > 0)).length;
+  let siguiente = 0;
+  if (sinNumero === 1) siguiente = await getNextVoucherNumber(ctx.studyId, ctx.companyId, 0, ctx.maxNumeroLocal || 0);
+  else if (sinNumero > 1) siguiente = (await reserveVoucherNumberBatch(ctx.studyId, ctx.companyId, 0, sinNumero, ctx.maxNumeroLocal || 0)).startNumber;
+
   const ahora = new Date().toISOString();
   const usuario = auth.currentUser?.email || auth.currentUser?.uid || 'sistema';
-
-  const ref = doc(collection(companyRef, 'vouchers'));
   const lote = writeBatch(db);
-  lote.set(ref, sinIndefinidos({
-    ...v, lines, voucherNumber: numero, period: v.period || String(v.date).slice(0, 7), totalDebit, totalCredit,
-    status: v.status || 'Valido', createdAt: v.createdAt || ahora, createdBy: v.createdBy || auth.currentUser?.uid || 'sistema',
-    createdByUserEmail: v.createdByUserEmail || auth.currentUser?.email || '', validadoPorFinanzasEn: ahora,
-  }));
-  for (const r of reemplazados) {
-    lote.update(doc(companyRef, 'vouchers', r.id), {
-      status: 'Anulado', anuladoAt: ahora, anuladoReason: `${pedido.reemplaza!.motivo} Reemplazado por el comprobante N° ${numero}.`.trim(),
-      lastModifiedBy: usuario, lastModifiedAt: ahora,
-    });
+  const salida: AsientoRegistrado[] = [];
+  for (const { v, lines, reemplazados, p } of preparados) {
+    const numero = Number(v.voucherNumber) > 0 ? Number(v.voucherNumber) : siguiente++;
+    const ref = doc(collection(companyRef, 'vouchers'));
+    lote.set(ref, sinIndefinidos({
+      ...v, lines, voucherNumber: numero, period: v.period || String(v.date).slice(0, 7),
+      totalDebit: lines.reduce((t, l) => t + (Number(l.debit) || 0), 0), totalCredit: lines.reduce((t, l) => t + (Number(l.credit) || 0), 0),
+      status: v.status || 'Valido', createdAt: v.createdAt || ahora, createdBy: v.createdBy || auth.currentUser?.uid || 'sistema',
+      createdByUserEmail: v.createdByUserEmail || auth.currentUser?.email || '', validadoPorFinanzasEn: ahora,
+    }));
+    for (const r of reemplazados) {
+      lote.update(doc(companyRef, 'vouchers', r.id), {
+        status: 'Anulado', anuladoAt: ahora, anuladoReason: `${p.reemplaza!.motivo} Reemplazado por el comprobante N° ${numero}.`.trim(),
+        lastModifiedBy: usuario, lastModifiedAt: ahora,
+      });
+    }
+    for (const e of p.enlaces || []) lote.update(doc(companyRef, e.coleccion, e.id), sinIndefinidos(e.campos(ref.id, numero)));
+    for (const c of p.crear || []) lote.set(doc(companyRef, c.coleccion, c.id), sinIndefinidos(c.datos(ref.id, numero)));
+    salida.push({ id: ref.id, voucherNumber: numero, anulados: reemplazados.map(r => r.numero) });
   }
-  for (const e of pedido.enlaces || []) lote.update(doc(companyRef, e.coleccion, e.id), sinIndefinidos(e.campos(ref.id, numero)));
   await lote.commit();
-  return { id: ref.id, voucherNumber: numero, anulados: reemplazados.map(r => r.numero) };
+  return salida;
 }
 
 /**
@@ -165,4 +202,116 @@ export async function anularAsiento(ctx: ContextoFinanzas, id: string, motivo: s
   const lote = writeBatch(db);
   lote.update(doc(companyRef, 'vouchers', id), { status: 'Anulado', anuladoAt: ahora, anuladoReason: motivo, lastModifiedBy: usuario, lastModifiedAt: ahora });
   await lote.commit();
+}
+
+/** Anula varios comprobantes en una sola operación (todos o ninguno). Sus períodos deben estar abiertos. */
+export async function anularAsientos(ctx: ContextoFinanzas, ids: string[], motivo: string): Promise<number[]> {
+  const companyRef = doc(db, 'studies', ctx.studyId, 'companies', ctx.companyId);
+  const { periodoCerrado } = await leerReglas(companyRef);
+  const errores: string[] = [];
+  const vivos: { id: string; numero: number }[] = [];
+  for (const id of ids) {
+    const s = await getDoc(doc(companyRef, 'vouchers', id));
+    if (!s.exists()) continue;
+    const v = s.data() as Voucher;
+    if (v.status === 'Anulado') continue;
+    const m = periodoCerrado(v.period || String(v.date || '').slice(0, 7));
+    if (m) errores.push(`No se puede anular el comprobante N° ${v.voucherNumber}: ${m}`);
+    vivos.push({ id, numero: v.voucherNumber });
+  }
+  if (errores.length) throw new ErrorAsiento(errores);
+  const ahora = new Date().toISOString();
+  const usuario = auth.currentUser?.email || auth.currentUser?.uid || 'sistema';
+  const lote = writeBatch(db);
+  for (const x of vivos) lote.update(doc(companyRef, 'vouchers', x.id), { status: 'Anulado', anuladoAt: ahora, anuladoReason: motivo, lastModifiedBy: usuario, lastModifiedAt: ahora });
+  await lote.commit();
+  return vivos.map(x => x.numero);
+}
+
+/** Reactiva un comprobante anulado: vuelve a pasar todas las reglas de Finanzas (período abierto, cuentas, cuadre). */
+export async function reactivarAsiento(ctx: ContextoFinanzas, id: string): Promise<void> {
+  const companyRef = doc(db, 'studies', ctx.studyId, 'companies', ctx.companyId);
+  const s = await getDoc(doc(companyRef, 'vouchers', id));
+  if (!s.exists()) throw new ErrorAsiento(['El comprobante ya no existe.']);
+  const v = s.data() as Voucher;
+  const { errores } = await validarConPlanVigente(companyRef, { ...v, status: 'Valido' });
+  if (errores.length) throw new ErrorAsiento(errores);
+  const lote = writeBatch(db);
+  lote.update(doc(companyRef, 'vouchers', id), {
+    status: 'Valido', anuladoAt: null, anuladoReason: null,
+    lastModifiedBy: auth.currentUser?.email || auth.currentUser?.uid || 'sistema', lastModifiedAt: new Date().toISOString(),
+  });
+  await lote.commit();
+}
+
+/**
+ * Elimina comprobantes (quien llama ya guardó su respaldo). Finanzas exige que sus períodos estén abiertos:
+ * si alguno está en un período cerrado no se elimina ninguno.
+ */
+export async function eliminarAsientos(ctx: ContextoFinanzas, ids: string[]): Promise<void> {
+  const companyRef = doc(db, 'studies', ctx.studyId, 'companies', ctx.companyId);
+  const existentes = await exigirPeriodosAbiertos(ctx, ids, 'eliminar');
+  for (let i = 0; i < existentes.length; i += 400) {
+    const lote = writeBatch(db);
+    existentes.slice(i, i + 400).forEach(id => lote.delete(doc(companyRef, 'vouchers', id)));
+    await lote.commit();
+  }
+}
+
+/**
+ * Antes de tocar nada relacionado (documentos del RCV, conciliaciones), comprueba que los comprobantes estén en
+ * períodos abiertos. Lanza ErrorAsiento si alguno está cerrado; devuelve los que existen.
+ */
+export async function exigirPeriodosAbiertos(ctx: ContextoFinanzas, ids: string[], accion: 'eliminar' | 'modificar' = 'modificar'): Promise<string[]> {
+  const companyRef = doc(db, 'studies', ctx.studyId, 'companies', ctx.companyId);
+  const { periodoCerrado } = await leerReglas(companyRef);
+  const errores: string[] = [];
+  const existentes: string[] = [];
+  for (const id of ids) {
+    const s = await getDoc(doc(companyRef, 'vouchers', id));
+    if (!s.exists()) continue;
+    const v = s.data() as Voucher;
+    const m = periodoCerrado(v.period || String(v.date || '').slice(0, 7));
+    if (m) errores.push(`No se puede ${accion} el comprobante N° ${v.voucherNumber}: ${m}`);
+    existentes.push(id);
+  }
+  if (errores.length) throw new ErrorAsiento(errores);
+  return existentes;
+}
+
+/**
+ * Correcciones masivas sobre comprobantes ya grabados (moneda extranjera, documentos de las líneas, etc.).
+ * Cada comprobante corregido vuelve a pasar todas las reglas de Finanzas con sus cambios aplicados, y su período
+ * debe estar abierto. Si uno no cumple, no se corrige ninguno. Se graba en bloques de hasta 400.
+ */
+export async function corregirAsientos(ctx: ContextoFinanzas, cambios: { id: string; campos: Partial<Voucher> }[]): Promise<number> {
+  if (!cambios.length) return 0;
+  const companyRef = doc(db, 'studies', ctx.studyId, 'companies', ctx.companyId);
+  const reglas = await leerReglas(companyRef);
+  const errores: string[] = [];
+  const listos: { id: string; datos: Record<string, any> }[] = [];
+  for (const c of cambios) {
+    const s = await getDoc(doc(companyRef, 'vouchers', c.id));
+    if (!s.exists()) continue;
+    const actual = s.data() as Voucher;
+    const m = reglas.periodoCerrado(actual.period || String(actual.date || '').slice(0, 7));
+    if (m) { errores.push(`Comprobante N° ${actual.voucherNumber}: ${m}`); continue; }
+    const final = { ...actual, ...c.campos };
+    const lines = (final.lines || []).filter(l => (Number(l.debit) || 0) !== 0 || (Number(l.credit) || 0) !== 0);
+    errores.push(...validarComprobante({ ...final, lines }, reglas.plan, reglas.periodoCerrado).map(e => `Comprobante N° ${actual.voucherNumber}: ${e}`));
+    const datos: Record<string, any> = { ...c.campos, lastModifiedBy: auth.currentUser?.email || auth.currentUser?.uid || 'sistema', lastModifiedAt: new Date().toISOString() };
+    if (c.campos.lines) {
+      datos.lines = lines;
+      datos.totalDebit = lines.reduce((t, l) => t + (Number(l.debit) || 0), 0);
+      datos.totalCredit = lines.reduce((t, l) => t + (Number(l.credit) || 0), 0);
+    }
+    listos.push({ id: c.id, datos: sinIndefinidos(datos) });
+  }
+  if (errores.length) throw new ErrorAsiento(errores);
+  for (let i = 0; i < listos.length; i += 400) {
+    const lote = writeBatch(db);
+    listos.slice(i, i + 400).forEach(x => lote.update(doc(companyRef, 'vouchers', x.id), x.datos));
+    await lote.commit();
+  }
+  return listos.length;
 }

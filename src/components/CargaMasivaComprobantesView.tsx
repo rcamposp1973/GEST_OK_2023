@@ -1,4 +1,5 @@
 import { formatearRut } from '../utils/rutFormato';
+import { registrarAsientos, type PedidoAsiento } from '../servicios/finanzas';
 import React, { useState, useEffect, useCallback } from 'react';
 import { db, auth } from '../lib/firebase';
 import { collection, doc, writeBatch } from 'firebase/firestore';
@@ -966,7 +967,7 @@ export default function CargaMasivaComprobantesView({
           const chunkSize = 400; // Batch chunks below 500 limit
           for (let i = 0; i < validDrafts.length; i += chunkSize) {
             const chunk = validDrafts.slice(i, i + chunkSize);
-            const batch = writeBatch(db);
+            const pedidos: PedidoAsiento[] = [];
 
             chunk.forEach((draft, idx) => {
               const currentNum = i + idx + 1;
@@ -1000,7 +1001,6 @@ export default function CargaMasivaComprobantesView({
 
               const cleanedLines = sanitizeVoucherLines(sanitizedLines, accounts);
 
-              const voucherDocRef = doc(collection(companyRef, 'vouchers'));
               const nowIso = new Date().toISOString();
               const userUid = auth.currentUser?.uid || 'carga-masiva';
               const userEmail = auth.currentUser?.email || '';
@@ -1023,10 +1023,11 @@ export default function CargaMasivaComprobantesView({
                 lastModifiedAt: nowIso
               };
 
-              batch.set(voucherDocRef, voucherData);
+              pedidos.push({ comprobante: voucherData as any });
             });
 
-            await batch.commit();
+            // Finanzas valida todo el bloque y lo graba junto (o nada), con los números que trae el archivo
+            await registrarAsientos({ studyId, companyId: company.id }, pedidos);
           }
         }
       );

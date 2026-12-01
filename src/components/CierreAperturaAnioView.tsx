@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { registrarAsientos, anularAsientos } from '../servicios/finanzas';
 import { collection, doc, getDocs, setDoc, writeBatch } from 'firebase/firestore';
 import { CalendarCheck, CheckCircle2, AlertCircle, Undo2, FilePlus2, Lock } from 'lucide-react';
 import { db, auth } from '../lib/firebase';
@@ -59,24 +60,18 @@ export default function CierreAperturaAnioView({ studyId, company, accounts, vou
     if (!window.confirm(`Se crearán 2 comprobantes de traspaso: el cierre del ejercicio ${anio} (31-12-${anio}) y la apertura ${anio + 1} (01-01-${anio + 1}). Podrás revertirlos después. ¿Continuar?`)) return;
     setTrabajando(true); setMsg('');
     try {
-      let num = vouchers.reduce((m, v) => Math.max(m, v.voucherNumber || 0), 0);
-      const batch = writeBatch(db);
       const ahora = new Date().toISOString();
       const uid = auth.currentUser?.uid || 'sistema';
       const email = auth.currentUser?.email || '';
-      const crear = (c: ComprobanteProp) => {
-        num += 1;
-        batch.set(doc(collection(companyRef, 'vouchers')), {
-          voucherNumber: num, date: c.fecha, period: c.periodo, type: 'Traspaso', gloss: c.glosa,
-          lines: c.lineas, totalDebit: c.debe, totalCredit: c.haber, status: 'Valido',
-          origin: c.origen, creationMode: 'SISTEMA',
-          createdBy: uid, createdByUserEmail: email, createdAt: ahora, lastModifiedBy: uid, lastModifiedAt: ahora,
-        });
-        return num;
-      };
-      const nCierre = crear(prop.cierre);
-      const nApertura = crear(prop.apertura);
-      await batch.commit();
+      const pedido = (c: ComprobanteProp) => ({ comprobante: {
+        date: c.fecha, period: c.periodo, type: 'Traspaso' as const, gloss: c.glosa,
+        lines: c.lineas, status: 'Valido' as const, origin: c.origen, creationMode: 'SISTEMA' as any,
+        createdBy: uid, createdByUserEmail: email, createdAt: ahora, lastModifiedBy: uid, lastModifiedAt: ahora,
+      } });
+      // Finanzas valida ambos y los graba juntos (o ninguno), con números correlativos del contador único
+      const [rc, ra] = await registrarAsientos({ studyId, companyId: company.id, maxNumeroLocal: vouchers.reduce((m, v) => Math.max(m, v.voucherNumber || 0), 0) },
+        [pedido(prop.cierre), pedido(prop.apertura)]);
+      const nCierre = rc.voucherNumber, nApertura = ra.voucherNumber;
       logAuditEvent({
         userId: uid, userEmail: email, studyId, companyId: company.id,
         action: 'CONTABILIZAR', module: 'COMPROBANTES',
@@ -120,13 +115,9 @@ export default function CierreAperturaAnioView({ studyId, company, accounts, vou
     if (!window.confirm(`Se anularán ${todos.length} comprobante(s) de cierre/apertura (#${todos.map(v => v.voucherNumber).join(', #')}). ¿Continuar?`)) return;
     setTrabajando(true); setMsg('');
     try {
-      const batch = writeBatch(db);
-      const ahora = new Date().toISOString();
       const email = auth.currentUser?.email || '';
-      todos.forEach(v => batch.update(doc(companyRef, 'vouchers', v.id), {
-        status: 'Anulado', anuladoAt: ahora, anuladoPor: email, motivoAnulacion: `Reversa de cierre/apertura ${anio}`,
-      }));
-      await batch.commit();
+      // Finanzas anula los dos juntos (o ninguno); exige que sus períodos estén abiertos
+      await anularAsientos({ studyId, companyId: company.id }, todos.map(v => v.id), `Reversa de cierre/apertura ${anio}`);
       logAuditEvent({
         userId: auth.currentUser?.uid || 'sistema', userEmail: email, studyId, companyId: company.id,
         action: 'ANULAR', module: 'COMPROBANTES', details: `Reversa de cierre/apertura ${anio}`,

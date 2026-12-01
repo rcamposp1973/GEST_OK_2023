@@ -1,4 +1,5 @@
 import { formatearRut } from '../utils/rutFormato';
+import { registrarAsiento } from '../servicios/finanzas';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { db, auth } from '../lib/firebase';
 import { collection, getDocs, doc, setDoc, deleteDoc, writeBatch, updateDoc } from 'firebase/firestore';
@@ -759,29 +760,20 @@ export default function AnalisisCuentasView({
     setSaveStatus('SAVING');
     try {
       const companyRef = doc(db, 'studies', studyId, 'companies', company.id);
-      const numero = vouchers.reduce((m, v) => Math.max(m, v.voucherNumber || 0), 0) + 1;
       const ahora = new Date().toISOString();
       const uid = auth.currentUser?.uid || 'sistema';
       const email = auth.currentUser?.email || '';
-      const vRef = doc(collection(companyRef, 'vouchers'));
-      const batch = writeBatch(db);
-      batch.set(vRef, {
-        voucherNumber: numero, date: fecha, period: periodo, type: 'Traspaso', gloss: glosa,
-        lines: [lineaCuenta, lineaResultado], totalDebit: monto, totalCredit: monto, status: 'Valido',
-        origin: 'PAREO_DIFERENCIA', creationMode: 'SISTEMA',
-        createdBy: uid, createdByUserEmail: email, createdAt: ahora, lastModifiedBy: uid, lastModifiedAt: ahora,
-      });
       const ref = (l: ExtVoucherLine): MatchedLineRef => ({
         voucherId: l.voucherId, voucherNumber: l.voucherNumber, voucherDate: l.voucherDate, voucherPeriod: l.voucherPeriod,
         lineIndex: l.lineIndex, accountId: l.accountId, accountCode: l.accountCode, debit: l.debit, credit: l.credit,
         gloss: l.gloss, documentRef: l.documentRef, auxiliaryRut: l.auxiliaryRut, auxiliaryName: l.auxiliaryName,
       });
       const matchId = `match_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
-      const nuevo: AccountMatch = {
+      const armarPareo = (vid: string, numero: number): AccountMatch => ({
         id: matchId, accountId: selectedAccount.id, accountCode: selectedAccount.code, accountName: selectedAccount.name,
         matchedLines: [
           ...todas.map(ref),
-          { voucherId: vRef.id, voucherNumber: numero, voucherDate: fecha, voucherPeriod: periodo, lineIndex: 0,
+          { voucherId: vid, voucherNumber: numero, voucherDate: fecha, voucherPeriod: periodo, lineIndex: 0,
             accountId: selectedAccount.id, accountCode: selectedAccount.code,
             debit: lineaCuenta.debit, credit: lineaCuenta.credit, gloss: glosa, documentRef: (lineaCuenta as any).documentRef },
         ],
@@ -789,9 +781,18 @@ export default function AnalisisCuentasView({
         matchDate: ahora, fechaPareo: fecha, matchedBy: email || 'Usuario Contable',
         notes: matchNotes.trim() || `Compensación con diferencia ${monto.toLocaleString('es-CL')} a ${cuentaDif.code}`,
         creationMode: 'MANUAL', status: 'CALZADO',
-      };
-      batch.set(doc(companyRef, 'accountMatches', matchId), nuevo);
-      await batch.commit();
+      });
+      // Finanzas valida, numera con el contador único y graba; el pareo nace con el comprobante en la misma operación
+      const reg = await registrarAsiento({ studyId, companyId: company.id, maxNumeroLocal: vouchers.reduce((m, v) => Math.max(m, v.voucherNumber || 0), 0) }, {
+        comprobante: {
+          date: fecha, period: periodo, type: 'Traspaso', gloss: glosa,
+          lines: [lineaCuenta, lineaResultado] as any, status: 'Valido',
+          origin: 'PAREO_DIFERENCIA', creationMode: 'SISTEMA' as any,
+          createdBy: uid, createdByUserEmail: email, createdAt: ahora, lastModifiedBy: uid, lastModifiedAt: ahora,
+        } as any,
+        crear: [{ coleccion: 'accountMatches', id: matchId, datos: (vid, numero) => armarPareo(vid, numero) }],
+      });
+      const nuevo = armarPareo(reg.id, reg.voucherNumber);
       // recordar la cuenta de resultado elegida para esta cuenta
       const clave = `${selectedAccount.id}|${signedSel < 0 ? 'G' : 'P'}`;
       updateDoc(companyRef, { diferenciasPareo: { ...((company as any).diferenciasPareo || {}), [clave]: cuentaDif.id } }).catch(() => {});
@@ -800,11 +801,12 @@ export default function AnalisisCuentasView({
       setSaveStatus('SAVED');
       logAuditEvent({
         userId: uid, userEmail: email, studyId, companyId: company.id, action: 'CONTABILIZAR', module: 'PLAN_CUENTAS',
-        details: `Compensación con diferencia ${monto} en ${selectedAccount.code} contra ${cuentaDif.code} (comprobante #${numero})`,
+        details: `Compensación con diferencia ${monto} en ${selectedAccount.code} contra ${cuentaDif.code} (comprobante #${reg.voucherNumber})`,
       } as any);
     } catch (err) {
       console.error('Error al compensar con diferencia:', err);
       setSaveStatus('ERROR');
+      alert(`No se registró la compensación: ${(err as any)?.message || err}`);
     }
   };
 

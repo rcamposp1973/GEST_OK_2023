@@ -66,7 +66,7 @@ import { RentaAnualView } from './RentaAnualView';
 import { validarNaturalezaParametros } from '../utils/validarParametros';
 import { puedeUsarAgente, AGENTE_FASE_PILOTO } from '../utils/agenteAcceso';
 import { crearComprobante, reversarLineas, type ContextoContable } from '../utils/capaContable';
-import { registrarAsiento, actualizarAsiento, anularAsiento } from '../servicios/finanzas';
+import { registrarAsiento, actualizarAsiento, anularAsiento, reactivarAsiento, eliminarAsientos, exigirPeriodosAbiertos } from '../servicios/finanzas';
 import { StockKardexView } from './StockKardexView';
 import { WarehousesView } from './WarehousesView';
 import ReportesAnaliticosView from './ReportesAnaliticosView';
@@ -4205,6 +4205,8 @@ export default function CompanyAccountingDashboard({
       `\nLuego puedes volver a contabilizarlos en el orden correcto. ¿Continuar?`)) return;
     let borrados = 0;
     try {
+      // Finanzas: todos los comprobantes a eliminar deben estar en períodos abiertos (antes de tocar el RCV)
+      await exigirPeriodosAbiertos({ studyId, companyId: company.id }, aBorrar.map(v => v.id), 'eliminar');
       await withProcess(`Descontabilizando ${selectedRcvPeriod}...`, async (updateProgress) => {
         for (let i = 0; i < aBorrar.length; i++) {
           const v = aBorrar[i];
@@ -4212,7 +4214,7 @@ export default function CompanyAccountingDashboard({
           for (const d of rcvDocuments.filter(d => d.voucherId === v.id || d.id === v.createdFromRcvId)) {
             await updateDoc(doc(companyRef, 'rcvDocuments', d.id), { estadoContabilizado: false, voucherId: null });
           }
-          await deleteDoc(doc(companyRef, 'vouchers', v.id));
+          await eliminarAsientos({ studyId, companyId: company.id }, [v.id]);
           borrados++;
         }
         // documentos marcados como contabilizados cuyo comprobante ya no existe: quedan Pendientes
@@ -4645,6 +4647,8 @@ export default function CompanyAccountingDashboard({
         }
         alert(`Comprobante N° ${v.voucherNumber} anulado con éxito.`);
       } else if (type === 'eliminar') {
+        // 0. Finanzas: el período del comprobante debe estar abierto (antes de tocar documentos o conciliaciones)
+        await exigirPeriodosAbiertos({ studyId, companyId: company.id }, [v.id], 'eliminar');
         // 1. Revert associated RCV document if any
         const linkedRcvDocs = rcvDocuments.filter(d => d.voucherId === v.id || (v.createdFromRcvId && d.id === v.createdFromRcvId));
         
@@ -4702,7 +4706,7 @@ export default function CompanyAccountingDashboard({
 
         // 5. Eliminar comprobante (antes se archiva una copia de respaldo)
         await archivarComprobanteAntesDeEliminar(companyRef, v, 'Eliminacion individual');
-        await deleteDoc(doc(companyRef, 'vouchers', v.id));
+        await eliminarAsientos({ studyId, companyId: company.id }, [v.id]);
 
         // 6. Audit Log
         logAuditEvent({
@@ -4726,13 +4730,8 @@ export default function CompanyAccountingDashboard({
 
         alert(`Comprobante N° ${v.voucherNumber} eliminado con éxito.${isConciliated ? 'Se desvinculó de la conciliación bancaria y la partida quedó disponible como pendiente.' : ''}`);
       } else if (type === 'reactivar') {
-        await updateDoc(doc(companyRef, 'vouchers', v.id), {
-          status: 'Valido',
-          anuladoAt: null,
-          anuladoReason: null,
-          lastModifiedBy: auth.currentUser?.email || auth.currentUser?.uid || 'anon',
-          lastModifiedAt: new Date().toISOString()
-        });
+        // Finanzas vuelve a revisar el comprobante completo antes de reactivarlo
+        await reactivarAsiento({ studyId, companyId: company.id }, v.id);
 
         // Restore RCV state if linked
         const linkedRcvDocs = rcvDocuments.filter(d => d.voucherId === v.id || (v.createdFromRcvId && d.id === v.createdFromRcvId));
@@ -4796,6 +4795,8 @@ export default function CompanyAccountingDashboard({
     }
 
     try {
+      // Finanzas: todos deben estar en períodos abiertos (antes de tocar RCV o conciliaciones)
+      await exigirPeriodosAbiertos({ studyId, companyId: company.id }, selectedVoucherIds, 'eliminar');
       await withProcess(`Eliminando ${count} comprobantes contables...`, async () => {
         const vouchersToDelete = vouchers.filter(v => selectedVoucherIds.includes(v.id));
         
@@ -4835,7 +4836,7 @@ export default function CompanyAccountingDashboard({
 
           // Eliminar comprobante de Firestore (antes se archiva una copia de respaldo)
           await archivarComprobanteAntesDeEliminar(companyRef, v, 'Eliminacion masiva');
-          await deleteDoc(doc(companyRef, 'vouchers', v.id));
+          await eliminarAsientos({ studyId, companyId: company.id }, [v.id]);
 
           // Log de auditoría
           logAuditEvent({
@@ -5008,16 +5009,13 @@ export default function CompanyAccountingDashboard({
         const updatedLines = [...(v.lines || []), newLine];
         const newTotal = vCred; // Ahora totalDebit = totalCredit = vCred
 
-        await updateDoc(doc(companyRef, 'vouchers', v.id), {
-          lines: updatedLines,
-          totalDebit: newTotal,
-          totalCredit: newTotal,
-          status: 'Valido',
-          isDescuadrado: false,
-          descuadreDifference: 0,
-          lastModifiedBy: userUid,
-          lastModifiedAt: nowIso
+        // Finanzas valida el comprobante ya cuadrado (período abierto, cuentas, pesos enteros)
+        const { id: _sinId, ...vSinId } = v as any;
+        await actualizarAsiento({ studyId, companyId: company.id }, v.id, {
+          ...vSinId, lines: updatedLines, status: 'Valido', isDescuadrado: false, descuadreDifference: 0,
+          lastModifiedBy: userUid, lastModifiedAt: nowIso,
         });
+        void newTotal;
       }
 
       logAuditEvent({

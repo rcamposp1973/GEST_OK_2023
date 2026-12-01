@@ -1,4 +1,5 @@
 import { faltaCuenta } from '../utils/voucherValidation';
+import { registrarAsiento, anularAsiento } from '../servicios/finanzas';
 import { formatearRut } from '../utils/rutFormato';
 import { getNextVoucherNumber } from '../utils/voucherCounter';
 import { exigirCuadre } from '../utils/capaContable';
@@ -514,8 +515,8 @@ export default function CobranzaView({
         createdAt: new Date().toISOString()
       };
 
-      exigirCuadre(newVoucherData.lines as any);
-      const vRef = await addDoc(collection(companyRef, 'vouchers'), newVoucherData);
+      // Finanzas valida y graba (servicios/finanzas.ts)
+      const vRef = await registrarAsiento({ studyId, companyId: company.id }, { comprobante: newVoucherData as any });
 
       // 5. Crear Registro de Cobranza / Compensación
       const finalPaymentMethod = !isBankUsed
@@ -618,17 +619,13 @@ export default function CobranzaView({
     }
 
     try {
+      // Primero Finanzas anula el comprobante (exige período abierto); si no puede, la recaudación queda como estaba
+      if (rec.voucherId) {
+        await anularAsiento({ studyId, companyId: company.id }, rec.voucherId, `Anulación de Recaudación N° ${rec.recordNumber}`);
+      }
       await updateDoc(doc(companyRef, 'collections', rec.id), {
         status: 'Anulado'
       });
-
-      if (rec.voucherId) {
-        await updateDoc(doc(companyRef, 'vouchers', rec.voucherId), {
-          status: 'Anulado',
-          anuladoAt: new Date().toISOString(),
-          anuladoReason: `Anulación de Recaudación N° ${rec.recordNumber}`
-        });
-      }
 
       // Audit Log
       await logAuditEvent({

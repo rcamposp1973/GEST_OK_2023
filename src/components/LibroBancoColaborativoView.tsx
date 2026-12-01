@@ -1,4 +1,5 @@
 import { formatearRut } from '../utils/rutFormato';
+import { registrarAsiento } from '../servicios/finanzas';
 import { getNextVoucherNumber } from '../utils/voucherCounter';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { db, auth } from '../lib/firebase';
@@ -678,7 +679,8 @@ export default function LibroBancoColaborativoView({
         updatedAt: new Date().toISOString()
       };
 
-      const voucherDocRef = await addDoc(collection(companyDocRef, 'vouchers'), voucherPayload);
+      // Finanzas valida y graba (servicios/finanzas.ts)
+      const voucherDocRef = await registrarAsiento({ studyId: studyId || company.studyId || 'default-study', companyId: company.id }, { comprobante: voucherPayload as any });
       const newVoucherId = voucherDocRef.id;
 
       const updatedLines = targetRec.lines.map(l => {

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { registrarAsiento } from '../servicios/finanzas';
 import { InputNumeroEvento } from './ui/NumeroCL';
 import { getNextVoucherNumber, reserveVoucherNumberBatch } from '../utils/voucherCounter';
 import BandejaMovimientosModal, { evaluarMovimientos } from './BandejaMovimientosModal';
@@ -1869,7 +1870,8 @@ export default function ConciliacionBancariaView({
           const totalDebit = cleaned.reduce((s, l) => s + (Number(l.debit) || 0), 0);
           const totalCredit = cleaned.reduce((s, l) => s + (Number(l.credit) || 0), 0);
           if (Math.round(totalDebit) !== Math.round(totalCredit)) { errores++; continue; }
-          const docRef = await addDoc(collection(companyRef, 'vouchers'), sanitizeForFirestore({
+          // Finanzas valida y graba con el número reservado del contador único
+          const docRef = await registrarAsiento({ studyId, companyId: company.id }, { comprobante: sanitizeForFirestore({
             voucherNumber: num,
             date: p.date,
             period: p.period,
@@ -1880,7 +1882,7 @@ export default function ConciliacionBancariaView({
             totalCredit,
             status: 'Valido',
             createdAt: new Date().toISOString()
-          }));
+          }) as any });
           resultado.set(p.line.id, { voucherId: docRef.id, number: num, period: p.period });
           // Marcar como pagadas las facturas del RCV que se cancelaron
           if (calce) {
@@ -2106,7 +2108,8 @@ export default function ConciliacionBancariaView({
       };
 
       const sanitizedVoucher = sanitizeForFirestore(newVoucherData);
-      const docRef = await addDoc(collection(companyRef, 'vouchers'), sanitizedVoucher);
+      // Finanzas valida y graba (servicios/finanzas.ts)
+      const docRef = await registrarAsiento({ studyId, companyId: company.id }, { comprobante: sanitizedVoucher as any });
 
       // Si se seleccionaron facturas / documentos del RCV, marcarlos como Pagados en Firestore
       if (customData?.matchedDocIds && customData.matchedDocIds.length > 0) {

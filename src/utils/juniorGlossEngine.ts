@@ -1,4 +1,5 @@
 import { db } from '../lib/firebase';
+import { registrarAsiento } from '../servicios/finanzas';
 import { reserveVoucherNumberBatch } from './voucherCounter';
 import { 
   collection, 
@@ -554,7 +555,6 @@ export async function executeJuniorGlossAutomation(
   }
 
   const companyRef = doc(db, 'studies', studyId, 'companies', company.id);
-  const vouchersCol = collection(companyRef, 'vouchers');
 
   // Determine starting correlative voucher number
   const existingMaxVoucherNumber = options.existingVouchers.length > 0 
@@ -685,7 +685,8 @@ export async function executeJuniorGlossAutomation(
       };
 
       // Add to Firestore
-      const docRef = await addDoc(vouchersCol, sanitizeForFirestore(newVoucher));
+      // Finanzas valida y graba con el número reservado del contador único
+      const docRef = await registrarAsiento({ studyId, companyId: company.id }, { comprobante: sanitizeForFirestore(newVoucher) as any });
       const createdVoucherWithId = { id: docRef.id, ...newVoucher } as Voucher;
       vouchersCreated.push(createdVoucherWithId);
 

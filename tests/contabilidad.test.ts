@@ -488,6 +488,22 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     { startDate: '2025-11-01', endDate: null, baseSalary: 900000 } ] };
   ok('Sueldos: el sueldo vigente depende del mes (subir en noviembre no cambia meses anteriores)', PC.sueldoVigenteDelPeriodo(emp, '2025-06') === 800000 && PC.sueldoVigenteDelPeriodo(emp, '2025-11') === 900000 && PC.sueldoVigenteDelPeriodo({ baseSalary: 500000 } as any, '2025-03') === 500000);
 }
+{ // Exportaciones: contabilidad en pesos con el tipo de cambio del documento (la contabilidad manda el documento)
+  const F = await import('../src/utils/exportacionFx');
+  const c = F.conversionExportacion({ tipoDoc: '110', folio: 23, monedaExportacion: 'USD', montoMonedaExtranjera: 2000, tipoCambioDocumento: 925.25, pesosDocumento: 1850500, montoExento: 1850500 });
+  ok('Exportación: se contabiliza con los pesos y el T/C del documento (XML)', c.pesos === 1850500 && c.tipoCambio === 925.25 && c.origen === 'DOCUMENTO');
+  const c2 = F.conversionExportacion({ tipoDoc: '110', folio: 24, monedaExportacion: 'USD', montoMonedaExtranjera: 100.5, tipoCambioDocumento: 925.25 });
+  ok('Exportación: sin total en pesos, monto × T/C del documento (sin decimales)', c2.pesos === 92988 && c2.tipoCambio === 925.25);
+  const c3 = F.conversionExportacion({ tipoDoc: '110', folio: 25, monedaExportacion: 'USD', montoMonedaExtranjera: 1000, montoExento: 925250 });
+  ok('Exportación: sin pesos en el XML usa los pesos del RCV del SII', c3.pesos === 925250 && c3.tipoCambio === 925.25 && c3.origen === 'RCV');
+  let e1 = ''; try { F.conversionExportacion({ tipoDoc: '110', folio: 1 }); } catch (e: any) { e1 = e.message; }
+  ok('Exportación: sin XML no contabiliza (no inventa el monto)', /descarga su XML/.test(e1));
+  let e2 = ''; try { F.conversionExportacion({ tipoDoc: '110', folio: 1, montoMonedaExtranjera: 10 }); } catch (e: any) { e2 = e.message; }
+  ok('Exportación: sin pesos en el documento ni en el RCV no contabiliza (no inventa el tipo de cambio)', /no trae su equivalente en pesos/.test(e2));
+  const xml = '<DTE><Documento><Encabezado><IdDoc><TipoDTE>110</TipoDTE><Folio>23</Folio></IdDoc><Totales><TpoMoneda>DOLAR USA</TpoMoneda><MntExe>2000</MntExe><MntTotal>2000</MntTotal></Totales><OtraMoneda><TpoMoneda>PESO CL</TpoMoneda><TpoCambio>925.25</TpoCambio><MntExeOtrMnda>1850500</MntExeOtrMnda><MntTotOtrMnda>1850500</MntTotOtrMnda></OtraMoneda></Encabezado></Documento></DTE>';
+  const d = F.datosMonedaDesdeXml(xml);
+  ok('Exportación: lee moneda, monto y T/C del documento desde el XML', !!d && d.monedaExportacion === 'USD' && d.montoMonedaExtranjera === 2000 && d.tipoCambioDocumento === 925.25 && d.pesosDocumento === 1850500);
+}
 { // SII: cada sesión se cierra al terminar (el SII limita las sesiones simultáneas por RUT)
   const P = await import('../api/sii/portal');
   const llamadas: string[] = []; const fetchOriginal = globalThis.fetch;
@@ -504,18 +520,5 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     let err: any = null; try { await new P.SesionSii().ingresar('76192083-9', 'x'); } catch (e) { err = e; }
     ok('SII: reconoce el máximo de sesiones y lo explica', err?.tipo === 'SESIONES' && /demasiadas sesiones/.test(err?.message || ''));
   } finally { (globalThis as any).fetch = fetchOriginal; }
-}
-{ // Exportaciones: contabilidad en pesos con el tipo de cambio oficial de la fecha de emisión
-  const F = await import('../src/utils/exportacionFx');
-  const tasa = (m: string, f: string) => (m === 'USD' && f === '2026-11-30' ? 940.12 : 0);
-  const c = F.conversionExportacion({ tipoDoc: '110', folio: 23, fechaEmision: '2026-11-30', monedaExportacion: 'USD', montoMonedaExtranjera: 2000, tipoCambioDocumento: 925.25, pesosDocumento: 1850500 }, tasa);
-  ok('Exportación: USD × dólar observado de la fecha (no el del documento)', c.pesos === 1880240 && c.tipoCambio === 940.12 && c.tipoCambioDocumento === 925.25);
-  let e1 = ''; try { F.conversionExportacion({ tipoDoc: '110', folio: 1, fechaEmision: '2026-11-30' }, tasa); } catch (e: any) { e1 = e.message; }
-  ok('Exportación: sin XML no contabiliza (no inventa el monto)', /descarga su XML/.test(e1));
-  let e2 = ''; try { F.conversionExportacion({ tipoDoc: '110', folio: 1, fechaEmision: '2026-11-29', montoMonedaExtranjera: 10 }, tasa); } catch (e: any) { e2 = e.message; }
-  ok('Exportación: sin tipo de cambio publicado no contabiliza', /No hay tipo de cambio oficial/.test(e2));
-  const xml = '<DTE><Documento><Encabezado><IdDoc><TipoDTE>110</TipoDTE><Folio>23</Folio></IdDoc><Totales><TpoMoneda>DOLAR USA</TpoMoneda><MntExe>2000</MntExe><MntTotal>2000</MntTotal></Totales><OtraMoneda><TpoMoneda>PESO CL</TpoMoneda><TpoCambio>925.25</TpoCambio><MntExeOtrMnda>1850500</MntExeOtrMnda><MntTotOtrMnda>1850500</MntTotOtrMnda></OtraMoneda></Encabezado></Documento></DTE>';
-  const d = F.datosMonedaDesdeXml(xml);
-  ok('Exportación: lee moneda, monto y T/C del documento desde el XML', !!d && d.monedaExportacion === 'USD' && d.montoMonedaExtranjera === 2000 && d.tipoCambioDocumento === 925.25 && d.pesosDocumento === 1850500);
 }
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

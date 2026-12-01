@@ -1,8 +1,8 @@
 import { leerDte } from './dteRepresentacion';
 
 // Exportaciones (110, 111, 112): el documento está en moneda extranjera; la contabilidad va en pesos.
-// Regla de Gest_OK: se contabiliza con el tipo de cambio oficial (dólar observado / euro) de la FECHA DE EMISIÓN.
-// El tipo de cambio que trae el documento sirve para la exportación, no para contabilizar.
+// Regla de Gest_OK: LA CONTABILIDAD MANDA EL DOCUMENTO. Se contabiliza con el tipo de cambio que trae el XML
+// (el mismo con que el SII calculó los pesos del RCV), aunque difiera del dólar observado del día.
 // La diferencia entre lo contabilizado y lo cobrado es diferencia de cambio (se reconoce al cobrar o al reexpresar).
 
 export const TIPOS_EXPORTACION = ['110', '111', '112'];
@@ -19,7 +19,7 @@ export function codigoMoneda(nombre: string): string {
 export interface DatosMonedaExportacion {
   monedaExportacion: string;      // código: USD, EUR…
   montoMonedaExtranjera: number;  // total del documento en su moneda
-  tipoCambioDocumento: number;    // el que informó el emisor (sólo referencia)
+  tipoCambioDocumento: number;    // el que informó el emisor: es el que se contabiliza
   pesosDocumento: number;         // equivalente en pesos del documento (el que va al RCV del SII)
 }
 
@@ -39,23 +39,27 @@ export function datosMonedaDesdeXml(xml: string): DatosMonedaExportacion | null 
   } catch { return null; }
 }
 
-export interface ConversionExportacion { moneda: string; montoOriginal: number; tipoCambio: number; pesos: number; tipoCambioDocumento: number; pesosDocumento: number }
+export interface ConversionExportacion { moneda: string; montoOriginal: number; tipoCambio: number; pesos: number; origen: 'DOCUMENTO' | 'RCV' }
 
 /**
- * Pesos que se contabilizan: monto en moneda extranjera × tipo de cambio oficial de la fecha de emisión.
- * Lanza un error claro si falta el monto (sin XML) o si no hay tipo de cambio publicado: nunca inventa uno.
+ * Pesos que se contabilizan: los del propio documento.
+ *  1. El equivalente en pesos que trae el XML (OtraMoneda en PESO CL).
+ *  2. Si el XML trae el tipo de cambio pero no el total en pesos: monto × ese tipo de cambio.
+ *  3. Si el XML no trae pesos: los pesos con que el documento quedó en el RCV del SII.
+ * Lanza un error claro si falta el monto en moneda extranjera (sin XML) o si no hay pesos en ninguna fuente: nunca inventa un tipo de cambio.
  */
 export function conversionExportacion(
-  doc: { tipoDoc?: any; folio?: any; fechaEmision?: string; monedaExportacion?: string; montoMonedaExtranjera?: number; tipoCambioDocumento?: number; pesosDocumento?: number },
-  tasaOficial: (moneda: string, fecha: string) => number,
+  doc: { tipoDoc?: any; folio?: any; monedaExportacion?: string; montoMonedaExtranjera?: number; tipoCambioDocumento?: number; pesosDocumento?: number; montoExento?: number; montoNeto?: number; montoTotal?: number },
 ): ConversionExportacion {
   const ref = `${doc.tipoDoc} N° ${doc.folio}`;
   const monto = Number(doc.montoMonedaExtranjera) || 0;
   if (!monto) throw new Error(`La exportación ${ref} no tiene su monto en moneda extranjera: descarga su XML del SII en "Documentos emitidos (XML)" y vuelve a contabilizar. No se generó ningún comprobante.`);
   const moneda = doc.monedaExportacion || 'USD';
-  const fecha = String(doc.fechaEmision || '').slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) throw new Error(`La exportación ${ref} no tiene fecha de emisión válida.`);
-  const tc = Number(tasaOficial(moneda, fecha)) || 0;
-  if (!tc) throw new Error(`No hay tipo de cambio oficial de ${moneda} publicado para el ${fecha} (ni en los 10 días anteriores). Actualiza los indicadores y vuelve a contabilizar. No se generó ningún comprobante.`);
-  return { moneda, montoOriginal: monto, tipoCambio: tc, pesos: Math.round(monto * tc), tipoCambioDocumento: Number(doc.tipoCambioDocumento) || 0, pesosDocumento: Number(doc.pesosDocumento) || 0 };
+  const tcDoc = Number(doc.tipoCambioDocumento) || 0;
+  const pesosDoc = Math.round(Number(doc.pesosDocumento) || 0);
+  if (pesosDoc > 0) return { moneda, montoOriginal: monto, tipoCambio: tcDoc || Math.round((pesosDoc / monto) * 100) / 100, pesos: pesosDoc, origen: 'DOCUMENTO' };
+  if (tcDoc > 0) return { moneda, montoOriginal: monto, tipoCambio: tcDoc, pesos: Math.round(monto * tcDoc), origen: 'DOCUMENTO' };
+  const pesosRcv = Math.round(Number(doc.montoExento) || Number(doc.montoNeto) || Number(doc.montoTotal) || 0);
+  if (pesosRcv > 0) return { moneda, montoOriginal: monto, tipoCambio: Math.round((pesosRcv / monto) * 100) / 100, pesos: pesosRcv, origen: 'RCV' };
+  throw new Error(`La exportación ${ref} no trae su equivalente en pesos (ni en el XML ni en el RCV del SII). No se generó ningún comprobante.`);
 }

@@ -1,6 +1,5 @@
 import DteEmitidosView, { pdfDeDte } from './DteEmitidosView';
 import AcuseReciboView from './AcuseReciboView';
-import { getOfficialDolar, getOfficialEuro } from '../utils/chileanEconomicIndicators';
 import { esExportacion, conversionExportacion, datosMonedaDesdeXml } from '../utils/exportacionFx';
 import SiiDirectoPrueba from './SiiDirectoPrueba';
 import { formatearRut } from '../utils/rutFormato';
@@ -3509,13 +3508,11 @@ export default function CompanyAccountingDashboard({
       }
 
     } else if (docItem.tipoRegistro === 'Venta') {
-      // Exportación (110/111/112): monto en moneda extranjera × tipo de cambio oficial de la FECHA DE EMISIÓN (contabilidad en pesos).
-      // El tipo de cambio del documento sólo es referencia de la exportación; la diferencia se reconoce como diferencia de cambio.
-      const fxExp = esExportacion(docItem.tipoDoc)
-        ? conversionExportacion(docItem as any, (mon, f) => (mon === 'EUR' ? getOfficialEuro(f) : getOfficialDolar(f)))
-        : null;
+      // Exportación (110/111/112): se contabiliza en pesos con el tipo de cambio DEL DOCUMENTO (XML), el mismo del RCV del SII.
+      // La contabilidad manda el documento; la diferencia con lo cobrado se reconoce como diferencia de cambio.
+      const fxExp = esExportacion(docItem.tipoDoc) ? conversionExportacion(docItem as any) : null;
       const fxTexto = fxExp
-        ? ` (${fxExp.moneda} ${fxExp.montoOriginal.toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} × ${fxExp.tipoCambio.toLocaleString('es-CL')}${fxExp.tipoCambioDocumento ? `; T/C documento ${fxExp.tipoCambioDocumento.toLocaleString('es-CL')}` : ''})`
+        ? ` (${fxExp.moneda} ${fxExp.montoOriginal.toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} × T/C ${fxExp.origen === 'RCV' ? 'del RCV' : 'del documento'} ${fxExp.tipoCambio.toLocaleString('es-CL')})`
         : '';
       const marcarFx = (l: VoucherLine): VoucherLine => fxExp ? { ...l, moneda: fxExp.moneda, tipoCambio: fxExp.tipoCambio, montoMonedaOriginal: fxExp.montoOriginal, gloss: `${l.gloss}${fxTexto}` } : l;
       // 1. Cliente por Cobrar -> PRIORIDAD: 1. Doc Override -> 2. Ficha Auxiliar (Deudor) -> 3. Clientes extranjeros (exportación) -> 4. Config General RCV
@@ -7178,13 +7175,13 @@ export default function CompanyAccountingDashboard({
                             )}
                           </div>
                           {esExportacion(docItem.tipoDoc) && Number((docItem as any).montoMonedaExtranjera) > 0 && (() => {
+                            let fx: ReturnType<typeof conversionExportacion> | null = null;
+                            try { fx = conversionExportacion(docItem as any); } catch { fx = null; }
                             const d: any = docItem;
-                            const tc = d.monedaExportacion === 'EUR' ? getOfficialEuro(String(d.fechaEmision || '').slice(0, 10)) : getOfficialDolar(String(d.fechaEmision || '').slice(0, 10));
                             const usd = Number(d.montoMonedaExtranjera).toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                             return (
-                              <div className="text-sky-900 bg-sky-50 border border-sky-200 px-1.5 py-0.5 rounded text-[10px] font-mono mt-0.5 inline-block" title="Contabilidad: tipo de cambio oficial de la fecha de emisión. El del documento es sólo referencia de la exportación.">
-                                {d.monedaExportacion} {usd} · T/C contable {tc ? `${tc.toLocaleString('es-CL')} = $${Math.round(Number(d.montoMonedaExtranjera) * tc).toLocaleString('es-CL')}` : 'sin publicar'}
-                                {d.tipoCambioDocumento ? ` · T/C documento ${Number(d.tipoCambioDocumento).toLocaleString('es-CL')}` : ''}
+                              <div className="text-sky-900 bg-sky-50 border border-sky-200 px-1.5 py-0.5 rounded text-[10px] font-mono mt-0.5 inline-block" title="Se contabiliza con el tipo de cambio del documento (XML), el mismo con que el SII registró los pesos en el RCV.">
+                                {d.monedaExportacion} {usd} · {fx ? `T/C ${fx.origen === 'RCV' ? 'del RCV' : 'del documento'} ${fx.tipoCambio.toLocaleString('es-CL')} = $${fx.pesos.toLocaleString('es-CL')}` : 'sin pesos en el documento'}
                               </div>
                             );
                           })()}

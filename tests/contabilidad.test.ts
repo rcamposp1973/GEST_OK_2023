@@ -706,4 +706,13 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const M = await import('../src/components/ui/MarcaFinanzas');
   ok('Marca Finanzas: fecha y hora de Chile y qué se revisó', M.fechaHoraChile('2026-12-01T22:05:00.000Z') === '01-12-2026 19:05' && /período abierto, cuentas del plan de la empresa, pesos enteros y cuadre/.test(M.textoMarcaFinanzas('2026-12-01T22:05:00.000Z')));
 }
+{ // V2: el inicio se ordena por las áreas de negocio acordadas (mapa de microservicios)
+  const H = await import('../src/components/HomeModulesView');
+  const C = await import('../src/components/cockpit/cockpitTypes');
+  const ids = H.AREAS.flatMap(a => a.modulos);
+  const sinArea = C.COCKPIT_MODULE_CATALOG.map((m: any) => m.id).filter((id: string) => !ids.includes(id));
+  const repetidos = ids.filter((id, i) => ids.indexOf(id) !== i);
+  ok(`Áreas V2: las 10 áreas acordadas y cada módulo en una sola${sinArea.length ? ' — sin área: ' + sinArea.join(', ') : ''}${repetidos.length ? ' — repetidos: ' + repetidos.join(', ') : ''}`,
+    H.AREAS.map(a => a.titulo).join('|') === 'Base común|Finanzas|Comercial|Personas|Propiedad, planta y equipos|Tributario|Tesorería|Operaciones|Proyectos|Gestión y reportes' && sinArea.length === 0 && repetidos.length === 0);
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

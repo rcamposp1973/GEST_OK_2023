@@ -101,9 +101,12 @@ const NAVEGADOR = {
 const LOGIN_HOST = 'zeusr.sii.cl';
 const MI_SII = 'https://misiir.sii.cl/cgi_misii/siihome.cgi';
 const LOGIN_PAGINA = `https://${LOGIN_HOST}/AUT2000/InicioAutenticacion/IngresoRutClave.html`;
+/** "Cerrar sesión" del SII. El SII permite pocas sesiones simultáneas por RUT y pide cerrarlas en el acceso automatizado. */
+const CIERRE_SESION = `https://${LOGIN_HOST}/cgi_AUT2000/autTermino.cgi`;
+export const MENSAJE_MAX_SESIONES = 'El SII tiene demasiadas sesiones abiertas con este RUT y no deja entrar por ahora. Gest_OK ya cierra cada sesión al terminar; las que quedaron abiertas antes vencen solas en el SII. Intenta de nuevo más tarde.';
 const LOGIN_POST = `https://${LOGIN_HOST}/cgi_AUT2000/CAutInicio.cgi`;
 
-export class ErrorSii extends Error { constructor(msg: string, public tipo: 'CLAVE' | 'SESION' | 'ESPERA' | 'PORTAL' = 'PORTAL') { super(msg); } }
+export class ErrorSii extends Error { constructor(msg: string, public tipo: 'CLAVE' | 'SESION' | 'SESIONES' | 'ESPERA' | 'PORTAL' = 'PORTAL') { super(msg); } }
 
 interface Respuesta { url: string; status: number; tipo: string; texto: string; bytes: Uint8Array }
 
@@ -123,6 +126,9 @@ function decodificar(buf: ArrayBuffer, tipo: string): string {
 
 export class SesionSii {
   frasco = new Frasco();
+  private cerrada = false;
+  /** `registro`: sesiones abiertas en esta consulta; todas se cierran antes de responder. */
+  constructor(public registro: SesionSii[] = []) {}
   async pedir(url: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}): Promise<Respuesta> {
     let actual = url, metodo = init.method || 'GET', cuerpo = init.body, cab = { ...(init.headers || {}) };
     for (let salto = 0; salto <= 10; salto++) {
@@ -183,9 +189,31 @@ export class SesionSii {
     if (new URL(r.url).hostname === 'salaespera.sii.cl') throw new ErrorSii('El SII está con alta demanda (sala de espera). Intenta en unos minutos.', 'ESPERA');
     const plano = r.texto.replace(/<[^>]+>/g, '\n').split('\n').map(l => l.trim()).filter(Boolean);
     const i = plano.findIndex(l => /El c[oó]digo de este mensaje/i.test(l));
-    if (i > 0) throw new ErrorSii(`El SII rechazó el ingreso: ${plano[i - 1]}`, 'CLAVE');
+    if (i > 0) {
+      if (/m[aá]ximo de sesiones/i.test(plano[i - 1])) throw new ErrorSii(MENSAJE_MAX_SESIONES, 'SESIONES');
+      throw new ErrorSii(`El SII rechazó el ingreso: ${plano[i - 1]}`, 'CLAVE');
+    }
     if (!this.token) throw new ErrorSii('El SII no abrió la sesión (no entregó el TOKEN). Revisa el RUT y la clave tributaria de la empresa.', 'CLAVE');
+    this.registro.push(this);
   }
+
+  /** Cierra la sesión en el SII (lo mismo que el botón "Cerrar sesión"). Nunca lanza: si falla, la sesión vence sola. */
+  async cerrar(): Promise<void> {
+    if (this.cerrada || !this.token) return;
+    this.cerrada = true;
+    try {
+      const h = new Headers();
+      for (const [k, v] of Object.entries(NAVEGADOR)) h.set(k, v);
+      const g = this.frasco.cabecera(CIERRE_SESION);
+      if (g) h.set('cookie', g);
+      await fetch(CIERRE_SESION, { headers: h, redirect: 'manual', signal: AbortSignal.timeout(8000) });
+    } catch { /* la sesión vence sola en el SII */ }
+  }
+}
+
+/** Cierra todas las sesiones abiertas en una consulta. */
+export async function cerrarSesiones(lista: SesionSii[]): Promise<void> {
+  await Promise.all(lista.splice(0).map(x => x.cerrar()));
 }
 
 // ─────────────────────────── Lectores ───────────────────────────
@@ -758,7 +786,7 @@ async function abrirMipyme(s: SesionSii, c: any, sec: any): Promise<{ s: SesionS
   const rutRep = sec.rutRepresentante || c.dteConfig?.rutRepresentante || c.legalRepRut || '';
   const claveRep = decryptSecret(sec.claveRepresentanteEncrypted || '');
   if (!rutRep || !claveRep) return { error: 'La cuenta SII de la empresa no está autorizada en el facturador gratuito. Guarda el RUT y la clave tributaria del representante (usuario autorizado) en la configuración de la empresa.' };
-  const s2 = new SesionSii();
+  const s2 = new SesionSii(s.registro);
   await s2.ingresar(rutRep, claveRep);
   if (!(await seleccionarEmpresaMipyme(s2, c.rut))) return { error: 'Ni la empresa ni su representante están autorizados para esta empresa en el facturador gratuito del SII.' };
   return { s: s2, cuenta: 'representante' };
@@ -875,7 +903,9 @@ async function leerCuerpo(req: IncomingMessage): Promise<any> {
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
-  const responder = (code: number, payload: any) => {
+  const sesiones: SesionSii[] = [];
+  const responder = async (code: number, payload: any) => {
+    await cerrarSesiones(sesiones);
     if (!payload?.success) console.warn(`[sii-portal] respuesta ${code}: ${payload?.error || ''}`);
     res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(payload));
   };
@@ -901,7 +931,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const clave = decryptSecret(sec.claveSiiEncrypted || '');
     if (!c.rut || !clave) return responder(200, { success: false, error: 'La empresa no tiene guardada su clave tributaria del SII (Configuración de la empresa).' });
 
-    let s = new SesionSii();
+    let s = new SesionSii(sesiones);
     await s.ingresar(c.rut, clave);
     const nombre = c.name || '';
     let resultado: any;

@@ -588,4 +588,21 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const d = F.datosMonedaDesdeXml(xml);
   ok('Exportación: lee moneda, monto y T/C del documento desde el XML', !!d && d.monedaExportacion === 'USD' && d.montoMonedaExtranjera === 2000 && d.tipoCambioDocumento === 925.25 && d.pesosDocumento === 1850500);
 }
+{ // SII: cada sesión se cierra al terminar (el SII limita las sesiones simultáneas por RUT)
+  const P = await import('../api/sii/portal');
+  const llamadas: string[] = []; const fetchOriginal = globalThis.fetch;
+  (globalThis as any).fetch = async (url: any, init: any) => { llamadas.push(`${url}|${init?.headers?.get?.('cookie') || ''}`); return new Response('<html></html>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }); };
+  try {
+    const reg: any[] = []; const s = new P.SesionSii(reg);
+    s.frasco.aplicar('https://zeusr.sii.cl/cgi_AUT2000/CAutInicio.cgi', ['TOKEN=abc; Domain=.sii.cl; Path=/']);
+    reg.push(s);
+    await P.cerrarSesiones(reg);
+    ok('SII: al terminar cierra la sesión con sus cookies (autTermino.cgi)', llamadas.length === 1 && llamadas[0].startsWith('https://zeusr.sii.cl/cgi_AUT2000/autTermino.cgi|') && llamadas[0].includes('TOKEN=abc') && reg.length === 0);
+    await s.cerrar();
+    ok('SII: no cierra dos veces la misma sesión', llamadas.length === 1);
+    (globalThis as any).fetch = async () => new Response('<p>Usted ha superado el máximo de sesiones autenticadas en el sitio web del SII.</p><p>El código de este mensaje es 27</p>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+    let err: any = null; try { await new P.SesionSii().ingresar('76192083-9', 'x'); } catch (e) { err = e; }
+    ok('SII: reconoce el máximo de sesiones y lo explica', err?.tipo === 'SESIONES' && /demasiadas sesiones/.test(err?.message || ''));
+  } finally { (globalThis as any).fetch = fetchOriginal; }
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

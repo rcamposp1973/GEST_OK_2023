@@ -238,7 +238,7 @@ export async function reactivarAsiento(ctx: ContextoFinanzas, id: string): Promi
   if (errores.length) throw new ErrorAsiento(errores);
   const lote = writeBatch(db);
   lote.update(doc(companyRef, 'vouchers', id), {
-    status: 'Valido', anuladoAt: null, anuladoReason: null,
+    status: 'Valido', anuladoAt: null, anuladoReason: null, validadoPorFinanzasEn: new Date().toISOString(),
     lastModifiedBy: auth.currentUser?.email || auth.currentUser?.uid || 'sistema', lastModifiedAt: new Date().toISOString(),
   });
   await lote.commit();
@@ -299,7 +299,8 @@ export async function corregirAsientos(ctx: ContextoFinanzas, cambios: { id: str
     const final = { ...actual, ...c.campos };
     const lines = (final.lines || []).filter(l => (Number(l.debit) || 0) !== 0 || (Number(l.credit) || 0) !== 0);
     errores.push(...validarComprobante({ ...final, lines }, reglas.plan, reglas.periodoCerrado).map(e => `Comprobante N° ${actual.voucherNumber}: ${e}`));
-    const datos: Record<string, any> = { ...c.campos, lastModifiedBy: auth.currentUser?.email || auth.currentUser?.uid || 'sistema', lastModifiedAt: new Date().toISOString() };
+    const ahoraC = new Date().toISOString();
+    const datos: Record<string, any> = { ...c.campos, lastModifiedBy: auth.currentUser?.email || auth.currentUser?.uid || 'sistema', lastModifiedAt: ahoraC, validadoPorFinanzasEn: ahoraC };
     if (c.campos.lines) {
       datos.lines = lines;
       datos.totalDebit = lines.reduce((t, l) => t + (Number(l.debit) || 0), 0);

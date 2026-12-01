@@ -702,4 +702,8 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     .filter(x => x.n > (porMigrar[path.basename(x.a)] || 0)).map(x => `${x.a} (${x.n})`);
   ok(`Finanzas: ningún módulo graba comprobantes por su cuenta (todo pasa por la solicitud de asiento)${exceso.length ? ' — ' + exceso.join(', ') : ''}`, exceso.length === 0);
 }
+{ // Finanzas: marca visible en los comprobantes revisados
+  const M = await import('../src/components/ui/MarcaFinanzas');
+  ok('Marca Finanzas: fecha y hora de Chile y qué se revisó', M.fechaHoraChile('2026-12-01T22:05:00.000Z') === '01-12-2026 19:05' && /período abierto, cuentas del plan de la empresa, pesos enteros y cuadre/.test(M.textoMarcaFinanzas('2026-12-01T22:05:00.000Z')));
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

@@ -67,6 +67,7 @@ import { validarNaturalezaParametros } from '../utils/validarParametros';
 import { puedeUsarAgente, AGENTE_FASE_PILOTO } from '../utils/agenteAcceso';
 import { crearComprobante, reversarLineas, type ContextoContable } from '../utils/capaContable';
 import { registrarAsiento, actualizarAsiento, anularAsiento, reactivarAsiento, eliminarAsientos, exigirPeriodosAbiertos } from '../servicios/finanzas';
+import MarcaFinanzas, { textoMarcaFinanzas } from './ui/MarcaFinanzas';
 import { StockKardexView } from './StockKardexView';
 import { WarehousesView } from './WarehousesView';
 import ReportesAnaliticosView from './ReportesAnaliticosView';
@@ -8170,7 +8171,7 @@ export default function CompanyAccountingDashboard({
                             className="rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer"
                           />
                         </td>
-                        <td className="p-3 font-mono font-bold text-indigo-700">N° {v.voucherNumber}</td>
+                        <td className="p-3 font-mono font-bold text-indigo-700 whitespace-nowrap">N° {v.voucherNumber}<MarcaFinanzas en={v.validadoPorFinanzasEn} /></td>
                         <td className="p-3">{v.date}</td>
                         <td className="p-3">
                           <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${v.type === 'Ingreso' ? 'bg-emerald-100 text-emerald-800' : v.type === 'Egreso' ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-800'}`}>
@@ -8285,8 +8286,10 @@ export default function CompanyAccountingDashboard({
                         <span className={`px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wider ${selectedVoucher.status === 'Anulado' ? 'bg-rose-100 text-rose-800 border border-rose-200' : 'bg-emerald-100 text-emerald-800 border border-emerald-200'}`}>
                           {selectedVoucher.status === 'Anulado' ? 'Anulado' : 'Válido'}
                         </span>
+                        <MarcaFinanzas en={selectedVoucher.validadoPorFinanzasEn} grande />
                       </div>
                       <p className="text-xs text-slate-500 mt-1 font-mono">Fecha: {selectedVoucher.date} | Período: {selectedVoucher.period}</p>
+                      {selectedVoucher.validadoPorFinanzasEn && <p className="text-[11px] text-emerald-800 mt-0.5">{textoMarcaFinanzas(selectedVoucher.validadoPorFinanzasEn)}</p>}
                     </div>
                   </div>
                   <button onClick={() => setSelectedVoucher(null)} className="text-slate-400 hover:text-slate-600">

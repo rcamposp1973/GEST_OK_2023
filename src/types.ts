@@ -528,6 +528,8 @@ export type AccountingVoucher = Voucher;
 export interface Voucher {
   id: string;
   voucherNumber: number;
+  /** Fecha y hora en que Finanzas revisó y grabó (o modificó) el comprobante por la solicitud de asiento. */
+  validadoPorFinanzasEn?: string;
   companyId?: string;
   origin?: string;
   date: string; // YYYY-MM-DD

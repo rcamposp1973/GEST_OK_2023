@@ -584,6 +584,25 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const fuera = archivos.filter(a => !permitidos.includes(a) && /\/api\/sii\/|simpleapi\.cl|gest_ok_master_api_key/i.test(fs.readFileSync(a, 'utf8')));
   ok(`Conector SII único: ninguna pantalla llama al SII por otro camino${fuera.length ? ' (' + fuera.join(', ') + ')' : ''}`, fuera.length === 0);
 }
+{ // Base común: bóveda de credenciales (claves y certificado solo en el servidor)
+  const P = await import('../api/sii/portal');
+  const ficha = { rut: '76192083-9', claveSii: 'vieja1', dteConfig: { claveRepLegalSii: 'rep1', claveEmpresaSii: '••••••••', certificadoB64: 'data:application/x-pkcs12;base64,QUJD', siiApiKey: '' } };
+  const e = P.secretosEnClaroEmpresa(ficha);
+  ok('Bóveda: reconoce las claves antiguas sin cifrar (y no toma la máscara por clave)', e.claveRepresentante === 'rep1' && e.claveSii === 'vieja1' && e.certificadoB64 === 'QUJD' && e.siiApiKey === '');
+  const f = P.porCifrar(e, { claveSiiEncrypted: 'x' });
+  ok('Bóveda: no pisa una clave que ya está cifrada (más nueva) con una copia antigua', f.claveSii === '' && f.claveRepresentante === 'rep1' && f.certificadoB64 === 'QUJD');
+  ok('Bóveda: detecta campos en claro aunque estén vacíos, y nada en fichas limpias', P.fichaTieneCamposEnClaro({ dteConfig: { siiApiKey: '' } }) && !P.fichaTieneCamposEnClaro({ dteConfig: { claveRepLegalSiiMasked: '••••••••', hasCertificadoDigital: true } }));
+  const fs = await import('fs'); const path = await import('path');
+  const archivos: string[] = [];
+  const recorrer = (d: string) => { for (const x of fs.readdirSync(d)) { const r = path.join(d, x); if (fs.statSync(r).isDirectory()) recorrer(r); else if (/\.(ts|tsx)$/.test(x)) archivos.push(r); } };
+  recorrer('src');
+  const copia = /\b(?:dte|dteConfig\??)\.(?:claveRepLegalSii|claveEmpresaSii|claveCertificadoDigital|certificadoB64|siiApiKey)\s*\|\|\s*''/;
+  const leen = archivos.filter(a => copia.test(fs.readFileSync(a, 'utf8')));
+  ok(`Bóveda: ninguna pantalla carga claves o certificado en el navegador${leen.length ? ' (' + leen.join(', ') + ')' : ''}`, leen.length === 0);
+  const reglas = fs.readFileSync('firestore.rules', 'utf8');
+  ok('Bóveda: las reglas no dejan escribir claves en claro en la ficha de la empresa', /allow create, update: if \(isSuper\(\) \|\| \(inStudy\(studyId\) && canWriteData\(\)\)\) && sinClavesEnClaro\(\);/.test(reglas)
+    && ['claveRepLegalSii', 'claveEmpresaSii', 'claveCertificadoDigital', 'certificadoB64', 'siiApiKey', 'claveTributaria'].every(k => reglas.includes(`'${k}'`)));
+}
 { // Exportaciones: contabilidad en pesos con el tipo de cambio oficial de la fecha de emisión
   const F = await import('../src/utils/exportacionFx');
   const tasa = (m: string, f: string) => (m === 'USD' && f === '2026-11-30' ? 940.12 : 0);

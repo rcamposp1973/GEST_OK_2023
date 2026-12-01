@@ -49,8 +49,6 @@ export default function EmisionDteView({
     claveSiiMasked: company.dteConfig?.claveSiiMasked || (company.dteConfig?.claveRepLegalSii ? '••••••••' : ''),
     claveRepLegalSiiMasked: company.dteConfig?.claveRepLegalSiiMasked || (company.dteConfig?.claveRepLegalSii ? '••••••••' : ''),
     claveEmpresaSiiMasked: company.dteConfig?.claveEmpresaSiiMasked || (company.dteConfig?.claveEmpresaSii ? '••••••••' : ''),
-    claveRepLegalSii: company.dteConfig?.claveRepLegalSii || '',
-    claveEmpresaSii: company.dteConfig?.claveEmpresaSii || '',
     rutEmpresaSii: company.dteConfig?.rutEmpresaSii || company.rut || '',
     multiEmpresaSelectionEnabled: company.dteConfig?.multiEmpresaSelectionEnabled ?? true,
     siiConnectionStatus: company.dteConfig?.siiConnectionStatus || 'No Configurado',
@@ -64,12 +62,7 @@ export default function EmisionDteView({
     resolutionDate: company.dteConfig?.resolutionDate || '2024-01-15',
   });
 
-  const [claveRepInput, setClaveRepInput] = useState<string>(company.dteConfig?.claveRepLegalSii || '');
-  const [claveCompInput, setClaveCompInput] = useState<string>(company.dteConfig?.claveEmpresaSii || '');
-  const [claveCertInput, setClaveCertInput] = useState<string>(company.dteConfig?.claveCertificadoDigital || '');
-  const [showClaveRep, setShowClaveRep] = useState<boolean>(false);
-  const [showClaveComp, setShowClaveComp] = useState<boolean>(false);
-  const [showClaveCert, setShowClaveCert] = useState<boolean>(false);
+  // Las claves del SII y el certificado viven solo en el servidor (bóveda): esta pantalla nunca las lee.
 
   // Form DTE state
   const [siiEnvironmentMode, setSiiEnvironmentMode] = useState<'SANDBOX' | 'PRODUCTION'>('SANDBOX');
@@ -176,14 +169,10 @@ export default function EmisionDteView({
   // Synchronize component state whenever company prop updates
   useEffect(() => {
     setIsModuleEnabled(company.dteModuleEnabled || false);
-    const repClave = company.dteConfig?.claveRepLegalSii || '';
-    const compClave = company.dteConfig?.claveEmpresaSii || '';
-    const certClave = company.dteConfig?.claveCertificadoDigital || '';
+    const repClave = !!company.dteConfig?.claveRepLegalSii;
+    const compClave = !!company.dteConfig?.claveEmpresaSii;
     const initialAmb = company.dteConfig?.ambiente || 'Producción';
     setSiiEnvironmentMode(String(initialAmb).toUpperCase() === 'PRODUCCIÓN' || String(initialAmb).toUpperCase() === 'PRODUCTION' ? 'PRODUCTION' : 'SANDBOX');
-    setClaveRepInput(repClave);
-    setClaveCompInput(compClave);
-    setClaveCertInput(certClave);
     setConfig({
       rutEmisor: company.rut || '',
       rutRepresentante: company.legalRepRut || company.dteConfig?.rutRepresentante || '',
@@ -191,18 +180,13 @@ export default function EmisionDteView({
       claveSiiMasked: company.dteConfig?.claveSiiMasked || (repClave ? '••••••••' : ''),
       claveRepLegalSiiMasked: company.dteConfig?.claveRepLegalSiiMasked || (repClave ? '••••••••' : ''),
       claveEmpresaSiiMasked: company.dteConfig?.claveEmpresaSiiMasked || (compClave ? '••••••••' : ''),
-      claveRepLegalSii: repClave,
-      claveEmpresaSii: compClave,
-      claveCertificadoDigital: certClave,
       siiApiUrl: company.dteConfig?.siiApiUrl || '',
-      siiApiKey: company.dteConfig?.siiApiKey || '',
       rutEmpresaSii: company.dteConfig?.rutEmpresaSii || company.rut || '',
-      siiApiProvider: company.dteConfig?.siiApiProvider || (company.dteConfig?.siiApiKey ? 'SIMPLE_API' : 'DIRECT_SII'),
+      siiApiProvider: company.dteConfig?.siiApiProvider || ((company.dteConfig as any)?.siiApiKeyMasked ? 'SIMPLE_API' : 'DIRECT_SII'),
       multiEmpresaSelectionEnabled: company.dteConfig?.multiEmpresaSelectionEnabled ?? true,
       siiConnectionStatus: company.dteConfig?.siiConnectionStatus || (company.legalRepRut || company.dteConfig?.rutRepresentante ? 'Conectado' : 'No Configurado'),
       hasCertificadoDigital: company.dteConfig?.hasCertificadoDigital ?? true,
       certificadoNombre: company.dteConfig?.certificadoNombre || 'Firma_Digital_RepLegal.pfx',
-      certificadoB64: company.dteConfig?.certificadoB64 || '',
       certificadoFechaVencimiento: company.dteConfig?.certificadoFechaVencimiento || '2027-12-31',
       defaultCiudadEmisor: company.dteConfig?.defaultCiudadEmisor || company.ciudad || 'Santiago',
       defaultComunaEmisor: company.dteConfig?.defaultComunaEmisor || company.comuna || 'Santiago',
@@ -320,27 +304,6 @@ export default function EmisionDteView({
       console.error('Error persisting environment mode:', err);
     }
   };
-
-  // Upload PFX / P12 Digital Certificate
-  const handleUploadPfx = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const res = ev.target?.result as string;
-      if (res) {
-        const base64 = res.includes(',') ? res.split(',')[1] : res;
-        setConfig(prev => ({
-          ...prev,
-          certificadoNombre: file.name,
-          certificadoB64: base64,
-          hasCertificadoDigital: true
-        }));
-      }
-    };
-    reader.readAsDataURL(file);
-  };
-
 
   // Item management
   const handleAddItem = () => {

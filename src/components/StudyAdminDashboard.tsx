@@ -180,6 +180,13 @@ export default function StudyAdminDashboard({
     gestRtaHabilitado: false,
   };
   const [companyFormData, setCompanyFormData] = useState(emptyCompanyFormData);
+  /** Si la empresa en edición ya tiene esa clave guardada (cifrada en el servidor o, en fichas antiguas, aún sin cifrar). Nunca devuelve la clave. */
+  const claveGuardada = (cual: 'rep' | 'empresa' | 'cert'): boolean => {
+    const d: any = editingCompany?.dteConfig || {};
+    if (cual === 'rep') return !!(d.claveRepLegalSiiMasked || d.claveSiiMasked || d.claveRepLegalSii);
+    if (cual === 'empresa') return !!(d.claveEmpresaSiiMasked || d.claveEmpresaSii);
+    return !!(d.claveCertificadoMasked || d.claveCertificadoDigital);
+  };
 
   const handleUploadCompanyPfx = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -221,15 +228,16 @@ export default function StudyAdminDashboard({
         assignedAccountantIds: editingCompany.assignedAccountantIds || [],
         // SII & DTE Credentials
         rutRepresentanteSii: dte.rutRepresentante || editingCompany.legalRepRut || '',
-        claveRepLegalSii: dte.claveRepLegalSii || '',
-        claveEmpresaSii: dte.claveEmpresaSii || '',
-        claveCertificadoDigital: dte.claveCertificadoDigital || '',
+        // Las claves nunca vuelven al navegador: el formulario parte vacío y solo muestra si hay una guardada en el servidor.
+        claveRepLegalSii: '',
+        claveEmpresaSii: '',
+        claveCertificadoDigital: '',
         siiApiProvider: (dte.siiApiProvider as any) || 'DIRECT_SII',
-        siiApiKey: dte.siiApiKey || '',
+        siiApiKey: '',
         siiApiUrl: dte.siiApiUrl || '',
         ambiente: (dte.ambiente as any) || 'Producción',
         certificadoNombre: dte.certificadoNombre || '',
-        certificadoB64: dte.certificadoB64 || '',
+        certificadoB64: '',
         hasCertificadoDigital: !!(dte.hasCertificadoDigital || dte.certificadoB64),
         comprasHabilitado: !!editingCompany.comprasHabilitado,
         ventasHabilitado: !!editingCompany.ventasHabilitado,
@@ -1305,7 +1313,7 @@ export default function StudyAdminDashboard({
                   >
                     <Key className="w-3.5 h-3.5" />
                     <span>3. Credenciales SII & Certificado</span>
-                    {(companyFormData.claveRepLegalSii || companyFormData.hasCertificadoDigital) && (
+                    {(companyFormData.claveRepLegalSii || claveGuardada('rep') || companyFormData.hasCertificadoDigital) && (
                       <span className="w-2 h-2 rounded-full bg-emerald-500" title="Credenciales SII configuradas"></span>
                     )}
                   </button>
@@ -1639,7 +1647,7 @@ export default function StudyAdminDashboard({
                                 type={showRepPass ? 'text' : 'password'}
                                 value={companyFormData.claveRepLegalSii}
                                 onChange={(e) => setCompanyFormData(prev => ({ ...prev, claveRepLegalSii: e.target.value }))}
-                                placeholder="Clave secreta SII (sii.cl)"
+                                placeholder={claveGuardada('rep') ? 'Guardada en el servidor. Escribe una nueva solo para cambiarla' : 'Clave secreta SII (sii.cl)'}
                                 className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none font-mono"
                               />
                             </div>
@@ -1666,7 +1674,7 @@ export default function StudyAdminDashboard({
                               type={showCompPass ? 'text' : 'password'}
                               value={companyFormData.claveEmpresaSii}
                               onChange={(e) => setCompanyFormData(prev => ({ ...prev, claveEmpresaSii: e.target.value }))}
-                              placeholder="Clave tributaria del RUT empresa"
+                              placeholder={claveGuardada('empresa') ? 'Guardada en el servidor. Escribe una nueva solo para cambiarla' : 'Clave tributaria del RUT empresa'}
                               className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none font-mono"
                             />
                             <p className="text-[11px] text-slate-500 mt-1">Para sociedades que cuenten con clave directa ante el SII.</p>
@@ -1745,7 +1753,7 @@ export default function StudyAdminDashboard({
                               type={showCertPass ? 'text' : 'password'}
                               value={companyFormData.claveCertificadoDigital}
                               onChange={(e) => setCompanyFormData(prev => ({ ...prev, claveCertificadoDigital: e.target.value }))}
-                              placeholder="Clave de la firma digital"
+                              placeholder={claveGuardada('cert') ? 'Guardada en el servidor. Escribe una nueva solo para cambiarla' : 'Clave de la firma digital'}
                               className="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none font-mono bg-white"
                             />
                           </div>

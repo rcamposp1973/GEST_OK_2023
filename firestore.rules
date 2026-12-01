@@ -22,6 +22,26 @@ service cloud.firestore {
     function isStudyAdmin() { return userRole() == 'STUDY_ADMIN'; }
     function canWriteData() { return userRole() in ['STUDY_ADMIN', 'ACCOUNTANT', 'ANALYST']; }
 
+    // ── Bóveda de credenciales: las claves del SII, el certificado y su clave se guardan solo cifradas por el servidor ──
+    // Desde el navegador nadie (tampoco el super usuario) puede escribirlas en claro en la ficha de la empresa.
+    // Una escritura puede dejar un campo antiguo tal como estaba (fichas aún no migradas), vaciarlo o borrarlo, pero no poner uno nuevo.
+    function sinCambioEnClaro(nuevo, viejo, k) {
+      return !(k in nuevo) || nuevo[k] == '' || (k in viejo && nuevo[k] == viejo[k]);
+    }
+    function sinClavesEnClaro() {
+      let n = request.resource.data;
+      let v = resource == null ? {} : resource.data;
+      let nd = (n.get('dteConfig', null) is map) ? n.dteConfig : {};
+      let vd = (v.get('dteConfig', null) is map) ? v.dteConfig : {};
+      return sinCambioEnClaro(n, v, 'claveSii') && sinCambioEnClaro(n, v, 'claveTributaria')
+        && sinCambioEnClaro(n, v, 'claveRepresentante') && sinCambioEnClaro(n, v, 'claveCertificadoDigital')
+        && sinCambioEnClaro(n, v, 'certificadoB64')
+        && sinCambioEnClaro(nd, vd, 'claveSii') && sinCambioEnClaro(nd, vd, 'claveRepresentante')
+        && sinCambioEnClaro(nd, vd, 'claveRepLegalSii') && sinCambioEnClaro(nd, vd, 'claveEmpresaSii')
+        && sinCambioEnClaro(nd, vd, 'claveCertificadoDigital') && sinCambioEnClaro(nd, vd, 'certificadoB64')
+        && sinCambioEnClaro(nd, vd, 'siiApiKey');
+    }
+
     // ── Datos de cada estudio (todo lo que cuelga de studies/{studyId}) ──
     match /studies/{studyId} {
       allow read: if isSuper() || inStudy(studyId);
@@ -45,7 +65,8 @@ service cloud.firestore {
       // Empresas y todo lo que cuelga de ellas (comprobantes, auxiliares, RCV, bancos, remuneraciones, etc.)
       match /companies/{companyId} {
         allow read: if isSuper() || inStudy(studyId);
-        allow write: if isSuper() || (inStudy(studyId) && canWriteData());
+        allow create, update: if (isSuper() || (inStudy(studyId) && canWriteData())) && sinClavesEnClaro();
+        allow delete: if isSuper() || (inStudy(studyId) && canWriteData());
       }
       match /companies/{companyId}/{path=**} {
         allow read: if isSuper() || inStudy(studyId);

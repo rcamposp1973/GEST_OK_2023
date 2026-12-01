@@ -11,7 +11,7 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import crypto from 'crypto';
 import { getApps, initializeApp, cert } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 
 // ─────────────────────────── Firebase (igual que rescatar-rcv) ───────────────────────────
@@ -47,6 +47,83 @@ function decryptSecret(payload: string): string {
     d.setAuthTag(Buffer.from(tag, 'base64'));
     return d.update(data, 'base64', 'utf8') + d.final('utf8');
   } catch { return ''; }
+}
+function encryptSecret(plain: string): string {
+  if (!plain) return '';
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', getEncryptionKey(), iv);
+  const data = c.update(plain, 'utf8', 'base64') + c.final('base64');
+  return JSON.stringify({ iv: iv.toString('base64'), data, tag: c.getAuthTag().toString('base64') });
+}
+
+// ─────────────────────────── Bóveda de credenciales (base común) ───────────────────────────
+// Las claves del SII, el certificado y su clave viven solo cifrados en `companySecrets`, que el navegador no puede leer.
+// Si una empresa antigua todavía tiene alguna en claro en su ficha, el servidor la pasa a la bóveda la primera vez que la usa:
+// cifra solo lo que falte en la bóveda, comprueba que se puede descifrar y recién entonces borra la copia en claro.
+const MASCARA = '••••••••';
+const CLARO_EMPRESA = ['claveSii', 'claveTributaria', 'claveRepresentante', 'claveCertificadoDigital', 'certificadoB64'];
+const CLARO_DTE = ['claveSii', 'claveRepresentante', 'claveCertificadoDigital', 'certificadoB64', 'claveRepLegalSii', 'claveEmpresaSii', 'siiApiKey'];
+
+/** Credenciales que versiones anteriores dejaron sin cifrar en la ficha de la empresa (mismos campos que api/index.ts). */
+export function secretosEnClaroEmpresa(c: any) {
+  const d = c?.dteConfig || {};
+  const v = (x: any) => (typeof x === 'string' && x.trim() && x !== MASCARA ? x.trim() : '');
+  return {
+    claveRepresentante: v(d.claveRepLegalSii) || v(d.claveRepresentante) || v(c?.claveRepresentante),
+    claveSii: v(d.claveEmpresaSii) || v(d.claveSii) || v(c?.claveSii) || v(c?.claveTributaria),
+    claveCertificadoDigital: v(d.claveCertificadoDigital) || v(c?.claveCertificadoDigital),
+    certificadoB64: (v(d.certificadoB64) || v(c?.certificadoB64)).replace(/^data:[^;]+;base64,/, ''),
+    siiApiKey: v(d.siiApiKey),
+    rutRepresentante: v(d.rutRepresentante) || v(c?.legalRepRut),
+  };
+}
+
+/** Indica si la ficha de la empresa conserva algún campo de credencial en claro (aunque esté vacío). */
+export function fichaTieneCamposEnClaro(c: any): boolean {
+  const d = c?.dteConfig || {};
+  return CLARO_EMPRESA.some(k => k in (c || {})) || CLARO_DTE.some(k => k in d);
+}
+
+/** Lo que falta cifrar: solo las credenciales en claro que la bóveda aún no tiene (nunca pisa una clave más nueva). */
+export function porCifrar(e: ReturnType<typeof secretosEnClaroEmpresa>, sec: any) {
+  return {
+    claveRepresentante: !sec.claveRepresentanteEncrypted ? e.claveRepresentante : '',
+    claveSii: !sec.claveSiiEncrypted ? e.claveSii : '',
+    claveCertificadoDigital: !sec.claveCertificadoEncrypted ? e.claveCertificadoDigital : '',
+    certificadoB64: !sec.certificadoB64Encrypted ? e.certificadoB64 : '',
+    siiApiKey: !sec.siiApiKeyEncrypted ? e.siiApiKey : '',
+  };
+}
+
+async function pasarABoveda(compRef: any, companyId: string, studyId: string, c: any, sec: any): Promise<any> {
+  if (!fichaTieneCamposEnClaro(c)) return sec;
+  const f = porCifrar(secretosEnClaroEmpresa(c), sec);
+  const enc: any = {};
+  if (f.claveRepresentante) enc.claveRepresentanteEncrypted = encryptSecret(f.claveRepresentante);
+  if (f.claveSii) enc.claveSiiEncrypted = encryptSecret(f.claveSii);
+  if (f.claveCertificadoDigital) enc.claveCertificadoEncrypted = encryptSecret(f.claveCertificadoDigital);
+  if (f.certificadoB64) { enc.certificadoB64Encrypted = encryptSecret(f.certificadoB64); enc.hasCertificadoDigital = true; }
+  if (f.siiApiKey) enc.siiApiKeyEncrypted = encryptSecret(f.siiApiKey);
+  for (const k of Object.keys(enc)) {
+    if (k.endsWith('Encrypted') && !decryptSecret(enc[k])) throw new Error('La verificación del cifrado falló; no se borró nada.');
+  }
+  const rutRep = secretosEnClaroEmpresa(c).rutRepresentante;
+  if (Object.keys(enc).length) {
+    if (!sec.rutRepresentante && rutRep) enc.rutRepresentante = rutRep;
+    await adminDb.collection('companySecrets').doc(companyId).set({ ...enc, companyId, studyId, updatedAt: new Date().toISOString() }, { merge: true });
+  }
+  const boveda = { ...sec, ...enc };
+  const upd: any = {};
+  for (const k of CLARO_EMPRESA) upd[k] = FieldValue.delete();
+  for (const k of CLARO_DTE) upd[`dteConfig.${k}`] = FieldValue.delete();
+  if (boveda.claveRepresentanteEncrypted) { upd['dteConfig.claveRepLegalSiiMasked'] = MASCARA; upd['dteConfig.claveSiiMasked'] = MASCARA; }
+  if (boveda.claveSiiEncrypted) upd['dteConfig.claveEmpresaSiiMasked'] = MASCARA;
+  if (boveda.claveCertificadoEncrypted) upd['dteConfig.claveCertificadoMasked'] = MASCARA;
+  if (boveda.certificadoB64Encrypted) upd['dteConfig.hasCertificadoDigital'] = true;
+  if (boveda.siiApiKeyEncrypted) upd['dteConfig.siiApiKeyMasked'] = MASCARA;
+  await compRef.update(upd);
+  console.log(`[sii-portal] credenciales en claro pasadas a la bóveda (empresa ${companyId}): ${Object.keys(enc).filter(k => k.endsWith('Encrypted')).join(', ') || 'solo limpieza'}`);
+  return boveda;
 }
 
 // ─────────────────────────── Utilidades RUT ───────────────────────────
@@ -914,8 +991,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const comp = await adminDb.collection('studies').doc(String(studyId)).collection('companies').doc(String(companyId)).get();
     if (!comp.exists) return responder(404, { success: false, error: 'Empresa no encontrada.' });
     const c: any = comp.data() || {};
-    const sec: any = (await adminDb.collection('companySecrets').doc(String(companyId)).get()).data() || {};
+    let sec: any = (await adminDb.collection('companySecrets').doc(String(companyId)).get()).data() || {};
     if (sec.studyId && sec.studyId !== studyId) return responder(403, { success: false, error: 'No tienes permisos sobre las credenciales de esta empresa.' });
+    try { sec = await pasarABoveda(comp.ref, String(companyId), String(studyId), c, sec); }
+    catch (e: any) { console.error('[sii-portal] no se pudieron pasar las credenciales a la bóveda:', e?.message || e); }
     const clave = decryptSecret(sec.claveSiiEncrypted || '');
     if (!c.rut || !clave) {
       const motivo = 'La empresa no tiene guardada su clave tributaria del SII (Configuración de la empresa).';

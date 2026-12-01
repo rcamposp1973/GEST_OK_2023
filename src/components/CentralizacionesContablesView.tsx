@@ -46,7 +46,7 @@ import { notify } from '../context/ToastContext';
 import { logAuditEvent } from '../utils/auditLogger';
 import { db, auth } from '../lib/firebase';
 import { doc, updateDoc, writeBatch } from 'firebase/firestore';
-import { getNextVoucherNumber } from '../utils/voucherCounter';
+import { anularAsiento } from '../servicios/finanzas';
 
 interface CentralizacionesContablesViewProps {
   studyId: string;
@@ -658,11 +658,8 @@ export const CentralizacionesContablesView: React.FC<CentralizacionesContablesVi
 
     try {
       setIsExecutingCentralization(true);
-      const maxExistente = vouchers.reduce((max, v) => Math.max(max, v.voucherNumber || 0), 0);
-      const nextVoucherNum = await getNextVoucherNumber(studyId || company.studyId || 'default-study', company.id, 0, maxExistente);
-
+      // El número lo asigna Finanzas al registrar (servicios/finanzas.ts): aquí no se reserva ninguno
       const newVoucherData = {
-        voucherNumber: nextVoucherNum,
         date: previewVoucher.date,
         period: previewVoucher.period,
         type: previewVoucher.type,
@@ -675,7 +672,7 @@ export const CentralizacionesContablesView: React.FC<CentralizacionesContablesVi
         lines: previewVoucher.lines
       };
 
-      const createdId = await onCentralizeVoucher(newVoucherData);
+      const createdId = await onCentralizeVoucher(newVoucherData as any);
 
       // Sincronizar documentos de origen (Capa 1 <-> Capa 2)
       if (previewVoucher.moduleKey === 'VENTAS' || previewVoucher.moduleKey === 'COMPRAS') {
@@ -703,12 +700,11 @@ export const CentralizacionesContablesView: React.FC<CentralizacionesContablesVi
         details: `Asiento de Centralización generado para módulo ${previewVoucher.moduleKey} en período ${previewVoucher.period}`,
         metadata: {
           voucherId: createdId,
-          voucherNumber: nextVoucherNum,
           total: totalDebit
         }
       });
 
-      notify.success(`¡Asiento de centralización #${nextVoucherNum} generado con éxito en el Libro Diario!`);
+      notify.success(`¡Asiento de centralización ${previewVoucher.moduleKey} ${previewVoucher.period} registrado en el Libro Diario!`);
       setPreviewVoucher(null);
       await onRefreshData();
     } catch (err: any) {
@@ -729,12 +725,8 @@ export const CentralizacionesContablesView: React.FC<CentralizacionesContablesVi
     try {
       const companyDocRef = doc(db, 'studies', studyId, 'companies', company.id);
       
-      // Anular voucher
-      await updateDoc(doc(companyDocRef, 'vouchers', voucher.id), {
-        status: 'Anulado',
-        anuladoAt: new Date().toISOString(),
-        anuladoReason: 'Reversión voluntaria de centralización'
-      });
+      // Finanzas anula el comprobante (exige período abierto)
+      await anularAsiento({ studyId, companyId: company.id }, voucher.id, 'Reversión voluntaria de centralización');
 
       // Resetear rcvDocuments asociados
       const linkedDocs = rcvDocuments.filter(d => d.voucherId === voucher.id || (d.period === voucher.period && d.estadoContabilizado));

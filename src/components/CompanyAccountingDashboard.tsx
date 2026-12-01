@@ -66,6 +66,7 @@ import { RentaAnualView } from './RentaAnualView';
 import { validarNaturalezaParametros } from '../utils/validarParametros';
 import { puedeUsarAgente, AGENTE_FASE_PILOTO } from '../utils/agenteAcceso';
 import { crearComprobante, reversarLineas, type ContextoContable } from '../utils/capaContable';
+import { registrarAsiento, actualizarAsiento, anularAsiento } from '../servicios/finanzas';
 import { StockKardexView } from './StockKardexView';
 import { WarehousesView } from './WarehousesView';
 import ReportesAnaliticosView from './ReportesAnaliticosView';
@@ -575,26 +576,14 @@ export default function CompanyAccountingDashboard({
 
   const handleCentralizePayrollVoucher = async (voucherPayload: Omit<Voucher, 'id' | 'createdAt'>, anularIds: string[] = []) => {
     try {
-      // Número correlativo del Libro Diario, líneas en pesos y cuadradas; anulación del anterior en la misma operación
-      const numero = await getNextVoucherNumber(studyId, company.id, 0, vouchers.reduce((m, v) => Math.max(m, v.voucherNumber || 0), 0));
-      const lines = sanitizeVoucherLines(voucherPayload.lines || [], accounts);
-      exigirCuadre(lines as any);
-      const totalDebit = lines.reduce((t, l) => t + (l.debit || 0), 0);
-      const totalCredit = lines.reduce((t, l) => t + (l.credit || 0), 0);
-      const ref = doc(collection(companyRef, 'vouchers'));
-      const ahora = new Date().toISOString();
-      const lote = writeBatch(db);
-      lote.set(ref, { ...voucherPayload, voucherNumber: numero, lines, totalDebit, totalCredit, status: 'Valido', origin: 'REMUNERACIONES', createdAt: ahora });
-      for (const id of anularIds) {
-        lote.update(doc(companyRef, 'vouchers', id), {
-          status: 'Anulado', anuladoAt: ahora,
-          anuladoReason: `Reemplazado por el comprobante N° ${numero} (remuneraciones ${voucherPayload.period} re-centralizadas)`,
-          lastModifiedBy: auth.currentUser?.email || auth.currentUser?.uid || 'sistema', lastModifiedAt: ahora,
-        });
-      }
-      await lote.commit();
+      // Finanzas valida, numera y graba; anula el comprobante anterior en la misma operación
+      const { voucherNumber: _sinNumero, ...resto } = voucherPayload as any;
+      const r = await registrarAsiento({ studyId, companyId: company.id, maxNumeroLocal: vouchers.reduce((m, v) => Math.max(m, v.voucherNumber || 0), 0) }, {
+        comprobante: { ...resto, lines: sanitizeVoucherLines(voucherPayload.lines || [], accounts), status: 'Valido', origin: 'REMUNERACIONES' },
+        reemplaza: anularIds.length ? { ids: anularIds, motivo: `Remuneraciones ${voucherPayload.period} re-centralizadas.` } : undefined,
+      });
       await fetchData();
-      return ref.id;
+      return r.id;
     } catch (e: any) {
       console.error("Error centralizing payroll voucher:", e);
       alert("Error al generar comprobante de remuneraciones: " + e.message);
@@ -654,18 +643,12 @@ export default function CompanyAccountingDashboard({
 
       // 3. Guardar comprobantes contables generados automáticamente
       for (const v of vouchersToCreate) {
-        const nextNum = await siguienteNumeroComprobante();
-        
-        const sanitizedLines = sanitizeVoucherLines(v.lines || [], accounts);
-        const voucherPayload = {
-          ...v,
-          voucherNumber: nextNum,
-          lines: sanitizedLines,
-          creationMode: 'AUTOMATICO' as const,
-          createdAt: new Date().toISOString()
-        };
-
-        await addDoc(collection(companyRef, 'vouchers'), voucherPayload);
+        // Finanzas valida, numera y graba
+        const { id: _sinId, voucherNumber: _sinNumero, ...resto } = v as any;
+        const r = await registrarAsiento({ studyId, companyId: company.id, maxNumeroLocal: vouchers.reduce((m, x) => Math.max(m, x.voucherNumber || 0), 0) }, {
+          comprobante: { ...resto, lines: sanitizeVoucherLines(v.lines || [], accounts), creationMode: 'AUTOMATICO' as const, createdAt: new Date().toISOString() },
+        });
+        const voucherPayload = { voucherNumber: r.voucherNumber };
         
         logAuditEvent({
           userId: auth.currentUser?.uid || 'anon',
@@ -919,8 +902,10 @@ export default function CompanyAccountingDashboard({
           creationMode: 'AUTOMATICO',
           createdAt: new Date().toISOString()
         };
-        await addDoc(collection(companyRef, 'vouchers'), newVoucher);
-        setVouchers(prev => [newVoucher, ...prev]);
+        // Finanzas valida y graba
+        const { id: _idLocal, ...kardexSinId } = newVoucher;
+        const reg = await registrarAsiento({ studyId, companyId: company.id }, { comprobante: { ...kardexSinId, lines: sanitizeVoucherLines(vLines, accounts) } });
+        setVouchers(prev => [{ ...newVoucher, id: reg.id }, ...prev]);
 
         logAuditEvent({
           userId: auth.currentUser?.uid || 'anon',
@@ -3840,7 +3825,8 @@ export default function CompanyAccountingDashboard({
       if (chequeo.isClosed) throw new Error(chequeo.errorMsg || `El período ${periodo} está cerrado.`);
     },
     siguienteNumero: siguienteNumeroComprobante,
-    guardar: async (v) => (await addDoc(collection(companyRef, 'vouchers'), v)).id,
+    // Finanzas valida y graba (servicios/finanzas.ts)
+    guardar: async (v) => (await registrarAsiento({ studyId, companyId: company.id }, { comprobante: v })).id,
     usuario: () => ({ uid: auth.currentUser?.uid || 'sistema', email: auth.currentUser?.email || '' }),
   });
 
@@ -3979,12 +3965,11 @@ export default function CompanyAccountingDashboard({
           });
           const voucherData = buildVoucherForRcvDocument(await enriquecerExportacion(docItem), nextVoucherNum);
 
-          // Create voucher in Firestore
-          const newVoucherRef = await addDoc(collection(companyRef, 'vouchers'), voucherData);
-
-          // Update RCV document
-          const docRef = doc(companyRef, 'rcvDocuments', docId);
-          await updateDoc(docRef, { estadoContabilizado: true, voucherId: newVoucherRef.id });
+          // Finanzas valida y graba el comprobante; el documento del RCV queda enlazado en la misma operación
+          const newVoucherRef = await registrarAsiento({ studyId, companyId: company.id }, {
+            comprobante: voucherData,
+            enlaces: [{ coleccion: 'rcvDocuments', id: docId, campos: (vid) => ({ estadoContabilizado: true, voucherId: vid }) }],
+          });
 
           // Audit Log
           logAuditEvent({
@@ -4058,11 +4043,17 @@ export default function CompanyAccountingDashboard({
               stage: docItem.razonSocialEmisor || docItem.rutEmisor
             });
 
-            const voucherData = buildVoucherForRcvDocument(await enriquecerExportacion(docItem), currentMaxNum);
-            const newVoucherRef = await addDoc(collection(companyRef, 'vouchers'), voucherData);
-
-            const docRef = doc(companyRef, 'rcvDocuments', id);
-            await updateDoc(docRef, { estadoContabilizado: true, voucherId: newVoucherRef.id });
+            try {
+              const voucherData = buildVoucherForRcvDocument(await enriquecerExportacion(docItem), currentMaxNum);
+              // Finanzas valida y graba; el documento del RCV queda enlazado en la misma operación
+              await registrarAsiento({ studyId, companyId: company.id }, {
+                comprobante: voucherData,
+                enlaces: [{ coleccion: 'rcvDocuments', id, campos: (vid) => ({ estadoContabilizado: true, voucherId: vid }) }],
+              });
+            } catch (e: any) {
+              errores.push(`${docItem.tipoDoc} N° ${docItem.folio}: ${e?.message || e}`);
+              currentMaxNum--; count--; // el número reservado lo usa el siguiente documento
+            }
             liberarContabilizacionRcv(id);
           }
         }
@@ -4141,10 +4132,16 @@ export default function CompanyAccountingDashboard({
               liberarContabilizacionRcv(docItem.id);
               continue;
             }
-            const newVoucherRef = await addDoc(collection(companyRef, 'vouchers'), voucherData);
-
-            const docRef = doc(companyRef, 'rcvDocuments', docItem.id);
-            await updateDoc(docRef, { estadoContabilizado: true, voucherId: newVoucherRef.id });
+            try {
+              // Finanzas valida y graba; el documento del RCV queda enlazado en la misma operación
+              await registrarAsiento({ studyId, companyId: company.id }, {
+                comprobante: voucherData,
+                enlaces: [{ coleccion: 'rcvDocuments', id: docItem.id, campos: (vid) => ({ estadoContabilizado: true, voucherId: vid }) }],
+              });
+            } catch (e: any) {
+              errores.push(`${docItem.tipoDoc} N° ${docItem.folio}: ${e?.message || e}`);
+              currentMaxNum--; count--; // el número reservado lo usa el siguiente documento
+            }
             liberarContabilizacionRcv(docItem.id);
           }
         }
@@ -4593,13 +4590,8 @@ export default function CompanyAccountingDashboard({
     try {
       if (type === 'anular') {
         const trimmedReason = (reason || '').trim() || 'Anulado por usuario para corrección de datos contables';
-        await updateDoc(doc(companyRef, 'vouchers', v.id), {
-          status: 'Anulado',
-          anuladoAt: new Date().toISOString(),
-          anuladoReason: trimmedReason,
-          lastModifiedBy: auth.currentUser?.email || auth.currentUser?.uid || 'anon',
-          lastModifiedAt: new Date().toISOString()
-        });
+        // Finanzas anula (exige que el período del comprobante esté abierto)
+        await anularAsiento({ studyId, companyId: company.id }, v.id, trimmedReason);
 
         // Free up the linked RCV document so user can edit / re-contabilize
         const linkedRcvDocs = rcvDocuments.filter(d => d.voucherId === v.id || (v.createdFromRcvId && d.id === v.createdFromRcvId));
@@ -5154,11 +5146,8 @@ export default function CompanyAccountingDashboard({
           };
 
           if (voucherForm.id) {
-            await updateDoc(doc(companyRef, 'vouchers', voucherForm.id), {
-              ...payload,
-              lastModifiedBy: userUid,
-              lastModifiedAt: nowIso
-            });
+            // Finanzas valida la edición (período del comprobante abierto, cuentas, pesos enteros, cuadre)
+            await actualizarAsiento({ studyId, companyId: company.id }, voucherForm.id, payload);
 
             // Audit Log
             logAuditEvent({
@@ -5177,15 +5166,17 @@ export default function CompanyAccountingDashboard({
               setSelectedVoucher({ id: voucherForm.id, ...payload });
             }
           } else {
-            await addDoc(collection(companyRef, 'vouchers'), {
-              ...payload,
+            // Finanzas valida, numera con el contador único (el número del formulario es solo una propuesta) y graba
+            const { voucherNumber: _propuesto, ...payloadSinNumero } = payload;
+            const reg = await registrarAsiento({ studyId, companyId: company.id, maxNumeroLocal: vouchers.reduce((m, x) => Math.max(m, x.voucherNumber || 0), 0) }, { comprobante: {
+              ...payloadSinNumero,
               createdBy: userUid,
               createdByUserEmail: userEmail,
               creationMode: 'MANUAL' as const,
               createdAt: nowIso,
               lastModifiedBy: userUid,
               lastModifiedAt: nowIso
-            });
+            } });
 
             // Audit Log
             logAuditEvent({
@@ -5195,11 +5186,11 @@ export default function CompanyAccountingDashboard({
               companyId: company.id,
               action: 'CREAR',
               module: 'COMPROBANTES',
-              details: `Creación manual de Comprobante N° ${voucherForm.voucherNumber} (${voucherForm.type}) en ${company.name}`,
-              metadata: { voucherNumber: voucherForm.voucherNumber, totalDebit, totalCredit }
+              details: `Creación manual de Comprobante N° ${reg.voucherNumber} (${voucherForm.type}) en ${company.name}`,
+              metadata: { voucherNumber: reg.voucherNumber, totalDebit, totalCredit }
             });
 
-            notify.success(`Comprobante N° ${voucherForm.voucherNumber} (${voucherForm.type}) registrado exitosamente.`, 'Comprobante Registrado');
+            notify.success(`Comprobante N° ${reg.voucherNumber} (${voucherForm.type}) registrado exitosamente.`, 'Comprobante Registrado');
           }
 
           setVoucherForm(null);

@@ -1,6 +1,6 @@
 import { getNaturaleza } from '../utils/ifrsClassification';
 import { formatearRut } from '../utils/rutFormato';
-import { getNextVoucherNumber } from '../utils/voucherCounter';
+import { registrarAsiento } from '../servicios/finanzas';
 import { exigirCuadre } from '../utils/capaContable';
 import { plazoPagoF29 } from '../utils/plazoPagoF29';
 import { ivaCreditoCoherente, normalizarTipoCompra } from '../utils/rcvIva';
@@ -1209,41 +1209,24 @@ export default function Formulario29View({
         return;
       }
       void faltantes;
-      const nextVoucherNumber = await getNextVoucherNumber(studyId, company.id, 0, vouchers.reduce((m, v) => Math.max(m, v.voucherNumber || 0), 0));
-
       const sanitizedLines = sanitizeVoucherLines(lines, accounts);
-      const finalDebit = sanitizedLines.reduce((s, l) => s + (l.debit || 0), 0);
-      const finalCredit = sanitizedLines.reduce((s, l) => s + (l.credit || 0), 0);
-
-      const voucherData = {
-        voucherNumber: nextVoucherNumber,
-        date: `${selectedPeriod}-28`,
-        period: selectedPeriod,
-        type: 'Traspaso',
-        gloss: `Centralización y Liquidación Mensual Formulario 29 Impuestos - Período ${selectedPeriod}`,
-        lines: sanitizedLines,
-        totalDebit: finalDebit,
-        totalCredit: finalCredit,
-        status: 'Valido',
-        createdAt: new Date().toISOString()
-      };
-
-      exigirCuadre(voucherData.lines as any);
-      // Nuevo comprobante y anulación de los anteriores en una sola operación (o se hace todo, o nada)
-      const vRef = doc(collection(companyRef, 'vouchers'));
-      const voucherId = vRef.id;
-      const lote = writeBatch(db);
-      lote.set(vRef, voucherData);
-      const ahora = new Date().toISOString();
       const anulados = anterioresF29Ref.current || [];
-      for (const v of anulados) {
-        lote.update(doc(companyRef, 'vouchers', v.id), {
-          status: 'Anulado', anuladoAt: ahora,
-          anuladoReason: `Reemplazado por el comprobante N° ${nextVoucherNumber} (F29 ${selectedPeriod} re-contabilizado)`,
-          lastModifiedBy: auth.currentUser?.email || auth.currentUser?.uid || 'sistema', lastModifiedAt: ahora,
-        });
-      }
-      await lote.commit();
+      // Finanzas valida, numera y graba; el F29 anterior del período se anula en la misma operación
+      const registrado = await registrarAsiento({ studyId, companyId: company.id, maxNumeroLocal: vouchers.reduce((m, v) => Math.max(m, v.voucherNumber || 0), 0) }, {
+        comprobante: {
+          date: `${selectedPeriod}-28`,
+          period: selectedPeriod,
+          type: 'Traspaso',
+          gloss: `Centralización y Liquidación Mensual Formulario 29 Impuestos - Período ${selectedPeriod}`,
+          lines: sanitizedLines,
+          status: 'Valido',
+          origin: 'F29',
+          createdAt: new Date().toISOString()
+        },
+        reemplaza: anulados.length ? { ids: anulados.map(v => v.id), motivo: `F29 ${selectedPeriod} re-contabilizado.` } : undefined,
+      });
+      const voucherId = registrado.id;
+      const nextVoucherNumber = registrado.voucherNumber;
       anterioresF29Ref.current = [];
 
       // Update F29 with generated voucher info

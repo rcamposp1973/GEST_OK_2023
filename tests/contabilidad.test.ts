@@ -673,4 +673,36 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const V = await import('../src/components/AcuseReciboView');
   ok('Acuse: textos del plazo', V.textoPlazo(0) === 'Vence hoy' && V.textoPlazo(1) === 'Queda 1 día' && V.textoPlazo(3) === 'Quedan 3 días' && V.textoPlazo(-1) === 'Plazo vencido');
 }
+{ // Finanzas: solicitud de asiento (único camino para grabar comprobantes)
+  const C = await import('../src/utils/capaContable');
+  const plan = [{ id: 'a1', code: '1101', name: 'Caja' }, { id: 'a2', code: '4101', name: 'Ventas' }, { id: 'g1', code: '11', name: 'Activo circulante', isImputable: false }];
+  const abierto = () => null;
+  const cerradoNov = (p: string) => (p === '2026-11' ? 'El período 2026-11 está cerrado.' : null);
+  const linea = (accountId: string, accountCode: string, debit: number, credit: number) => ({ accountId, accountCode, accountName: '', debit, credit });
+  const bueno = { date: '2026-12-01', gloss: 'Venta', lines: [linea('a1', '1101', 1000, 0), linea('a2', '4101', 0, 1000)] };
+  ok('Finanzas: un comprobante correcto pasa', C.validarComprobante(bueno, plan, abierto).length === 0);
+  ok('Finanzas: rechaza si no cuadra', C.validarComprobante({ ...bueno, lines: [linea('a1', '1101', 1000, 0), linea('a2', '4101', 0, 999)] }, plan, abierto).some(e => /no cuadra: Debe \$1\.000 y Haber \$999/.test(e)));
+  ok('Finanzas: un "Descuadrado" del RCV se admite sin cuadrar, pero con todo lo demás', C.validarComprobante({ ...bueno, status: 'Descuadrado', lines: [linea('a1', '1101', 1000, 0), linea('a2', '4101', 0, 999)] }, plan, abierto).length === 0);
+  ok('Finanzas: rechaza decimales (pesos enteros)', C.validarComprobante({ ...bueno, lines: [linea('a1', '1101', 1000.5, 0), linea('a2', '4101', 0, 1000.5)] }, plan, abierto).some(e => /sin decimales/.test(e)));
+  ok('Finanzas: rechaza cuentas que no existen (no inventa cuentas)', C.validarComprobante({ ...bueno, lines: [linea('zz', '9999', 1000, 0), linea('a2', '4101', 0, 1000)] }, plan, abierto).some(e => /no existe en el plan de cuentas/.test(e)));
+  ok('Finanzas: rechaza cuentas de agrupación', C.validarComprobante({ ...bueno, lines: [linea('g1', '11', 1000, 0), linea('a2', '4101', 0, 1000)] }, plan, abierto).some(e => /de agrupación/.test(e)));
+  ok('Finanzas: rechaza período cerrado (por fecha o por período)', C.validarComprobante({ ...bueno, date: '2026-11-30' }, plan, cerradoNov).length === 1 && C.validarComprobante({ ...bueno, period: '2026-11' }, plan, cerradoNov).length === 1);
+  ok('Finanzas: una línea no va al Debe y al Haber, ni con negativos', C.validarComprobante({ ...bueno, lines: [linea('a1', '1101', 1000, 5), linea('a2', '4101', -5, 1000)] }, plan, abierto).filter(e => /ambos|negativos/.test(e)).length === 2);
+  ok('Finanzas: exige glosa, fecha y dos líneas', C.validarComprobante({ date: '01-12-2026', gloss: ' ', lines: [linea('a1', '1101', 1000, 0)] }, plan, abierto).length >= 3);
+  // Cada área pide el asiento a Finanzas: no se agregan escrituras directas al libro (las que quedan están por migrar)
+  const fs = await import('fs'); const path = await import('path');
+  const archivos: string[] = [];
+  const recorrer = (d: string) => { for (const x of fs.readdirSync(d)) { const r = path.join(d, x); if (fs.statSync(r).isDirectory()) recorrer(r); else if (/\.(ts|tsx)$/.test(x)) archivos.push(r); } };
+  recorrer('src');
+  const escritura = /(?:addDoc|setDoc|updateDoc|deleteDoc)\(\s*(?:collection|doc)\([^;]*?'vouchers'|\.(?:set|update|delete)\(\s*doc\([^;]*?'vouchers'|doc\(collection\([^;]*?'vouchers'\)\)/g;
+  const porMigrar: Record<string, number> = {
+    'Agent1ConciliadorModal.tsx': 1, 'AnalisisCuentasView.tsx': 1, 'CargaMasivaComprobantesView.tsx': 1, 'CierreAperturaAnioView.tsx': 2,
+    'CobranzaView.tsx': 2, 'CompanyAccountingDashboard.tsx': 5, 'ConciliacionBancariaView.tsx': 2, 'EmisionDteView.tsx': 1,
+    'ExcelImportCenterModal.tsx': 1, 'LibroBancoColaborativoView.tsx': 1, 'NominasPagoView.tsx': 2, 'demoFerreteriaGenerator.ts': 2, 'interbankTransferEngine.ts': 1,
+  };
+  const exceso = archivos.filter(a => !a.includes(path.join('servicios', 'finanzas')))
+    .map(a => ({ a, n: (fs.readFileSync(a, 'utf8').match(escritura) || []).length }))
+    .filter(x => x.n > (porMigrar[path.basename(x.a)] || 0)).map(x => `${x.a} (${x.n})`);
+  ok(`Finanzas: ningún módulo nuevo graba comprobantes por su cuenta${exceso.length ? ' — ' + exceso.join(', ') : ''}`, exceso.length === 0);
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

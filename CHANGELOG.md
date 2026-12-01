@@ -9,6 +9,10 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 ---
 
+## 1.39.8 — 2026-12-01
+- Exportaciones (110, 111, 112): se contabilizan en pesos con el tipo de cambio del documento (XML), el mismo con que el SII las registró en el RCV. El cliente extranjero guarda la moneda, el monto en moneda extranjera y el tipo de cambio. Si el XML no trae pesos se usan los del RCV; sin ninguno no se contabiliza.
+- RCV: las notas de crédito (61 y 112) restan en los totales del período y la tarjeta de exportaciones muestra su monto.
+
 ## 1.39.7 — 2026-12-01
 - SII: Gest_OK cierra la sesión en el SII al terminar cada consulta (RCV, XML, F29, datos de la empresa). El SII limita las sesiones abiertas a la vez por RUT y estaba rechazando el ingreso con "superado el máximo de sesiones autenticadas".
 - Si el SII igual rechaza por ese motivo, el mensaje lo explica en palabras simples.

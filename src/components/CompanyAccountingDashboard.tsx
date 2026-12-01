@@ -6980,22 +6980,25 @@ export default function CompanyAccountingDashboard({
                 .filter(d => rcvFilterType === 'Todos' || d.tipoRegistro === rcvFilterType || (rcvFilterType === 'Venta' && isExportDoc(d)));
               if (periodDocs.length === 0) return null;
 
-              const sumNeto = periodDocs.reduce((acc, d) => acc + (d.tipoRegistro === 'Honorarios' ? (d.montoBruto || d.montoNeto || 0) : (d.montoNeto || 0)), 0);
-              const sumIvaCredito = periodDocs.reduce((acc, d) => acc + (d.tipoRegistro === 'Honorarios' ? (d.montoRetencion || 0) : (d.montoIva || 0)), 0);
+              // Las notas de crédito (61 y 112 de exportación) restan: el SII las informa con montos positivos
+              const signo = (d: any) => (d.tipoRegistro !== 'Honorarios' && (['61', '112'].includes(String(d.tipoDoc ?? '').trim()) || /nota\s+de\s+cr[eé]dito/i.test(String(d.nombreTipoDoc || '')))) ? -1 : 1;
+              const sumNeto = periodDocs.reduce((acc, d) => acc + signo(d) * (d.tipoRegistro === 'Honorarios' ? (d.montoBruto || d.montoNeto || 0) : (d.montoNeto || 0)), 0);
+              const sumIvaCredito = periodDocs.reduce((acc, d) => acc + signo(d) * (d.tipoRegistro === 'Honorarios' ? (d.montoRetencion || 0) : (d.montoIva || 0)), 0);
               const sumIvaSinCredito = periodDocs.reduce((acc, d) => {
                 if (d.tipoRegistro !== 'Compra' && !isExportDoc(d)) return acc;
                 const noRec = Number(d.montoIvaNoRecuperable) || 0;
-                return acc + noRec;
+                return acc + signo(d) * noRec;
               }, 0);
               const docsConIvaSinCredito = periodDocs.filter(d => {
                 if (d.tipoRegistro !== 'Compra' && !isExportDoc(d)) return false;
                 const noRec = Number(d.montoIvaNoRecuperable) || 0;
                 return noRec > 0;
               });
-              const sumExportaciones = periodDocs.reduce((acc, d) => isExportDoc(d) ? acc + (d.montoNeto || 0) : acc, 0);
-              const sumExento = periodDocs.reduce((acc, d) => isExportDoc(d) ? acc : acc + (d.montoExento || 0), 0);
+              // La exportación es exenta: su monto puede venir como neto o como exento según la fuente
+              const sumExportaciones = periodDocs.reduce((acc, d) => isExportDoc(d) ? acc + signo(d) * (d.montoNeto || d.montoExento || d.montoTotal || 0) : acc, 0);
+              const sumExento = periodDocs.reduce((acc, d) => isExportDoc(d) ? acc : acc + signo(d) * (d.montoExento || 0), 0);
               const sumImpuestoUnico = periodDocs.reduce((acc, d) => acc + (Number((d as any).impuestoUnico) || 0), 0);
-              const sumTotal = periodDocs.reduce((acc, d) => acc + (d.tipoRegistro === 'Honorarios' ? (d.montoLiquido || d.montoTotal || 0) : (d.montoTotal || 0)), 0);
+              const sumTotal = periodDocs.reduce((acc, d) => acc + signo(d) * (d.tipoRegistro === 'Honorarios' ? (d.montoLiquido || d.montoTotal || 0) : (d.montoTotal || 0)), 0);
 
               return (
                 <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 mb-2">

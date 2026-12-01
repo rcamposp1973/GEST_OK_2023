@@ -8,6 +8,7 @@
 // albertomarturelo/sii (docs/sii-contract: auth-login, rcv, bte, f29, dte-mipyme) y crilam/mcp-sii. Solo lectura:
 // nunca declara, firma ni emite nada.
 //   - factura_preview: arma una factura en el facturador gratuito y trae la VISTA PREVIA del SII (fase 1, sin emitir).
+//   - acuse: compras por aceptar o reclamar (plazo de 8 días) y estado de las ventas, leídos del RCV (solo lectura).
 import type { IncomingMessage, ServerResponse } from 'http';
 import crypto from 'crypto';
 import { getApps, initializeApp, cert } from 'firebase-admin/app';
@@ -501,6 +502,116 @@ export async function leerRcv(s: SesionSii, rutEmpresa: string, nombreEmpresa: s
     }
   }
   return docs;
+}
+
+// ─────────────────────────── Acuse de recibo y estado de las ventas (SOLO LECTURA) ───────────────────────────
+// Ley 19.983: el receptor de una factura tiene 8 días corridos desde que la recibe para aceptarla o reclamarla;
+// si no hace nada, se entiende aceptada. Aquí sólo se LEE el RCV: no se acepta ni se reclama nada en el SII.
+export const PLAZO_ACUSE_DIAS = 8;
+/** Facturas a las que aplica el acuse o reclamo. */
+export const TIPOS_CON_ACUSE = ['33', '34', '43'];
+
+/** Primer campo que traiga una fecha, como AAAA-MM-DD (el SII cambia nombres según la consulta). */
+export function primeraFecha(d: any, campos: string[]): string {
+  for (const k of campos) {
+    const f = fechaIso(String(d?.[k] ?? '').trim());
+    if (/^\d{4}-\d{2}-\d{2}$/.test(f)) return f;
+  }
+  return '';
+}
+/** Días corridos de `desde` a `hasta` (AAAA-MM-DD). */
+export function diasEntre(desde: string, hasta: string): number {
+  const a = Date.UTC(+desde.slice(0, 4), +desde.slice(5, 7) - 1, +desde.slice(8, 10));
+  const b = Date.UTC(+hasta.slice(0, 4), +hasta.slice(5, 7) - 1, +hasta.slice(8, 10));
+  return Math.round((b - a) / 86400000);
+}
+/** Hoy en Chile, AAAA-MM-DD. */
+export const hoyChile = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+
+const CAMPOS_RECEPCION = ['detFecRecepcion', 'fecRecepcion', 'detFchRecepcion'];
+const CAMPOS_ACUSE = ['detFecAcuse', 'fecAcuse', 'detFchAcuse'];
+const CAMPOS_RECLAMO = ['detFecReclamado', 'fecReclamado', 'detFchReclamo'];
+
+/** Plazo de una compra pendiente: cuándo vence y cuántos días le quedan. Sin fecha de recepción usa la de emisión (aproximado). */
+export function plazoCompra(d: any, hoy: string) {
+  const emision = fechaIso(String(d?.detFchDoc ?? ''));
+  const recepcion = primeraFecha(d, CAMPOS_RECEPCION);
+  const desde = recepcion || emision;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(desde)) return { recepcion: '', vence: '', diasRestantes: null as number | null, aproximado: true };
+  const v = new Date(Date.UTC(+desde.slice(0, 4), +desde.slice(5, 7) - 1, +desde.slice(8, 10) + PLAZO_ACUSE_DIAS));
+  const vence = v.toISOString().slice(0, 10);
+  return { recepcion, vence, diasRestantes: diasEntre(hoy, vence), aproximado: !recepcion };
+}
+
+export type EstadoVenta = 'RECLAMADA' | 'ACEPTADA' | 'ACEPTADA_POR_PLAZO' | 'EN_PLAZO';
+/** Estado de una factura emitida según lo que informa el RCV del receptor. */
+export function estadoVenta(d: any, hoy: string): { estado: EstadoVenta; fecha: string; leyenda: string; diasRestantes: number | null } {
+  const leyenda = String(d?.detEventoReceptorLeyenda ?? d?.eventoReceptorLeyenda ?? '').trim();
+  const reclamo = primeraFecha(d, CAMPOS_RECLAMO);
+  if (reclamo || /reclam|rechaz/i.test(leyenda)) return { estado: 'RECLAMADA', fecha: reclamo, leyenda, diasRestantes: null };
+  const acuse = primeraFecha(d, CAMPOS_ACUSE);
+  if (acuse || /acuse|acept|recibo/i.test(leyenda)) return { estado: 'ACEPTADA', fecha: acuse, leyenda, diasRestantes: null };
+  const p = plazoCompra(d, hoy);
+  if (p.diasRestantes !== null && p.diasRestantes < 0) return { estado: 'ACEPTADA_POR_PLAZO', fecha: p.vence, leyenda, diasRestantes: null };
+  return { estado: 'EN_PLAZO', fecha: p.vence, leyenda, diasRestantes: p.diasRestantes };
+}
+
+const periodoAnterior = (anio: number, mes: number) => (mes === 1 ? { anio: anio - 1, mes: 12 } : { anio, mes: mes - 1 });
+
+/**
+ * Lee del RCV, sin tocar nada en el SII:
+ *  - compras PENDIENTES de acuse de hoy (mes actual y anterior, porque el plazo cruza meses), con su vencimiento;
+ *  - compras RECLAMADAS del período elegido;
+ *  - estado de las facturas EMITIDAS del período elegido (aceptada, reclamada, aceptada por plazo o aún en plazo).
+ */
+export async function leerAcuse(s: SesionSii, rutEmpresa: string, anio: number, mes: number, hoy: string) {
+  const p = partirRut(rutEmpresa);
+  const camposSii: Record<string, string[]> = {};
+  const detalle = async (a: number, m: number, estado: string, lado: 'COMPRA' | 'VENTA', soloAcuse: boolean) => {
+    const base = { rutEmisor: p.cuerpo, dvEmisor: p.dv, ptributario: `${a}${String(m).padStart(2, '0')}`, estadoContab: estado, operacion: lado, busquedaInicial: true };
+    const out: any[] = [];
+    for (const fila of await rcvPedir(s, 'getResumen', base)) {
+      const tipo = String(fila.rsmnTipoDocInteger ?? fila.codTipoDoc ?? fila.tipoDoc ?? '');
+      if (!tipo || num(fila.rsmnTotDoc ?? fila.totDoctos) === 0 || ['39', '41', '48'].includes(tipo)) continue;
+      if (soloAcuse && !TIPOS_CON_ACUSE.includes(tipo)) continue;
+      const det = await rcvPedir(s, lado === 'COMPRA' ? 'getDetalleCompra' : 'getDetalleVenta',
+        { ...base, codTipoDoc: Number(tipo), accionRecaptcha: lado === 'COMPRA' ? 'RCV_DETC' : 'RCV_DETV', tokenRecaptcha: 't-o-k-e-n-web' });
+      const clave = `${lado}_${estado}`;
+      if (det[0] && !camposSii[clave]) camposSii[clave] = Object.keys(det[0]);
+      for (const d of det) out.push({ tipo, nombreTipo: fila.dcvNombreTipoDoc || NOMBRE_DTE[tipo] || `DTE ${tipo}`, d });
+    }
+    return out;
+  };
+  const doc = (x: any) => ({
+    tipo: x.tipo, nombreTipo: x.nombreTipo, folio: String(x.d.detNroDoc ?? ''),
+    rut: x.d.detRutDoc ? `${x.d.detRutDoc}-${x.d.detDvDoc}` : '', razonSocial: String(x.d.detRznSoc || ''),
+    fechaEmision: fechaIso(String(x.d.detFchDoc ?? '')), montoTotal: num(x.d.detMntTotal),
+  });
+
+  // Compras por aceptar o reclamar, al día de hoy
+  const hA = +hoy.slice(0, 4), hM = +hoy.slice(5, 7);
+  const ant = periodoAnterior(hA, hM);
+  const pendientesCrudas = [...await detalle(ant.anio, ant.mes, 'PENDIENTE', 'COMPRA', false), ...await detalle(hA, hM, 'PENDIENTE', 'COMPRA', false)];
+  const vistos = new Set<string>();
+  const pendientes = pendientesCrudas.map(x => ({ ...doc(x), ...plazoCompra(x.d, hoy) }))
+    .filter(x => { const k = `${x.tipo}|${x.rut}|${x.folio}`; if (vistos.has(k)) return false; vistos.add(k); return true; })
+    .sort((a, b) => (a.diasRestantes ?? 99) - (b.diasRestantes ?? 99));
+
+  // Período elegido: compras reclamadas y estado de las ventas
+  const reclamadas = (await detalle(anio, mes, 'RECLAMADO', 'COMPRA', false)).map(x => ({ ...doc(x), fechaReclamo: primeraFecha(x.d, CAMPOS_RECLAMO) }));
+  const ventas = (await detalle(anio, mes, 'REGISTRO', 'VENTA', true)).map(x => ({ ...doc(x), ...estadoVenta(x.d, hoy) }));
+  const cuenta = (e: EstadoVenta) => ventas.filter(v => v.estado === e).length;
+  console.log('[sii-portal] acuse', JSON.stringify({ pendientes: pendientes.length, reclamadas: reclamadas.length, ventas: ventas.length, camposSii }));
+  return {
+    hoy, periodo: `${anio}-${String(mes).padStart(2, '0')}`, plazoDias: PLAZO_ACUSE_DIAS,
+    compras: { pendientes, reclamadas },
+    ventas,
+    resumen: {
+      pendientes: pendientes.length, vencenEn2Dias: pendientes.filter(x => x.diasRestantes !== null && x.diasRestantes <= 2).length, reclamadas: reclamadas.length,
+      ventasAceptadas: cuenta('ACEPTADA'), ventasAceptadasPorPlazo: cuenta('ACEPTADA_POR_PLAZO'), ventasReclamadas: cuenta('RECLAMADA'), ventasEnPlazo: cuenta('EN_PLAZO'),
+    },
+    camposSii,
+  };
 }
 
 /** Boletas de honorarios recibidas del mes (requiere sesión de la propia empresa). */
@@ -1015,7 +1126,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const b: any = await leerCuerpo(req);
   const { accion, studyId, companyId } = b;
   try {
-    if (!['datos', 'rcv', 'f29', 'xml', 'factura_preview'].includes(accion)) return responder(400, { success: false, error: 'Acción no reconocida.' });
+    if (!['datos', 'rcv', 'f29', 'xml', 'factura_preview', 'acuse'].includes(accion)) return responder(400, { success: false, error: 'Acción no reconocida.' });
     if (!studyId || !companyId) return responder(400, { success: false, error: 'Falta indicar el estudio y la empresa.' });
     if (usuario.role !== 'SUPER_USER' && usuario.studyId !== studyId) return responder(403, { success: false, error: 'No tienes permisos sobre esta empresa.' });
     const comp = await adminDb.collection('studies').doc(String(studyId)).collection('companies').doc(String(companyId)).get();
@@ -1085,6 +1196,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       }
       resultado = { cantidad: nuevos, pendientes, cuenta, lado: origen === 'RCP' ? 'RECIBIDO' : 'EMITIDO', period: `${anio}-${String(mes).padStart(2, '0')}` };
       console.log('[sii-portal] xml', JSON.stringify({ origen, cantidad: nuevos, pendientes: pendientes.length }));
+    } else if (accion === 'acuse') {
+      // Solo lectura: compras por aceptar o reclamar y estado de las ventas. No acepta ni reclama nada en el SII.
+      const anio = Number(b.year), mes = Number(b.month);
+      if (!anio || !mes) return responder(400, { success: false, error: 'Falta el período.' });
+      resultado = await leerAcuse(s, c.rut, anio, mes, hoyChile());
     } else if (accion === 'factura_preview') {
       // FASE 1: sólo vista previa. No se firma, no se graba borrador y no se emite (URL_PROHIBIDA en SesionSii.pedir).
       const f: FacturaEntrada = { tipo: '33', fecha: String(b.fecha || ''), formaPago: (['1', '2', '3'].includes(String(b.formaPago)) ? String(b.formaPago) : '1') as any,

@@ -1,4 +1,5 @@
 import DteEmitidosView, { pdfDeDte } from './DteEmitidosView';
+import AcuseReciboView from './AcuseReciboView';
 import { getOfficialDolar, getOfficialEuro } from '../utils/chileanEconomicIndicators';
 import { esExportacion, conversionExportacion, datosMonedaDesdeXml } from '../utils/exportacionFx';
 import SiiDirectoPrueba from './SiiDirectoPrueba';
@@ -215,6 +216,7 @@ export default function CompanyAccountingDashboard({
     setTimeout(() => (document.querySelector(`[data-linea-cuenta="${n}"]`) as HTMLElement | null)?.focus(), 60);
   };
   const [showDteEmitidos, setShowDteEmitidos] = useState<false | 'EMITIDO' | 'RECIBIDO'>(false);
+  const [showAcuse, setShowAcuse] = useState(false);
   const isAnalyst = currentUserRole === UserRole.ANALYST;
   const isReadOnly = currentUserRole === UserRole.OBSERVER;
   const { currentFormat, formatInfo, isAgentic, isPymeFormat, isStudyFormat } = useSystemFormat();
@@ -6726,6 +6728,13 @@ export default function CompanyAccountingDashboard({
                   Documentos recibidos (XML)
                 </button>
               </div>
+              <div className="pt-3.5">
+                <button type="button" onClick={() => setShowAcuse(true)}
+                  className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs px-3 py-2 rounded-lg border border-slate-300 whitespace-nowrap"
+                  title="Compras por aceptar o reclamar (plazo de 8 días) y estado de tus ventas. Solo consulta: no acepta ni reclama nada.">
+                  Acuse de recibo
+                </button>
+              </div>
               {isSuperUser && (
                 <div className="pt-3.5">
                   <button type="button" onClick={() => setShowSiiDirecto(true)}
@@ -10324,6 +10333,9 @@ export default function CompanyAccountingDashboard({
 
 
 
+      {showAcuse && (
+        <AcuseReciboView studyId={studyId} companyId={company.id} periodo={selectedRcvPeriod} onClose={() => setShowAcuse(false)} />
+      )}
       {showDteEmitidos && (
         <DteEmitidosView studyId={studyId} companyId={company.id} periodo={selectedRcvPeriod} lado={showDteEmitidos} unidadSii={(company as any).siiUnidadOperativa} onClose={() => setShowDteEmitidos(false)} />
       )}

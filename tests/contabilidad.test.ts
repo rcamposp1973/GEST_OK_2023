@@ -633,4 +633,41 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     ok('SII: reconoce el máximo de sesiones y lo explica', err?.tipo === 'SESIONES' && /demasiadas sesiones/.test(err?.message || ''));
   } finally { (globalThis as any).fetch = fetchOriginal; }
 }
+{ // Comercial: acuse de recibo y estado de ventas (solo lectura del RCV)
+  const P = await import('../api/sii/portal');
+  const pz = P.plazoCompra({ detFchDoc: '25/11/2026', detFecRecepcion: '26/11/2026 10:15:00' }, '2026-12-01');
+  ok('Acuse: el plazo de 8 días corre desde la recepción en el SII', pz.vence === '2026-12-04' && pz.diasRestantes === 3 && !pz.aproximado);
+  const pz2 = P.plazoCompra({ detFchDoc: '28/11/2026' }, '2026-12-01');
+  ok('Acuse: sin fecha de recepción usa la emisión y lo marca como aproximado', pz2.vence === '2026-12-06' && pz2.aproximado);
+  ok('Acuse: venta con reclamo, con acuse, vencida sin respuesta y en plazo',
+    P.estadoVenta({ detFecReclamado: '22/11/2026' }, '2026-12-01').estado === 'RECLAMADA'
+    && P.estadoVenta({ detFecAcuse: '20/11/2026' }, '2026-12-01').estado === 'ACEPTADA'
+    && P.estadoVenta({ detFchDoc: '10/11/2026', detFecRecepcion: '10/11/2026' }, '2026-12-01').estado === 'ACEPTADA_POR_PLAZO'
+    && P.estadoVenta({ detFchDoc: '29/11/2026', detFecRecepcion: '29/11/2026' }, '2026-12-01').diasRestantes === 6);
+  const pedidos: string[] = [];
+  const datos: Record<string, any[]> = {
+    'getResumen|202611|PENDIENTE|COMPRA': [{ rsmnTipoDocInteger: 33, rsmnTotDoc: 2 }],
+    'getDetalleCompra|202611|PENDIENTE|33': [
+      { detNroDoc: 11, detRutDoc: 76000000, detDvDoc: '1', detRznSoc: 'Proveedor B', detFchDoc: '29/11/2026', detFecRecepcion: '30/11/2026', detMntTotal: 50000 },
+      { detNroDoc: 10, detRutDoc: 76000000, detDvDoc: '1', detRznSoc: 'Proveedor A', detFchDoc: '25/11/2026', detFecRecepcion: '26/11/2026', detMntTotal: 119000 }],
+    'getResumen|202611|REGISTRO|VENTA': [{ rsmnTipoDocInteger: 33, rsmnTotDoc: 3 }, { rsmnTipoDocInteger: 110, rsmnTotDoc: 1 }],
+    'getDetalleVenta|202611|REGISTRO|33': [
+      { detNroDoc: 1, detRutDoc: 77000000, detDvDoc: '2', detRznSoc: 'Cliente 1', detFchDoc: '05/11/2026', detFecAcuse: '06/11/2026', detMntTotal: 10000 },
+      { detNroDoc: 2, detRutDoc: 77000000, detDvDoc: '2', detRznSoc: 'Cliente 1', detFchDoc: '06/11/2026', detFecReclamado: '08/11/2026', detMntTotal: 20000 },
+      { detNroDoc: 3, detRutDoc: 77000000, detDvDoc: '2', detRznSoc: 'Cliente 2', detFchDoc: '10/11/2026', detFecRecepcion: '10/11/2026', detMntTotal: 30000 }],
+  };
+  const falsa: any = { token: 't', json: async (url: string, body: any) => {
+    const op = url.split('/').pop(); const d = body.data;
+    const k = op === 'getResumen' ? `${op}|${d.ptributario}|${d.estadoContab}|${d.operacion}` : `${op}|${d.ptributario}|${d.estadoContab}|${d.codTipoDoc}`;
+    pedidos.push(k);
+    const filas = datos[k];
+    return filas ? { respEstado: { codRespuesta: 0 }, data: filas } : { respEstado: { codRespuesta: 3 }, data: [] };
+  } };
+  const a = await P.leerAcuse(falsa, '76192083-9', 2026, 11, '2026-12-01');
+  ok('Acuse: pendientes del mes actual y anterior, la más urgente primero', a.compras.pendientes.length === 2 && a.compras.pendientes[0].folio === '10' && a.compras.pendientes[0].diasRestantes === 3 && a.resumen.pendientes === 2);
+  ok('Acuse: estado de cada factura emitida (exportación y boletas no tienen acuse)', a.ventas.length === 3 && a.resumen.ventasAceptadas === 1 && a.resumen.ventasReclamadas === 1 && a.resumen.ventasAceptadasPorPlazo === 1 && !pedidos.some(x => x.endsWith('|110')));
+  ok('Acuse: solo consulta (ninguna petición fuera de las consultas del RCV)', pedidos.every(x => /^(getResumen|getDetalleCompra|getDetalleVenta)\|/.test(x)));
+  const V = await import('../src/components/AcuseReciboView');
+  ok('Acuse: textos del plazo', V.textoPlazo(0) === 'Vence hoy' && V.textoPlazo(1) === 'Queda 1 día' && V.textoPlazo(3) === 'Quedan 3 días' && V.textoPlazo(-1) === 'Plazo vencido');
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

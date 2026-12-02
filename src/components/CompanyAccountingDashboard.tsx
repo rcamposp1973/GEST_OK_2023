@@ -3939,6 +3939,7 @@ export default function CompanyAccountingDashboard({
       const sinRcv: string[] = [];
       const ajenos: string[] = [];
       let guardados = 0;
+      let yaEstaban = 0;
       for (const f of archivos) {
         const dtes = separarDtesXml(await f.text(), company.rut || '');
         for (const x of dtes) {
@@ -3946,7 +3947,9 @@ export default function CompanyAccountingDashboard({
           const tipoRegistro = x.lado === 'EMITIDO' ? 'Venta' : 'Compra';
           const enRcv = documentoRcvDelXml(rcv, { tipoRegistro, rutEmisor: x.rutEmisor, rutReceptor: x.rutReceptor, tipoDoc: x.tipo, folio: x.folio });
           const periodo = enRcv?.period || x.fecha.slice(0, 7);
-          await setDoc(doc(companyRef, 'dteXml', idDteXml(x.rutEmisor, x.tipo, x.folio)), {
+          const refXml = doc(companyRef, 'dteXml', idDteXml(x.rutEmisor, x.tipo, x.folio));
+          if ((await getDoc(refXml)).exists()) yaEstaban++;
+          await setDoc(refXml, {
             xml: x.xml, tipo: x.tipo, folio: x.folio.replace(/[^0-9]/g, ''), fecha: x.fecha,
             rutEmisor: x.rutEmisor, razonEmisor: x.razonEmisor, rutReceptor: x.rutReceptor, razonReceptor: x.razonReceptor,
             total: x.total, nroResol: x.nroResol, fchResol: x.fchResol, lado: x.lado,
@@ -3959,7 +3962,7 @@ export default function CompanyAccountingDashboard({
         }
       }
       const porMes = Object.entries(asociados).sort().map(([p, n]) => `• ${p}: ${n}`).join('\n');
-      alert(`XML cargados: ${guardados}.\n\n` +
+      alert(`XML leídos: ${guardados}` + (yaEstaban ? ` (${guardados - yaEstaban} nuevo(s), ${yaEstaban} ya estaba(n) y solo se actualizaron: no se duplica nada).` : ' (todos nuevos).') + `\n\n` +
         (porMes ? `Asociados a su documento del RCV (en el mes del RCV):\n${porMes}\n\n` : '') +
         (sinRcv.length ? `Sin documento en el RCV (${sinRcv.length}): el XML queda guardado, pero no se agrega al RCV. Carga o sincroniza el RCV de ese mes y se verá con "Ver".\n${sinRcv.slice(0, 10).join('\n')}${sinRcv.length > 10 ? '\n…' : ''}\n\n` : '') +
         (ajenos.length ? `No son de esta empresa (${ajenos.length}): ${ajenos.slice(0, 5).join(', ')}${ajenos.length > 5 ? '…' : ''}\n\n` : '') +

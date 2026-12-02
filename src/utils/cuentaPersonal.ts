@@ -4,6 +4,7 @@
 // (liquidación, finiquito o pago) abona al documento que rebaja. Así se obtiene el saldo por trabajador, por documento
 // y su antigüedad. Todo sale de las líneas de los comprobantes: la contabilidad manda.
 import type { Voucher } from '../types';
+import { comprobantesVigentes } from './analisisCuenta';
 
 export type TipoDocPersonal = 'PRE' | 'ANT' | 'SOB' | 'OTR';
 export const TIPOS_DOC_PERSONAL: Record<TipoDocPersonal, string> = { PRE: 'Préstamo', ANT: 'Anticipo', SOB: 'Sobregiro', OTR: 'Otro pago' };
@@ -57,7 +58,8 @@ export function cuentaCorrientePersonal(vouchers: Voucher[], cuentaId: string, h
     if (!t.nombre && nombre) t.nombre = nombre;
     return t;
   };
-  for (const v of vouchers) {
+  // Desde la última apertura: lo anterior ya viene arrastrado en ella
+  for (const v of comprobantesVigentes(vouchers)) {
     if (v.status === 'Anulado' || fuera.has(v.id)) continue;
     for (const l of v.lines || []) {
       if (l.accountId !== cuentaId) continue;

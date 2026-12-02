@@ -4,6 +4,7 @@
 // cada cuenta con su saldo y sus documentos pendientes. NIC 32 (párr. 42) no permite compensar lo por cobrar con lo
 // por pagar sin derecho legal e intención de liquidar por el neto, así que el neto se muestra sólo como dato.
 import type { ChartOfAccount, Voucher } from '../types';
+import { comprobantesVigentes } from './analisisCuenta';
 
 const limpiar = (r: any) => String(r ?? '').replace(/[^0-9kK]/g, '').toUpperCase();
 
@@ -34,7 +35,8 @@ export function informePorRut(vouchers: Voucher[], accounts: ChartOfAccount[], r
   const cuentas = new Map<string, CuentaRut & { docs: Map<string, DocumentoRut> }>();
   const porId = new Map(accounts.map(a => [a.id, a]));
   let nom = nombre;
-  for (const v of vouchers) {
+  // Desde la última apertura: lo anterior ya viene arrastrado en ella (si no, el saldo se duplica)
+  for (const v of comprobantesVigentes(vouchers, hasta)) {
     if (v.status === 'Anulado' || String(v.date) > hasta) continue;
     for (const l of v.lines || []) {
       if (limpiar(l.auxiliaryRut) !== k || !k) continue;
@@ -77,7 +79,8 @@ export function informePorRut(vouchers: Voucher[], accounts: ChartOfAccount[], r
 export function rutsConDosLados(vouchers: Voucher[], accounts: ChartOfAccount[], hasta = '9999-12-31'): { rut: string; nombre: string; porCobrar: number; porPagar: number }[] {
   const tipo = new Map(accounts.map(a => [a.id, a.type]));
   const saldos = new Map<string, { rut: string; nombre: string; cuentas: Map<string, number> }>();
-  for (const v of vouchers) {
+  // Desde la última apertura: lo anterior ya viene arrastrado en ella (si no, el saldo se duplica)
+  for (const v of comprobantesVigentes(vouchers, hasta)) {
     if (v.status === 'Anulado' || String(v.date) > hasta) continue;
     for (const l of v.lines || []) {
       const k = limpiar(l.auxiliaryRut);

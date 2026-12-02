@@ -914,4 +914,15 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const vista = readFileSync('src/components/AnalisisCuentasView.tsx', 'utf8');
   ok('Análisis de cuentas: la pantalla usa la composición y la compensación global solo lo vigente', /componerCuenta\(/.test(vista) && /proponerCompensaciones\(comprobantesVigentes\(vouchers\)/.test(vista) && !/periodFilter/.test(vista));
 }
+{ // Estado por RUT y cuenta del personal: la apertura no duplica saldos
+  const I = await import('../src/utils/informeRut');
+  const acc: any[] = [{ id: 'cli', code: '110301', name: 'Clientes', type: 'Activo' }, { id: 'vta', code: '410101', name: 'Ventas', type: 'Ingreso' }, { id: 'cap', code: '310101', name: 'Capital', type: 'Patrimonio' }];
+  const vs: any[] = [
+    { id: 'f', date: '2025-06-01', status: 'Valido', lines: [{ accountId: 'cli', debit: 800, credit: 0, auxiliaryRut: '11.111.111-1', documentRef: '15' }, { accountId: 'vta', debit: 0, credit: 800 }] },
+    { id: 'ap', date: '2026-01-01', status: 'Valido', origin: 'APERTURA_ANIO', lines: [{ accountId: 'cli', debit: 800, credit: 0, auxiliaryRut: '11.111.111-1', documentRef: '15' }, { accountId: 'cap', debit: 0, credit: 800 }] },
+  ];
+  const inf = I.informePorRut(vs, acc, '11111111-1');
+  const inf25 = I.informePorRut(vs, acc, '11111111-1', '2025-12-31');
+  ok('Estado por RUT: después de la apertura la factura cuenta una sola vez (antes, sus movimientos)', inf.porCobrar === 800 && inf25.porCobrar === 800);
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

@@ -1790,6 +1790,17 @@ export default function CompanyAccountingDashboard({
   };
 
   // Parser for official SII CSV / TXT / Excel files with precise column mapping for Ventas, Compras and Honorarios
+  // Dígito verificador del RUT (módulo 11)
+  const rutValidoDv = (rut: string): boolean => {
+    const l = String(rut || '').replace(/[^0-9kK]/g, '').toUpperCase();
+    if (l.length < 2) return false;
+    const cuerpo = l.slice(0, -1), dv = l.slice(-1);
+    let suma = 0, mul = 2;
+    for (let i = cuerpo.length - 1; i >= 0; i--) { suma += Number(cuerpo[i]) * mul; mul = mul === 7 ? 2 : mul + 1; }
+    const r = 11 - (suma % 11);
+    return dv === (r === 11 ? '0' : r === 10 ? 'K' : String(r));
+  };
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>, tipoRegistro: 'Compra' | 'Venta' | 'Honorarios') => {
     if (isReadOnly) {
       alert('Modo Solo Lectura: El perfil Observador no puede importar ni modificar archivos RCV.');
@@ -1826,6 +1837,11 @@ export default function CompanyAccountingDashboard({
           const content = event.target?.result as string;
           if (!content) {
             alert('El archivo está vacío.');
+            return;
+          }
+          // Un XML de DTE no es un libro del RCV: se carga con "Cargar XML de facturador"
+          if (content.trimStart().startsWith('<')) {
+            alert('Este archivo es un XML, no un libro del RCV.\n\nNo se cargó nada. Para asociar los XML a sus documentos del RCV usa el botón "Cargar XML de facturador".');
             return;
           }
           // If binary XML/ZIP header is detected in text mode
@@ -2156,10 +2172,13 @@ export default function CompanyAccountingDashboard({
           }
         }
 
-        const startIndex = headerRowIndex >= 0 ? headerRowIndex + 1 : 0;
+        // Sin encabezado del RCV no se adivinan columnas: se rechaza el archivo completo (la contabilidad no inventa datos)
         if (headerRowIndex === -1) {
-          headerMap = { folio: 0, fecha: 1, estado: 2, fechaAnulacion: 3, rut: 4, razon: 5, brutos: 7, neto: 7, retenido: 8, iva: 8, pagado: 9, total: 9 };
+          alert('El archivo no tiene el formato del Registro de Compras y Ventas del SII (no se encontraron las columnas de RUT, folio y montos).\n\nNo se cargó nada. Descarga el detalle desde el RCV del SII o usa "Sincronizar con SII".');
+          return;
         }
+        const startIndex = headerRowIndex + 1;
+        const rechazadas: string[] = [];
 
         // Columnas de "otros impuestos" del Registro de Compras (un documento con varios impuestos ocupa varias filas)
         const idxImpuestos = columnasImpuestosRcv(headerRowIndex >= 0 ? tableRows[headerRowIndex] : []);
@@ -2208,12 +2227,20 @@ export default function CompanyAccountingDashboard({
             continue; // NO importar documentos nulos
           }
 
+          // RUT y folio son obligatorios: una fila sin ellos no es un documento (no se inventan)
+          const rutCelda = String(cols[headerMap['rut'] ?? 4] || '').trim();
+          const tipoCelda = String(headerMap['tipoDoc'] !== undefined ? cols[headerMap['tipoDoc']] : '').toLowerCase();
+          const esBoletaVenta = tipoRegistro === 'Venta' && (/\b(39|41|48)\b/.test(tipoCelda) || tipoCelda.includes('boleta') || rawFolio.toUpperCase().includes('RESUMEN'));
+          const rutOk = /^\d{1,3}(\.?\d{3}){1,2}-?[\dkK]$/.test(rutCelda.replace(/\s/g, '')) && rutValidoDv(rutCelda);
+          if (!rutOk && !esBoletaVenta) { rechazadas.push(`fila ${i + 1}: RUT "${rutCelda || 'vacío'}" no válido`); continue; }
+          if (!/\d/.test(rawFolio) && !rawFolio.toUpperCase().includes('RESUMEN')) { rechazadas.push(`fila ${i + 1}: folio "${rawFolio}" no válido`); continue; }
+
           readCount++;
-          const rawRutEmisor = cols[headerMap['rut'] ?? 4] || (tipoRegistro === 'Venta' ? '77.777.777-7' : '66.666.666-6');
+          const rawRutEmisor = rutCelda || (tipoRegistro === 'Venta' ? '77.777.777-7' : '66.666.666-6');
           const rutEmisor = formatRut(rawRutEmisor);
           const razonSocialEmisor = cols[headerMap['razon'] ?? 5] || (tipoRegistro === 'Venta' ? 'Cliente RCV' : tipoRegistro === 'Honorarios' ? 'Prestador Honorarios' : 'Proveedor SII');
           const rawTipoDoc = (headerMap['tipoDoc'] !== undefined ? cols[headerMap['tipoDoc']] : '') || (tipoRegistro === 'Honorarios' ? 'BHE' : '33');
-          const folio = rawFolio.replace(/[^0-9]/g, '') || String(readCount);
+          const folio = rawFolio.replace(/[^0-9]/g, '') || rawFolio.trim();
           const rawFecha = (headerMap['fecha'] !== undefined ? cols[headerMap['fecha']] : cols[1]) || '';
           
           const { dateStr } = normalizeChileanDate(rawFecha, targetUploadPeriod);
@@ -2468,6 +2495,9 @@ export default function CompanyAccountingDashboard({
           });
         }
 
+        if (rechazadas.length > 0) {
+          alert(`Se omitieron ${rechazadas.length} fila(s) que no son documentos válidos (sin RUT o folio):\n\n${rechazadas.slice(0, 10).join('\n')}${rechazadas.length > 10 ? '\n…' : ''}`);
+        }
         if (parsedDocs.length === 0) {
           if (nulasCount > 0) {
             alert(`No se importaron documentos porque todas las boletas del archivo (${nulasCount}) se encuentran en estado NULA o ANULADA.`);
@@ -3086,7 +3116,16 @@ export default function CompanyAccountingDashboard({
         const tDoc = String(d.tipoDoc || (d as any).tipoDocumento || '');
         return isVenta && (tDoc === '39' || tDoc === '41' || String(d.folio || '').includes('RESUMEN') || !!d.isBoletaResumen || String(d.nombreTipoDoc || '').toLowerCase().includes('boleta'));
       };
-      const revision = revisarDuplicados(allDocs, esResumen);
+      // Filas que una carga antigua guardó con un RUT de relleno (66.666.666-6 / 77.777.777-7) sin ser documentos reales
+      const relleno = allDocs.filter(d => !(d.estadoContabilizado || d.voucherId) && !esResumen(d) && (
+        (d.tipoRegistro !== 'Venta' && cleanRutForMatch(d.rutEmisor) === '666666666') ||
+        (d.tipoRegistro === 'Venta' && cleanRutForMatch(d.rutReceptor) === '777777777')));
+      if (relleno.length > 0 && window.confirm(`Hay ${relleno.length} registro(s) con RUT de relleno (66.666.666-6 o 77.777.777-7) que no son documentos reales del RCV (vienen de un archivo mal leído). Ninguno está contabilizado.\n\nPeríodos: ${[...new Set(relleno.map(d => d.period))].sort().join(', ')}\n\n¿Eliminarlos?`)) {
+        await Promise.all(relleno.map(d => deleteDoc(doc(companyRef, 'rcvDocuments', d.id))));
+        logAuditEvent({ userId: auth.currentUser?.uid || 'anon', userEmail: auth.currentUser?.email || '', studyId, companyId: company.id, action: 'ELIMINAR', module: 'RCV', details: `Registros con RUT de relleno eliminados: ${relleno.length}` } as any);
+      }
+      const reliquias = new Set(relleno.map(d => d.id));
+      const revision = revisarDuplicados(allDocs.filter(d => !reliquias.has(d.id)), esResumen);
       const obsoleteIds = new Set<string>(revision.sobran);
       if (obsoleteIds.size > 0 && !window.confirm(`Se encontraron ${obsoleteIds.size} documento(s) duplicado(s) (la misma factura cargada en otro mes o dos veces). Se conservará el contabilizado o el que viene del RCV del SII.\n\n¿Eliminar los duplicados?`)) {
         setLoading(false);

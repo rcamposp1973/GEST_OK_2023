@@ -1080,4 +1080,11 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const dash = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
   ok('XML de facturador: no crea documentos en el RCV; guarda el XML para "Ver"', /cargarXmlFacturador\(archivos\)/.test(dash) && !/leerDtesXml\(await f\.text\(\)/.test(dash) && /doc\(companyRef, 'dteXml', idDteXml\(/.test(dash));
 }
+{ // Carga manual del RCV: no inventa RUT, folio ni columnas
+  const dash = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
+  ok('Carga RCV: sin encabezado del RCV se rechaza el archivo (no se adivinan columnas)', /if \(headerRowIndex === -1\) \{\s*alert\('El archivo no tiene el formato del Registro/.test(dash) && !/headerMap = \{ folio: 0, fecha: 1/.test(dash));
+  ok('Carga RCV: un XML se rechaza y se indica "Cargar XML de facturador"', /content\.trimStart\(\)\.startsWith\('<'\)/.test(dash));
+  ok('Carga RCV: fila sin RUT válido o sin folio no se carga; el folio nunca se inventa', /rechazadas\.push\(`fila \$\{i \+ 1\}: RUT/.test(dash) && !/\|\| String\(readCount\)/.test(dash));
+  ok('Depurar: ofrece eliminar registros con RUT de relleno no contabilizados', /RUT de relleno/.test(dash));
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

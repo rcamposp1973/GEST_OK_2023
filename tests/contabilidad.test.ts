@@ -521,4 +521,17 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     ok('SII: reconoce el máximo de sesiones y lo explica', err?.tipo === 'SESIONES' && /demasiadas sesiones/.test(err?.message || ''));
   } finally { (globalThis as any).fetch = fetchOriginal; }
 }
+{ // Análisis de cuentas: después de la apertura el saldo no se duplica
+  const A = await import('../src/utils/analisisCuenta');
+  const vs: any[] = [
+    { id: 'f', date: '2025-06-01', status: 'Valido', lines: [] },
+    { id: 'ap', date: '2026-01-01', status: 'Valido', origin: 'APERTURA_ANIO', lines: [] },
+    { id: 'p', date: '2026-02-10', status: 'Valido', lines: [] },
+    { id: 'x', date: '2026-02-11', status: 'Anulado', lines: [] },
+  ];
+  ok('Análisis de cuentas: se cuenta desde la última apertura vigente al corte', A.inicioDesdeApertura(vs) === '2026-01-01' && A.inicioDesdeApertura(vs, '2025-12-31') === '');
+  ok('Análisis de cuentas: comprobantes vigentes desde la apertura y sin anulados', A.comprobantesVigentes(vs).map(v => v.id).join(',') === 'ap,p' && A.comprobantesVigentes(vs, '2025-12-31').length === 1);
+  const vista = readFileSync('src/components/AnalisisCuentasView.tsx', 'utf8');
+  ok('Análisis de cuentas: la pantalla y la compensación global parten desde la apertura', /inicioApertura && \(voucher\.date \|\| ''\) < inicioApertura/.test(vista) && /proponerCompensaciones\(comprobantesVigentes\(vouchers\)/.test(vista));
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

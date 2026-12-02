@@ -9,6 +9,10 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 ---
 
+## 1.39.9 — 2026-12-02
+- Análisis de cuentas: en empresas con apertura de año, el saldo de la cuenta salía duplicado (se sumaban los movimientos del año anterior y además la apertura, que ya los trae). Ahora se cuenta desde la última apertura vigente a la fecha de análisis. Los pareos que usan movimientos anteriores a la apertura ya no se aplican: esa partida viene en la apertura y se parea contra ella.
+- Compensar todas las cuentas: solo considera los movimientos desde la apertura.
+
 ## 1.39.8 — 2026-12-01
 - Exportaciones (110, 111, 112): se contabilizan en pesos con el tipo de cambio del documento (XML), el mismo con que el SII las registró en el RCV. El cliente extranjero guarda la moneda, el monto en moneda extranjera y el tipo de cambio. Si el XML no trae pesos se usan los del RCV; sin ninguno no se contabiliza.
 - RCV: las notas de crédito (61 y 112) restan en los totales del período y la tarjeta de exportaciones muestra su monto.

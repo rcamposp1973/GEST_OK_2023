@@ -10,6 +10,7 @@ import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, setDoc } from '
 import { Company, ChartOfAccount, Auxiliary, RCVDocument, Voucher, PaymentBatch, PaymentItem, FiscalPeriodYear, AccountMatch, MatchedLineRef } from '../types';
 import { checkIsPeriodClosed } from '../utils/periodUtils';
 import { logAuditEvent } from '../utils/auditLogger';
+import { saldosDocumentos, estadoEnLibros } from '../utils/saldoDocumentos';
 import { sanitizeVoucherLines } from '../utils/voucherValidation';
 import { getOrganizedPaymentAccounts, isDefaultBankAccount, isFondoFijoOrCaja } from '../utils/paymentAccountUtils';
 import PaymentAccountsConfigModal from './PaymentAccountsConfigModal';
@@ -117,6 +118,17 @@ export default function NominasPagoView({
   }, [auxiliaries]);
 
   // Fetch Payment Batches
+  // Pareos del análisis de cuentas: unen pagos sin referencia con su documento
+  const [pareosCuenta, setPareosCuenta] = useState<AccountMatch[]>([]);
+  const cargarPareos = async () => {
+    try {
+      const snap = await getDocs(collection(companyRef, 'accountMatches'));
+      setPareosCuenta(snap.docs.map(d => ({ id: d.id, ...d.data() } as AccountMatch)).filter(m => m.status !== 'DESCALZADO'));
+    } catch (err) {
+      console.error('Error cargando pareos:', err);
+    }
+  };
+
   const fetchBatches = async () => {
     setLoading(true);
     try {
@@ -133,6 +145,7 @@ export default function NominasPagoView({
 
   useEffect(() => {
     fetchBatches();
+    cargarPareos();
   }, [company.id]);
 
   // Invoices from RCV (Compras / Honorarios) pending payment
@@ -147,27 +160,8 @@ export default function NominasPagoView({
       }
     });
 
-    // Check Vouchers for payments on Proveedores (2.1.01 / Proveedores)
-    const canceledOrPaidDocKeys = new Set<string>();
-    vouchers.forEach(v => {
-      if (v.status === 'Anulado') return;
-      v.lines.forEach(line => {
-        if (!line.auxiliaryRut) return;
-        const lineCode = (line.accountCode || '').trim();
-        const lineName = (line.accountName || '').toLowerCase();
-        const isSupplierAcc = lineCode.startsWith('2.1.01') || lineName.includes('proveedor');
-        const debit = Number(line.debit) || 0;
-
-        if (isSupplierAcc && debit > 0) {
-          const rut = line.auxiliaryRut.toUpperCase().replace(/\./g, '').trim();
-          const refStr = (line.documentRef || line.gloss || '').trim();
-          const numMatch = refStr.match(/\b(\d+)\b/);
-          if (numMatch) {
-            canceledOrPaidDocKeys.add(`${rut}__${numMatch[1]}`);
-          }
-        }
-      });
-    });
+    // Saldo de cada documento en los libros (pagos, abonos parciales, notas de crédito y pareos)
+    const saldos = saldosDocumentos({ vouchers, accounts, matches: pareosCuenta, lado: 'PAGAR' });
 
     return rcvDocuments
       .filter(doc => {
@@ -178,8 +172,8 @@ export default function NominasPagoView({
         const folio = String(doc.folio || '').trim();
         const isNC = isNotaCredito(doc.tipoDoc);
 
-        // If it's a regular invoice already marked as paid in vouchers, skip it
-        if (!isNC && canceledOrPaidDocKeys.has(`${cleanRut}__${folio}`)) {
+        // Documento ya pagado en los libros: no se lista
+        if (!isNC && estadoEnLibros(saldos, cleanRut, folio, doc.montoTotal).pagado) {
           return false;
         }
 
@@ -187,13 +181,18 @@ export default function NominasPagoView({
       })
       .map(doc => {
         const cleanRut = (doc.rutEmisor || '').toUpperCase().replace(/\./g, '').trim();
+        // Abonos parciales (y honorarios líquidos): se paga lo pendiente según los libros
+        const estado = isNotaCredito(doc.tipoDoc) ? null : estadoEnLibros(saldos, cleanRut, doc.folio, doc.montoTotal);
+        if (estado?.enLibros && estado.pendiente < doc.montoTotal) {
+          doc = { ...doc, montoOriginal: doc.montoTotal, montoTotal: estado.pendiente } as any;
+        }
         const aux = auxMap.get(cleanRut);
         return {
           ...doc,
           auxiliaryData: aux
         };
       });
-  }, [rcvDocuments, paymentBatches, vouchers, auxMap]);
+  }, [rcvDocuments, paymentBatches, vouchers, auxMap, accounts, pareosCuenta]);
 
   // Filtered Pending Invoices based on column headers
   const filteredPendingInvoices = useMemo(() => {
@@ -1023,6 +1022,7 @@ export default function NominasPagoView({
                             </td>
                             <td className={`py-2 px-3 text-right font-bold ${isNC ? 'text-amber-700' : 'text-slate-900'}`}>
                               {isNC ? '-' : ''}${inv.montoTotal.toLocaleString('es-CL')}
+                              {(inv as any).montoOriginal ? <span className="block text-[10px] font-normal text-slate-500" title="Pendiente según los libros (abonos, notas de crédito o retención)">de ${Number((inv as any).montoOriginal).toLocaleString('es-CL')}</span> : null}
                             </td>
                             <td className="py-2 px-3 text-right">
                               {isSelected ? (

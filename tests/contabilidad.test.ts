@@ -925,4 +925,33 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const inf25 = I.informePorRut(vs, acc, '11111111-1', '2025-12-31');
   ok('Estado por RUT: después de la apertura la factura cuenta una sola vez (antes, sus movimientos)', inf.porCobrar === 800 && inf25.porCobrar === 800);
 }
+{ // Tesorería: saldo de cada documento según los libros (cobros y pagos unidos a ventas y compras)
+  const S = await import('../src/utils/saldoDocumentos');
+  const acc: any[] = [
+    { id: 'cli', code: '110301', name: 'Clientes', type: 'Activo' },
+    { id: 'pro', code: '210101', name: 'Proveedores', type: 'Pasivo' },
+    { id: 'bco', code: '110201', name: 'Banco', type: 'Activo' },
+    { id: 'vta', code: '410101', name: 'Ventas', type: 'Ingreso' },
+  ];
+  const R = '76.123.456-7';
+  const vs: any[] = [
+    { id: 'f15', date: '2026-05-02', status: 'Valido', lines: [{ accountId: 'cli', debit: 1190, credit: 0, auxiliaryRut: R, documentRef: 'FAC 15', dueDate: '2026-06-01' }, { accountId: 'vta', debit: 0, credit: 1190 }] },
+    { id: 'f16', date: '2026-05-03', status: 'Valido', lines: [{ accountId: 'cli', debit: 500, credit: 0, auxiliaryRut: R, documentRef: '16' }, { accountId: 'vta', debit: 0, credit: 500 }] },
+    { id: 'f17', date: '2026-05-04', status: 'Valido', lines: [{ accountId: 'cli', debit: 700, credit: 0, auxiliaryRut: R, documentRef: '17' }, { accountId: 'vta', debit: 0, credit: 700 }] },
+    { id: 'c15', date: '2026-05-20', status: 'Valido', lines: [{ accountId: 'bco', debit: 400, credit: 0 }, { accountId: 'cli', debit: 0, credit: 400, auxiliaryRut: R, documentRef: '15' }] },
+    { id: 'c16', date: '2026-05-21', status: 'Valido', lines: [{ accountId: 'bco', debit: 500, credit: 0 }, { accountId: 'cli', debit: 0, credit: 500, auxiliaryRut: R, gloss: 'Abono cliente 2026' }] },
+    { id: 'nc17', date: '2026-05-22', status: 'Valido', lines: [{ accountId: 'vta', debit: 700, credit: 0 }, { accountId: 'cli', debit: 0, credit: 700, auxiliaryRut: R, documentRef: 'NC 17', documentType: '61' }] },
+  ];
+  const par: any[] = [{ id: 'm', accountId: 'cli', status: 'CALZADO', matchedLines: [{ voucherId: 'f16', lineIndex: 0, debit: 500, credit: 0, voucherDate: '2026-05-03' }, { voucherId: 'c16', lineIndex: 1, debit: 0, credit: 500, voucherDate: '2026-05-21' }] }];
+  const sal = S.saldosDocumentos({ vouchers: vs, accounts: acc, matches: par, lado: 'COBRAR' });
+  const e15 = S.estadoEnLibros(sal, '76123456-7', 15, 1190);
+  ok('Tesorería: abono parcial con referencia deja el resto pendiente, con vencimiento', !e15.pagado && e15.pendiente === 790 && sal.get(S.claveDoc(R, 15))!.vencimiento === '2026-06-01');
+  ok('Tesorería: pago sin referencia pareado en el análisis de cuentas salda la factura', S.estadoEnLibros(sal, R, 16, 500).pagado);
+  ok('Tesorería: nota de crédito con el mismo folio no salda la factura por error', !S.estadoEnLibros(sal, R, 17, 700).pagado && sal.has(`${'761234567'}|17|NC`));
+  ok('Tesorería: documento aún no contabilizado queda pendiente por su total', S.estadoEnLibros(sal, R, 99, 300).pendiente === 300 && !S.estadoEnLibros(sal, R, 99, 300).enLibros);
+  const pag = S.saldosDocumentos({ vouchers: [{ id: 'fc', date: '2026-05-02', status: 'Valido', lines: [{ accountId: 'pro', debit: 0, credit: 900, auxiliaryRut: R, documentRef: '8' }, { accountId: 'bco', debit: 900, credit: 0 }] }, { id: 'pg', date: '2026-05-30', status: 'Valido', lines: [{ accountId: 'pro', debit: 900, credit: 0, auxiliaryRut: R, documentRef: '8' }, { accountId: 'bco', debit: 0, credit: 900 }] }] as any, accounts: acc, lado: 'PAGAR' });
+  ok('Tesorería: por pagar, el pago con referencia salda la factura del proveedor', S.estadoEnLibros(pag, R, 8, 900).pagado);
+  const cob = readFileSync('src/components/CobranzaView.tsx', 'utf8'), nom = readFileSync('src/components/NominasPagoView.tsx', 'utf8');
+  ok('Tesorería: cobranza y nóminas usan el saldo en libros, no la glosa', /saldosDocumentos\(/.test(cob) && /saldosDocumentos\(/.test(nom) && !/canceledOrCollectedDocKeys/.test(cob) && !/canceledOrPaidDocKeys/.test(nom));
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

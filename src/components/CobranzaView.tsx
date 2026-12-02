@@ -9,6 +9,7 @@ import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, setDoc } from '
 import { Company, ChartOfAccount, Auxiliary, RCVDocument, Voucher, CollectionRecord, CollectionItem, FiscalPeriodYear, AccountMatch, MatchedLineRef } from '../types';
 import { checkIsPeriodClosed } from '../utils/periodUtils';
 import { logAuditEvent } from '../utils/auditLogger';
+import { saldosDocumentos, estadoEnLibros } from '../utils/saldoDocumentos';
 import { sanitizeVoucherLines } from '../utils/voucherValidation';
 import { getOrganizedPaymentAccounts, isDefaultBankAccount, isFondoFijoOrCaja } from '../utils/paymentAccountUtils';
 import PaymentAccountsConfigModal from './PaymentAccountsConfigModal';
@@ -97,6 +98,17 @@ export default function CobranzaView({
   }, [availableForSelection, selectedDepositAccountId, accounts]);
 
   // Fetch Collections
+  // Pareos del análisis de cuentas: unen pagos sin referencia con su documento
+  const [pareosCuenta, setPareosCuenta] = useState<AccountMatch[]>([]);
+  const cargarPareos = async () => {
+    try {
+      const snap = await getDocs(collection(companyRef, 'accountMatches'));
+      setPareosCuenta(snap.docs.map(d => ({ id: d.id, ...d.data() } as AccountMatch)).filter(m => m.status !== 'DESCALZADO'));
+    } catch (err) {
+      console.error('Error cargando pareos:', err);
+    }
+  };
+
   const fetchCollections = async () => {
     setLoading(true);
     try {
@@ -113,6 +125,7 @@ export default function CobranzaView({
 
   useEffect(() => {
     fetchCollections();
+    cargarPareos();
   }, [company.id]);
 
   // Invoices & Credit Notes from RCV (Ventas) pending collection
@@ -126,27 +139,8 @@ export default function CobranzaView({
       }
     });
 
-    // Check Vouchers for collections/credits on Clientes (1.1.02 / Clientes)
-    const canceledOrCollectedDocKeys = new Set<string>();
-    vouchers.forEach(v => {
-      if (v.status === 'Anulado') return;
-      v.lines.forEach(line => {
-        if (!line.auxiliaryRut) return;
-        const lineCode = (line.accountCode || '').trim();
-        const lineName = (line.accountName || '').toLowerCase();
-        const isClientAcc = lineCode.startsWith('1.1.02') || lineName.includes('cliente');
-        const credit = Number(line.credit) || 0;
-
-        if (isClientAcc && credit > 0) {
-          const rut = line.auxiliaryRut.toUpperCase().replace(/\./g, '').trim();
-          const refStr = (line.documentRef || line.gloss || '').trim();
-          const numMatch = refStr.match(/\b(\d+)\b/);
-          if (numMatch) {
-            canceledOrCollectedDocKeys.add(`${rut}__${numMatch[1]}`);
-          }
-        }
-      });
-    });
+    // Saldo de cada documento en los libros (cobros, abonos parciales, notas de crédito y pareos)
+    const saldos = saldosDocumentos({ vouchers, accounts, matches: pareosCuenta, lado: 'COBRAR' });
 
     const today = new Date();
 
@@ -159,8 +153,8 @@ export default function CobranzaView({
         const folio = String(doc.folio || '').trim();
         const isNC = isNotaCredito(doc.tipoDoc);
 
-        // If it's a regular invoice already marked as paid in vouchers, skip it
-        if (!isNC && canceledOrCollectedDocKeys.has(`${customerRut}__${folio}`)) {
+        // Factura ya cobrada en los libros: no se lista
+        if (!isNC && estadoEnLibros(saldos, customerRut, folio, doc.montoTotal).pagado) {
           return false;
         }
 
@@ -168,6 +162,11 @@ export default function CobranzaView({
       })
       .map(doc => {
         const isNC = isNotaCredito(doc.tipoDoc);
+        // Abonos parciales: se cobra solo lo pendiente según los libros
+        const estado = isNC ? null : estadoEnLibros(saldos, (doc.rutReceptor || doc.rutEmisor || ''), doc.folio, doc.montoTotal);
+        if (estado?.enLibros && estado.pendiente < doc.montoTotal) {
+          doc = { ...doc, montoOriginal: doc.montoTotal, montoTotal: estado.pendiente } as any;
+        }
         const customerRut = (doc.rutReceptor || doc.rutEmisor || '').toUpperCase().replace(/\./g, '').trim();
         const customerName = doc.razonSocialReceptor || doc.razonSocialEmisor || 'Cliente sin razón social';
         const issueDate = new Date(doc.fechaEmision);
@@ -206,7 +205,7 @@ export default function CobranzaView({
           badgeColor
         };
       });
-  }, [rcvDocuments, collectionRecords, vouchers]);
+  }, [rcvDocuments, collectionRecords, vouchers, accounts, pareosCuenta]);
 
   // Aging Summary Metrics
   const agingStats = useMemo(() => {
@@ -1079,6 +1078,7 @@ export default function CobranzaView({
                         </td>
                         <td className={`py-2 px-3 text-right font-black ${isNC ? 'text-rose-700 font-bold' : 'text-slate-900'}`}>
                           {isNC ? '-' : ''}${inv.montoTotal.toLocaleString('es-CL')}
+                              {(inv as any).montoOriginal ? <span className="block text-[10px] font-normal text-slate-500" title="Pendiente según los libros (abonos, notas de crédito o retención)">de ${Number((inv as any).montoOriginal).toLocaleString('es-CL')}</span> : null}
                         </td>
                       </tr>
                     );

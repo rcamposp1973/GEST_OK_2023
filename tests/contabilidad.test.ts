@@ -867,4 +867,24 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const vista = readFileSync('src/components/OperativaComercialView.tsx', 'utf8');
   ok('Operativa comercial: ninguna cuenta "por si acaso" (accounts[0]) en los asientos', !/\|\|\s*accounts\[0\]/.test(vista));
 }
+{ // Proyectos: rentabilidad por proyecto / centro de costo con datos reales
+  const R = await import('../src/utils/rentabilidad');
+  const acc: any[] = [{ id: 'vta', code: '410101', type: 'Ingreso' }, { id: 'cst', code: '510101', type: 'Gasto' }, { id: 'cli', code: '110301', type: 'Activo' }];
+  const L = (accountId: string, debit: number, credit: number, extra: any = {}) => ({ accountId, accountCode: '', accountName: '', debit, credit, ...extra });
+  const vs: any[] = [
+    { id: '1', date: '2026-03-01', status: 'Valido', lines: [L('cli', 1000000, 0), L('vta', 0, 1000000, { project: 'p1' })] },
+    { id: '2', date: '2026-03-05', status: 'Valido', lines: [L('cst', 600000, 0, { project: 'OBRA-N' }), L('cli', 0, 600000)] },
+    { id: '3', date: '2026-04-01', status: 'Valido', lines: [L('cst', 50000, 0), L('cli', 0, 50000)] },
+    { id: '4', date: '2026-04-02', status: 'Anulado', lines: [L('vta', 0, 999999, { project: 'p1' }), L('cli', 999999, 0)] },
+    { id: '5', date: '2026-12-31', status: 'Valido', origin: 'CIERRE_ANIO', lines: [L('vta', 1000000, 0, { project: 'p1' }), L('cst', 0, 650000)] },
+    { id: '6', date: '2026-05-01', status: 'Valido', lines: [L('cst', 30000, 0, { project: 'X-99' }), L('cli', 0, 30000)] },
+    { id: '7', date: '2025-12-31', status: 'Valido', lines: [L('vta', 0, 77777, { project: 'p1' }), L('cli', 77777, 0)] },
+  ];
+  const r = R.rentabilidad({ vouchers: vs, accounts: acc, dimension: 'PROYECTO', maestro: [{ id: 'p1', code: 'OBRA-N', name: 'Obra Norte' }], desde: '2026-01-01', hasta: '2026-12-31' });
+  const p1 = r.filas.find(f => f.clave === 'p1')!;
+  ok('Rentabilidad: une id y código del mismo proyecto; margen y % correctos', p1.ingresos === 1000000 && p1.costos === 600000 && p1.margen === 400000 && p1.margenPct === 40 && p1.nombre === 'Obra Norte');
+  ok('Rentabilidad: sin anulados, sin cierre, respeta fechas; lo no imputado va aparte', r.sinAsignar.costos === 50000 && r.sinAsignar.lineas === 1 && r.total.ingresos === 1000000 && r.total.costos === 680000);
+  const x = r.filas.find(f => f.codigo === 'X-99')!;
+  ok('Rentabilidad: proyecto que no está en el maestro se muestra marcado, sin margen %', !!x && !x.enMaestro && x.margen === -30000 && x.margenPct === null);
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

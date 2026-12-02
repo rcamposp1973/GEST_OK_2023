@@ -21,7 +21,7 @@ export const AREAS: { cat: AreaV2; titulo: string; desc: string; icon: any; tono
   { cat: 'OPERACIONES', titulo: 'Operaciones', desc: 'Inventarios, bodegas y kardex', icon: Boxes, tono: '#d97706',
     modulos: ['stockKardex', 'warehouses'] },
   { cat: 'PROYECTOS', titulo: 'Proyectos', desc: 'Proyectos y centros de costo', icon: Briefcase, tono: '#0d9488',
-    modulos: [] },
+    modulos: ['rentabilidadProyectos'] },
   { cat: 'GESTION', titulo: 'Gestión y reportes', desc: 'Indicadores, informes y tableros', icon: BarChart3, tono: '#9333ea',
     modulos: ['indicadoresFinancieros', 'informeMensual', 'reportesAnaliticos', 'analyticsHud', 'smartNotebooks', 'agenticPyme2040', 'agenticStudy2040'] },
 ];

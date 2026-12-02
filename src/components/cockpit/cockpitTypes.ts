@@ -523,6 +523,15 @@ export const COCKPIT_MODULE_CATALOG: CockpitModuleItem[] = [
     description: 'Estructura contable, codificación y atributos de cuentas'
   },
   {
+    id: 'rentabilidadProyectos',
+    label: 'Rentabilidad por Proyecto',
+    shortLabel: 'Rentabilidad',
+    category: 'FINANZAS',
+    icon: Briefcase,
+    colorScheme: 'emerald',
+    description: 'Ingresos, costos y margen por proyecto o centro de costo, con los movimientos reales'
+  },
+  {
     id: 'alertas',
     label: 'Alertas',
     shortLabel: 'Alertas',

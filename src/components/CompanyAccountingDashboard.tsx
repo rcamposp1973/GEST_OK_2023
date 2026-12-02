@@ -10178,13 +10178,18 @@ export default function CompanyAccountingDashboard({
           accounts={accounts}
           vouchers={vouchers}
           masterParams={rcvParams as any}
-          onCentralizeVoucher={async (voucherData) => {
-            const creado = await crearComprobante(contextoContable(), {
-              date: voucherData.date, gloss: voucherData.gloss, lines: voucherData.lines as VoucherLine[],
-              type: voucherData.type, origin: voucherData.origin as string | undefined, extra: voucherData as Partial<Voucher>
+          onCentralizeVoucher={async (voucherData, reemplazaIds = []) => {
+            // Finanzas valida, numera y graba; el comprobante anterior del ejercicio se anula en la misma operación
+            const { voucherNumber: _sinNumero, ...resto } = voucherData as any;
+            const r = await registrarAsiento({ studyId, companyId: company.id, maxNumeroLocal: vouchers.reduce((m, x) => Math.max(m, x.voucherNumber || 0), 0) }, {
+              comprobante: { ...resto, lines: sanitizeVoucherLines((voucherData.lines || []) as VoucherLine[], accounts), status: 'Valido', origin: 'ACTIVO_FIJO' },
+              reemplaza: reemplazaIds.length ? { ids: reemplazaIds, motivo: `Depreciación ${String(voucherData.period || '').slice(0, 4)} recalculada.` } : undefined,
             });
             await fetchData();
-            return creado.id;
+            return r.id;
+          }}
+          onGuardarCriterio={async (criterio) => {
+            await handleSaveMasterAccountingParams({ ...(rcvParams || {}), activoFijoCriterioLibros: criterio } as any);
           }}
           onNavigateToLibroDiario={() => setActiveTab('libroDiario')}
           onNavigateToVoucher={(vId) => {

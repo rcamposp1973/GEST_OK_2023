@@ -13,6 +13,7 @@ import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { StandardModuleHeader } from './StandardModuleHeader';
+import { calcularDepreciacion, depreciacionContable, regimenAplicaCM, CriterioLibros } from '../utils/depreciacion';
 
 export interface FixedAsset {
   id: string;
@@ -45,7 +46,8 @@ interface ActivoFijoViewProps {
   company: Company;
   accounts: ChartOfAccount[];
   vouchers?: Voucher[];
-  onCentralizeVoucher?: (voucher: Omit<Voucher, 'id' | 'createdAt'>) => Promise<string>;
+  onCentralizeVoucher?: (voucher: Omit<Voucher, 'id' | 'createdAt'>, reemplazaIds?: string[]) => Promise<string>;
+  onGuardarCriterio?: (criterio: CriterioLibros) => Promise<void>;
   onNavigateToLibroDiario?: (voucherId?: string) => void;
   onNavigateToVoucher?: (voucherId: string) => void;
   masterParams?: MasterAccountingParameters | null;
@@ -59,7 +61,8 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
   onCentralizeVoucher,
   onNavigateToLibroDiario,
   onNavigateToVoucher,
-  masterParams
+  masterParams,
+  onGuardarCriterio
 }) => {
   const [assets, setAssets] = useState<FixedAsset[]>([]);
   const [loading, setLoading] = useState(true);
@@ -71,7 +74,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
   const [editingAsset, setEditingAsset] = useState<Partial<FixedAsset> | null>(null);
 
   // Periodo de Cálculo
-  const [calculationYear, setCalculationYear] = useState<number>(2026);
+  const [calculationYear, setCalculationYear] = useState<number>(() => new Date().getFullYear());
   const [ipcAccumulatedRate, setIpcAccumulatedRate] = useState<number>(3.8); // 3.8% IPC anual estimado
 
   // Cargar Activos de Firestore
@@ -92,57 +95,31 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
     fetchAssets();
   }, [studyId, company.id]);
 
-  // Cálculos del Cuadro de Activo Fijo para el año de cálculo
+  // Criterio de los libros: por defecto la mirada financiera (NIC 16); la tributaria queda para el Tributario
+  const criterioLibros: CriterioLibros = ((masterParams as any)?.activoFijoCriterioLibros === 'TRIBUTARIO') ? 'TRIBUTARIO' : 'FINANCIERO';
+  const aplicaCM = regimenAplicaCM(company.regimenTributario);
+
+  // Cuadro del ejercicio: las dos miradas, cada una con su acumulado y tope de vida útil
   const calculatedTable = useMemo(() => {
     return assets.map(asset => {
-      const purchaseYear = new Date(asset.acquisitionDate).getFullYear();
-      const purchaseMonth = new Date(asset.acquisitionDate).getMonth() + 1;
-
-      // Meses de uso en el año seleccionado
-      let monthsUsedInYear = 0;
-      if (purchaseYear < calculationYear) {
-        monthsUsedInYear = 12;
-      } else if (purchaseYear === calculationYear) {
-        monthsUsedInYear = 13 - purchaseMonth;
-      }
-
-      // 1. Depreciación Tributaria
-      const valorHistorico = asset.acquisitionValue;
-      const reajusteIPC = Math.round(valorHistorico * (ipcAccumulatedRate / 100));
-      const valorActualizado = valorHistorico + reajusteIPC;
-
-      let vidaUtilTribMeses = asset.usefulLifeTributariaMonths || 36;
-      if (asset.tipoDepreciacionTributaria === 'ACELERADA_UN_TERCIO') {
-        vidaUtilTribMeses = Math.max(12, Math.floor(vidaUtilTribMeses / 3));
-      } else if (asset.tipoDepreciacionTributaria === 'INSTANTANEA_PROPYME') {
-        vidaUtilTribMeses = 1;
-      }
-
-      const depreciacionMensualTrib = valorActualizado / vidaUtilTribMeses;
-      const depreciacionEjercicioTrib = Math.min(valorActualizado, Math.round(depreciacionMensualTrib * monthsUsedInYear));
-      const valorNetoTributario = Math.max(1, valorActualizado - depreciacionEjercicioTrib);
-
-      // 2. Depreciación Financiera (IFRS)
-      const valorResidual = asset.residualValue || 0;
-      const baseDepreciableIFRS = Math.max(0, valorHistorico - valorResidual);
-      const vidaUtilIFRSMeses = asset.usefulLifeIFRSMonths || 60;
-      const depreciacionMensualIFRS = baseDepreciableIFRS / vidaUtilIFRSMeses;
-      const depreciacionEjercicioIFRS = Math.round(depreciacionMensualIFRS * monthsUsedInYear);
-      const valorLibrosIFRS = Math.max(valorResidual, valorHistorico - depreciacionEjercicioIFRS);
-
+      const c = calcularDepreciacion(asset, { anio: calculationYear, ipcPorcentaje: ipcAccumulatedRate, aplicaCM });
       return {
         ...asset,
-        valorHistorico,
-        reajusteIPC,
-        valorActualizado,
-        monthsUsedInYear,
-        depreciacionEjercicioTrib,
-        valorNetoTributario,
-        depreciacionEjercicioIFRS,
-        valorLibrosIFRS
+        calculo: c,
+        valorHistorico: Math.round(Number(asset.acquisitionValue) || 0),
+        reajusteIPC: c.tributario.reajuste,
+        valorActualizado: c.tributario.valorNetoActualizado,
+        monthsUsedInYear: c.mesesEjercicio,
+        depreciacionEjercicioTrib: c.tributario.ejercicio,
+        valorNetoTributario: c.tributario.valorNetoFinal,
+        depAcumuladaIFRS: c.financiero.acumuladaFinal,
+        depreciacionEjercicioIFRS: c.financiero.ejercicio,
+        valorLibrosIFRS: c.financiero.valorLibros,
+        diferenciaTemporaria: c.diferenciaTemporaria,
+        depreciacionLibros: depreciacionContable(c, criterioLibros),
       };
     });
-  }, [assets, calculationYear, ipcAccumulatedRate]);
+  }, [assets, calculationYear, ipcAccumulatedRate, aplicaCM, criterioLibros]);
 
   // Totales
   const totals = useMemo(() => {
@@ -153,8 +130,10 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
       depTrib: acc.depTrib + curr.depreciacionEjercicioTrib,
       netoTrib: acc.netoTrib + curr.valorNetoTributario,
       depIFRS: acc.depIFRS + curr.depreciacionEjercicioIFRS,
-      librosIFRS: acc.librosIFRS + curr.valorLibrosIFRS
-    }), { historico: 0, reajuste: 0, actualizado: 0, depTrib: 0, netoTrib: 0, depIFRS: 0, librosIFRS: 0 });
+      librosIFRS: acc.librosIFRS + curr.valorLibrosIFRS,
+      diferencia: acc.diferencia + curr.diferenciaTemporaria,
+      depLibros: acc.depLibros + curr.depreciacionLibros,
+    }), { historico: 0, reajuste: 0, actualizado: 0, depTrib: 0, netoTrib: 0, depIFRS: 0, librosIFRS: 0, diferencia: 0, depLibros: 0 });
   }, [calculatedTable]);
 
   // Guardar o Actualizar Activo
@@ -191,17 +170,32 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
 
   const [isCentralizing, setIsCentralizing] = useState(false);
 
-  // Buscar comprobante de depreciación existente para el ejercicio
-  const existingDepreciationVoucher = useMemo(() => {
-    return vouchers.find(v => 
-      (v.origin === 'ACTIVO_FIJO' || v.gloss?.toLowerCase().includes('depreciacion') || v.gloss?.toLowerCase().includes('activo fijo')) &&
+  // Comprobantes vigentes de depreciación del ejercicio (los anulados no cuentan)
+  const depreciationVouchersOfYear = useMemo(() => {
+    return vouchers.filter(v =>
+      v.origin === 'ACTIVO_FIJO' && v.status !== 'Anulado' &&
       (v.period?.startsWith(`${calculationYear}`) || v.date?.startsWith(`${calculationYear}`))
     );
   }, [vouchers, calculationYear]);
+  const existingDepreciationVoucher = depreciationVouchersOfYear[0];
 
-  // Centralizar Comprobante de Depreciación en Libro Diario
+  const [guardandoCriterio, setGuardandoCriterio] = useState(false);
+  const cambiarCriterio = async (nuevo: CriterioLibros) => {
+    if (!onGuardarCriterio || nuevo === criterioLibros) return;
+    try {
+      setGuardandoCriterio(true);
+      await onGuardarCriterio(nuevo);
+    } catch (err: any) {
+      alert('No se pudo guardar el criterio: ' + (err?.message || err));
+    } finally {
+      setGuardandoCriterio(false);
+    }
+  };
+
+  // Centralizar Comprobante de Depreciación en Libro Diario (reemplaza al del mismo ejercicio)
   const handleCentralizeDepreciation = async () => {
-    if (totals.depTrib <= 0) {
+    const monto = totals.depLibros;
+    if (monto <= 0) {
       alert("No hay monto de depreciación para contabilizar en este ejercicio.");
       return;
     }
@@ -211,25 +205,25 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
       return;
     }
 
-    if (existingDepreciationVoucher) {
-      const reConfirm = confirm(`Ya existe el comprobante Folio #${existingDepreciationVoucher.voucherNumber || existingDepreciationVoucher.id} para el ejercicio ${calculationYear}.\n\n¿Desea generar un comprobante adicional de ajuste de depreciación?`);
-      if (!reConfirm) return;
-    }
+    const criterioTexto = criterioLibros === 'TRIBUTARIO' ? 'tributaria (Art. 31 LIR)' : 'financiera (NIC 16)';
+    const anteriores = depreciationVouchersOfYear;
+    const aviso = anteriores.length
+      ? `Ya existe el comprobante N° ${anteriores.map(v => v.voucherNumber || v.id).join(', ')} de depreciación ${calculationYear}.\n\nSe ANULARÁ y se reemplazará por uno nuevo con la depreciación ${criterioTexto} de $${monto.toLocaleString('es-CL')}.\n\n¿Continuar?`
+      : `Se contabilizará la depreciación ${criterioTexto} ${calculationYear} por $${monto.toLocaleString('es-CL')} al 31-12-${calculationYear}.\n\n¿Continuar?`;
+    if (!confirm(aviso)) return;
 
     try {
       setIsCentralizing(true);
-      // Resolver cuentas según Master Parameters o Plan de Cuentas
-      const accGasto = accounts.find(a => 
-        a.id === masterParams?.depreciacionGastoAccountId ||
-        a.code.replace(/\./g, '').startsWith('4102') ||
-        a.name.toLowerCase().includes('depreciacion')
-      ) || faltaCuenta('GASTO DEPRECIACION ACTIVO FIJO');
+      // Cuentas: primero las de los Parámetros Maestros; si no están, se busca por código o nombre en el plan
+      const accGasto = accounts.find(a => a.id === (masterParams?.depreciacionGastoAccountId || (masterParams as any)?.depreciationExpenseAccountId))
+        || accounts.find(a => a.code.replace(/\./g, '').startsWith('4102'))
+        || accounts.find(a => /depreciaci[oó]n/i.test(a.name) && !/acumulada/i.test(a.name))
+        || faltaCuenta('GASTO DEPRECIACION ACTIVO FIJO');
 
-      const accAcumulada = accounts.find(a => 
-        a.id === masterParams?.depreciacionAcumuladaAccountId ||
-        a.code.replace(/\./g, '').startsWith('1202') ||
-        a.name.toLowerCase().includes('depreciacion acumulada')
-      ) || faltaCuenta('DEPRECIACION ACUMULADA ACTIVO FIJO');
+      const accAcumulada = accounts.find(a => a.id === (masterParams?.depreciacionAcumuladaAccountId || (masterParams as any)?.accumulatedDepreciationAccountId))
+        || accounts.find(a => a.code.replace(/\./g, '').startsWith('1202'))
+        || accounts.find(a => /depreciaci[oó]n acumulada/i.test(a.name))
+        || faltaCuenta('DEPRECIACION ACUMULADA ACTIVO FIJO');
 
       const voucher = {
         companyId: company.id,
@@ -238,16 +232,16 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
         voucherType: 'Traspaso' as const,
         date: `${calculationYear}-12-31`,
         type: 'Traspaso' as const,
-        gloss: `CENTRALIZACION DEPRECIACION Y CORRECCION MONETARIA ACTIVO FIJO AÑO ${calculationYear}`,
+        gloss: `DEPRECIACION ${criterioLibros === 'TRIBUTARIO' ? 'TRIBUTARIA' : 'FINANCIERA'} ACTIVO FIJO EJERCICIO ${calculationYear}`,
         lines: [
           {
             id: 'l1',
             accountId: accGasto.id,
             accountCode: accGasto.code,
             accountName: accGasto.name,
-            debit: totals.depTrib,
+            debit: monto,
             credit: 0,
-            gloss: `Depreciación tributaria ejercicio ${calculationYear}`
+            gloss: `Depreciación ${criterioLibros === 'TRIBUTARIO' ? 'tributaria' : 'financiera (NIC 16)'} ejercicio ${calculationYear}`
           },
           {
             id: 'l2',
@@ -255,18 +249,19 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
             accountCode: accAcumulada.code,
             accountName: accAcumulada.name,
             debit: 0,
-            credit: totals.depTrib,
+            credit: monto,
             gloss: `Abono depreciación acumulada ejercicio ${calculationYear}`
           }
         ],
-        totalDebit: totals.depTrib,
-        totalCredit: totals.depTrib,
+        totalDebit: monto,
+        totalCredit: monto,
         status: 'Valido' as const,
-        origin: 'ACTIVO_FIJO' as const
+        origin: 'ACTIVO_FIJO' as const,
+        criterioDepreciacion: criterioLibros,
       };
 
-      await onCentralizeVoucher(voucher);
-      alert(` ¡Comprobante de Traspaso de Depreciación ($${totals.depTrib.toLocaleString('es-CL')}) generado exitosamente en el Libro Diario!`);
+      await onCentralizeVoucher(voucher as any, anteriores.map(v => v.id));
+      alert(`Comprobante de depreciación ($${monto.toLocaleString('es-CL')}) registrado en el Libro Diario.` + (anteriores.length ? ' El anterior quedó anulado.' : ''));
     } catch (err: any) {
       alert("Error al centralizar comprobante: " + err.message);
     } finally {
@@ -295,7 +290,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
           onViewVoucher: (id) => onNavigateToVoucher ? onNavigateToVoucher(id) : onNavigateToLibroDiario?.(id),
           onQuickCentralize: handleCentralizeDepreciation,
           isCentralizing,
-          disabled: totals.depTrib <= 0
+          disabled: totals.depLibros <= 0
         }}
         kpis={[
           {
@@ -306,25 +301,25 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
             variant: 'default'
           },
           {
-            label: `Reajuste IPC (${ipcAccumulatedRate}%)`,
-            value: `$${totals.reajuste.toLocaleString('es-CL')}`,
-            subtext: 'Corrección monetaria anual',
-            icon: TrendingUp,
-            variant: 'purple'
+            label: 'Depreciación financiera',
+            value: `$${totals.depIFRS.toLocaleString('es-CL')}`,
+            subtext: criterioLibros === 'FINANCIERO' ? 'NIC 16 · va a los libros' : 'NIC 16 · informativa',
+            icon: Sparkles,
+            variant: 'success'
           },
           {
-            label: 'Depreciación Tributaria',
+            label: 'Depreciación tributaria',
             value: `$${totals.depTrib.toLocaleString('es-CL')}`,
-            subtext: 'Gasto aceptado Art. 31 LIR',
+            subtext: criterioLibros === 'TRIBUTARIO' ? 'Art. 31 LIR · va a los libros' : 'Art. 31 LIR · para la RLI',
             icon: Calculator,
             variant: 'warning'
           },
           {
-            label: 'Depreciación IFRS',
-            value: `$${totals.depIFRS.toLocaleString('es-CL')}`,
-            subtext: 'Norma financiera NIIF',
-            icon: Sparkles,
-            variant: 'success'
+            label: 'Diferencia temporaria',
+            value: criterioLibros === 'TRIBUTARIO' ? '—' : `$${totals.diferencia.toLocaleString('es-CL')}`,
+            subtext: criterioLibros === 'TRIBUTARIO' ? 'Libros en base tributaria' : totals.diferencia > 0 ? 'Imponible (NIC 12)' : totals.diferencia < 0 ? 'Deducible (NIC 12)' : 'Sin diferencia',
+            icon: TrendingUp,
+            variant: 'purple'
           }
         ]}
         actions={
@@ -394,7 +389,14 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
         <div className="flex items-center gap-2">
           <button
             onClick={() => {
-              const ws = XLSX.utils.json_to_sheet(calculatedTable);
+              const ws = XLSX.utils.json_to_sheet(calculatedTable.map(r => ({
+                'Código': r.code, 'Descripción': r.name, 'Categoría': r.category, 'Fecha compra': r.acquisitionDate,
+                'Valor histórico': r.valorHistorico, 'Meses en el año': r.monthsUsedInYear,
+                'Dep. financiera año': r.depreciacionEjercicioIFRS, 'Dep. acumulada financiera': r.depAcumuladaIFRS, 'Valor libros': r.valorLibrosIFRS,
+                'Valor neto tributario inicial': r.calculo.tributario.valorNetoInicial, 'Reajuste CM': r.reajusteIPC,
+                'Dep. tributaria año': r.depreciacionEjercicioTrib, 'Valor tributario final': r.valorNetoTributario,
+                'Diferencia temporaria': r.diferenciaTemporaria,
+              })));
               const wb = XLSX.utils.book_new();
               XLSX.utils.book_append_sheet(wb, ws, "Activo_Fijo");
               XLSX.writeFile(wb, `Cuadro_Activo_Fijo_${calculationYear}.xlsx`);
@@ -404,6 +406,62 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
             <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
             <span>Excel</span>
           </button>
+        </div>
+      </div>
+
+      {/* CRITERIO: MIRADA FINANCIERA VS TRIBUTARIA */}
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-black text-slate-800">¿Qué depreciación va a los libros?</p>
+            <p className="text-[11px] text-slate-500">La otra se calcula igual y queda como ajuste para el Tributario.</p>
+          </div>
+          <div className="inline-flex rounded-xl border border-slate-300 overflow-hidden text-xs font-bold">
+            {(['FINANCIERO', 'TRIBUTARIO'] as CriterioLibros[]).map(c => (
+              <button
+                key={c}
+                type="button"
+                disabled={guardandoCriterio || !onGuardarCriterio}
+                onClick={() => cambiarCriterio(c)}
+                className={`px-3 py-1.5 transition-colors ${criterioLibros === c ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'} disabled:opacity-60`}
+              >
+                {c === 'FINANCIERO' ? 'Financiera (NIC 16)' : 'Tributaria (Art. 31 LIR)'}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
+            <p className="font-bold text-slate-600">Ajuste a la RLI {calculationYear}</p>
+            {criterioLibros === 'FINANCIERO' ? (
+              <>
+                <p className="font-mono font-black text-slate-900">
+                  Agregar ${totals.depIFRS.toLocaleString('es-CL')} · Deducir ${totals.depTrib.toLocaleString('es-CL')}
+                </p>
+                <p className="text-slate-500">Neto: {(totals.depIFRS - totals.depTrib) >= 0 ? 'agregado' : 'deducción'} de ${Math.abs(totals.depIFRS - totals.depTrib).toLocaleString('es-CL')}</p>
+              </>
+            ) : (
+              <p className="text-slate-700">Sin ajuste: los libros ya registran la depreciación tributaria.</p>
+            )}
+          </div>
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
+            <p className="font-bold text-slate-600">Valor libros vs. valor tributario</p>
+            <p className="font-mono font-black text-slate-900">${totals.librosIFRS.toLocaleString('es-CL')} vs ${totals.netoTrib.toLocaleString('es-CL')}</p>
+            <p className="text-slate-500">
+              {criterioLibros === 'FINANCIERO'
+                ? `Diferencia ${totals.diferencia >= 0 ? 'imponible' : 'deducible'} (NIC 12): $${Math.abs(totals.diferencia).toLocaleString('es-CL')}`
+                : 'Los libros siguen la base tributaria.'}
+            </p>
+          </div>
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
+            <p className="font-bold text-slate-600">Corrección monetaria</p>
+            <p className="text-slate-700">
+              {aplicaCM
+                ? `Se aplica (régimen ${company.regimenTributario || 'no indicado, se asume 14 A'}). Reajuste del año: $${totals.reajuste.toLocaleString('es-CL')}.`
+                : `No se aplica: régimen Pro Pyme (${company.regimenTributario}).`}
+            </p>
+            <p className="text-slate-500">El comprobante registra solo la depreciación.</p>
+          </div>
         </div>
       </div>
 
@@ -418,10 +476,12 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
                 <th className="p-3">Categoría</th>
                 <th className="p-3">Fecha Compra</th>
                 <th className="p-3 text-right">Valor Histórico</th>
-                <th className="p-3 text-right">IPC</th>
-                <th className="p-3 text-right">Dep. Tributaria ({calculationYear})</th>
-                <th className="p-3 text-right">Valor Neto Trib.</th>
-                <th className="p-3 text-right">Dep. IFRS ({calculationYear})</th>
+                <th className="p-3 text-right">Dep. financiera ({calculationYear})</th>
+                <th className="p-3 text-right">Dep. acumulada</th>
+                <th className="p-3 text-right">Valor libros</th>
+                <th className="p-3 text-right">Reajuste CM</th>
+                <th className="p-3 text-right">Dep. tributaria ({calculationYear})</th>
+                <th className="p-3 text-right">Valor tributario</th>
                 <th className="p-3 text-center">Acciones</th>
               </tr>
             </thead>
@@ -440,17 +500,23 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
                     <td className="p-3 font-mono text-right font-bold text-slate-800">
                       ${asset.valorHistorico.toLocaleString('es-CL')}
                     </td>
+                    <td className="p-3 font-mono text-right font-bold text-emerald-800 bg-emerald-50/40">
+                      ${asset.depreciacionEjercicioIFRS.toLocaleString('es-CL')}
+                    </td>
+                    <td className="p-3 font-mono text-right text-slate-700">
+                      ${asset.depAcumuladaIFRS.toLocaleString('es-CL')}
+                    </td>
+                    <td className="p-3 font-mono text-right font-bold text-slate-900">
+                      ${asset.valorLibrosIFRS.toLocaleString('es-CL')}
+                    </td>
                     <td className="p-3 font-mono text-right text-indigo-700 font-medium">
-                      +${asset.reajusteIPC.toLocaleString('es-CL')}
+                      {asset.reajusteIPC ? `+$${asset.reajusteIPC.toLocaleString('es-CL')}` : '—'}
                     </td>
                     <td className="p-3 font-mono text-right font-bold text-amber-800 bg-amber-50/40">
                       ${asset.depreciacionEjercicioTrib.toLocaleString('es-CL')}
                     </td>
                     <td className="p-3 font-mono text-right font-bold text-slate-900">
                       ${asset.valorNetoTributario.toLocaleString('es-CL')}
-                    </td>
-                    <td className="p-3 font-mono text-right font-bold text-emerald-800 bg-emerald-50/40">
-                      ${asset.depreciacionEjercicioIFRS.toLocaleString('es-CL')}
                     </td>
                     <td className="p-3 text-center">
                       <button
@@ -469,7 +535,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
                 ))
               ) : (
                 <tr>
-                  <td colSpan={10} className="p-8 text-center text-slate-500">
+                  <td colSpan={11} className="p-8 text-center text-slate-500">
                     No hay activos fijos registrados. Haz clic en "Nuevo Activo Fijo" para comenzar.
                   </td>
                 </tr>

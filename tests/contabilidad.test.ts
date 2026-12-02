@@ -818,4 +818,26 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const al2 = A.calcularAlertas({ hoy: '2026-12-05', vouchers: [], rcv: [], slips: [{ period: '2026-11' }] as any, auxiliares: [], empleados: [], companyRut: '' });
   ok('Alertas: remuneraciones sin centralizar y Previred antes del 13', al2.some(a => a.id === 'remu') && al2.some(a => a.id === 'previred'));
 }
+{ // Propiedad, planta y equipos: mirada financiera (NIC 16) separada de la tributaria (Art. 31 / 41 LIR)
+  const D = await import('../src/utils/depreciacion');
+  const op = { anio: 2026, ipcPorcentaje: 4, aplicaCM: true };
+  ok('PPE: meses por texto, sin corrimiento de zona horaria (compra 1 de enero = 12 meses)', D.mesesDeUso('2026-01-01', 2026).enAnio === 12 && D.mesesDeUso('2024-07-15', 2026).previos === 18 && D.mesesDeUso('2027-02-01', 2026).enAnio === 0);
+  const a = D.calcularDepreciacion({ acquisitionDate: '2024-07-15', acquisitionValue: 12000000, usefulLifeIFRSMonths: 84, usefulLifeTributariaMonths: 84, tipoDepreciacionTributaria: 'LINEAL' }, op);
+  ok('PPE financiera: acumula años anteriores y deprecia el año sobre costo histórico', a.financiero.acumuladaInicial === 2571429 && a.financiero.ejercicio === 1714285 && a.financiero.valorLibros === 7714286);
+  ok('PPE tributaria: valor neto reajustado / vida útil restante', a.tributario.valorNetoInicial === 9428572 && a.tributario.reajuste === 377143 && a.tributario.ejercicio === 1782857 && a.tributario.valorNetoFinal === 8022858);
+  ok('PPE: diferencia temporaria y ajuste RLI', a.diferenciaTemporaria === 7714286 - 8022858 && a.ajusteRLI === 1714285 - 1782857);
+  const b = D.calcularDepreciacion({ acquisitionDate: '2026-10-01', acquisitionValue: 3600000, usefulLifeIFRSMonths: 36, usefulLifeTributariaMonths: 36 }, op);
+  ok('PPE: compra del año (3 meses) con reajuste proporcional', b.financiero.ejercicio === 300000 && b.tributario.reajuste === 24000 && b.tributario.ejercicio === 302000);
+  const c = D.calcularDepreciacion({ acquisitionDate: '2020-01-01', acquisitionValue: 1200000, usefulLifeIFRSMonths: 36, usefulLifeTributariaMonths: 36 }, op);
+  ok('PPE: se detiene al término de la vida útil (libros en 0, tributario en $1)', c.financiero.ejercicio === 0 && c.financiero.valorLibros === 0 && c.tributario.ejercicio === 0 && c.tributario.valorNetoFinal === 1);
+  const t = D.calcularDepreciacion({ category: 'TERRENOS', acquisitionDate: '2022-05-01', acquisitionValue: 50000000 }, op);
+  ok('PPE: terrenos no se deprecian', t.financiero.ejercicio === 0 && t.tributario.ejercicio === 0 && t.financiero.valorLibros === 50000000);
+  const e = D.calcularDepreciacion({ acquisitionDate: '2026-03-05', acquisitionValue: 5000000, usefulLifeIFRSMonths: 60, tipoDepreciacionTributaria: 'INSTANTANEA_PROPYME' }, { ...op, aplicaCM: false });
+  ok('PPE: instantánea Pro Pyme deja $1 y sin corrección monetaria; la financiera sigue su vida útil', e.tributario.ejercicio === 4999999 && e.tributario.reajuste === 0 && e.tributario.valorNetoFinal === 1 && e.financiero.ejercicio === 833333);
+  ok('PPE: acelerada = un tercio en años enteros', D.vidaTributariaMeses({ acquisitionDate: '', acquisitionValue: 0, usefulLifeTributariaMonths: 84, tipoDepreciacionTributaria: 'ACELERADA_UN_TERCIO' }) === 24);
+  ok('PPE: Pro Pyme no aplica corrección monetaria; 14 A sí', !D.regimenAplicaCM('14_D3_PROPYME_GENERAL') && !D.regimenAplicaCM('14 D8 Pro Pyme Transparente') && D.regimenAplicaCM('14_A_SEMI_INTEGRADO') && D.regimenAplicaCM(undefined));
+  ok('PPE: el libro usa la financiera salvo que se elija la tributaria', D.depreciacionContable(a, 'FINANCIERO') === 1714285 && D.depreciacionContable(a, 'TRIBUTARIO') === 1782857);
+  const vista = readFileSync('src/components/ActivoFijoView.tsx', 'utf8');
+  ok('PPE: la pantalla contabiliza según el criterio y reemplaza el comprobante del ejercicio', /depreciacionContable\(c, criterioLibros\)/.test(vista) && /onCentralizeVoucher\(voucher as any, anteriores\.map/.test(vista) && !/new Date\(asset\.acquisitionDate\)/.test(vista));
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

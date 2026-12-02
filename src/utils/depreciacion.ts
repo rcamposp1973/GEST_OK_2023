@@ -1,0 +1,161 @@
+/**
+ * Propiedad, planta y equipos: dos miradas del mismo bien, calculadas por separado.
+ *
+ *  - FINANCIERA (NIC 16 / NIIF Pymes secc. 17): costo histórico menos valor residual, lineal sobre la vida útil
+ *    económica. Sin corrección monetaria. Es la que se contabiliza por defecto.
+ *  - TRIBUTARIA (Art. 31 N°5 y Art. 41 LIR): valor neto inicial reajustado (si el régimen aplica corrección
+ *    monetaria) dividido por la vida útil RESTANTE; queda en $1 hasta la venta o baja.
+ *
+ * La diferencia entre ambas bases es una diferencia temporaria (NIC 12) y su efecto en el año es un ajuste a la RLI:
+ * se agrega la depreciación financiera y se deduce la tributaria.
+ *
+ * Todo trabaja con fechas en texto (AAAA-MM-DD) para no depender de la zona horaria, y con pesos enteros.
+ * Limitación declarada: los años anteriores se reconstruyen en valores históricos (no se guarda el IPC de cada
+ * año); el reajuste se aplica al ejercicio que se calcula.
+ */
+
+export type MetodoTributario = 'LINEAL' | 'ACELERADA_UN_TERCIO' | 'INSTANTANEA_PROPYME';
+export type CriterioLibros = 'FINANCIERO' | 'TRIBUTARIO';
+
+export interface ActivoDepreciable {
+  category?: string;
+  acquisitionDate: string;
+  acquisitionValue: number;
+  residualValue?: number;
+  usefulLifeTributariaMonths?: number;
+  tipoDepreciacionTributaria?: MetodoTributario;
+  usefulLifeIFRSMonths?: number;
+}
+
+export interface OpcionesDepreciacion {
+  anio: number;
+  /** Variación del IPC del ejercicio en % (la ingresa el usuario). */
+  ipcPorcentaje: number;
+  /** Falso para regímenes Pro Pyme (14 D), que no aplican corrección monetaria. */
+  aplicaCM: boolean;
+}
+
+export interface MiradaFinanciera {
+  base: number;
+  vidaMeses: number;
+  acumuladaInicial: number;
+  ejercicio: number;
+  acumuladaFinal: number;
+  valorLibros: number;
+}
+
+export interface MiradaTributaria {
+  vidaMeses: number;
+  valorNetoInicial: number;
+  reajuste: number;
+  valorNetoActualizado: number;
+  ejercicio: number;
+  valorNetoFinal: number;
+}
+
+export interface CalculoDepreciacion {
+  mesesPrevios: number;
+  mesesEjercicio: number;
+  noDepreciable: boolean;
+  financiero: MiradaFinanciera;
+  tributario: MiradaTributaria;
+  /** Valor libros − valor tributario al cierre. Positivo: diferencia imponible (pasivo diferido). */
+  diferenciaTemporaria: number;
+  /** Dep. financiera − dep. tributaria del año. Positivo: agregado neto a la RLI. */
+  ajusteRLI: number;
+}
+
+const entero = (n: unknown) => Math.round(Number(n) || 0);
+
+/** Año y mes desde 'AAAA-MM-DD' (o 'AAAA-MM'), sin pasar por Date. */
+export function anioMes(fecha: string): { anio: number; mes: number } | null {
+  const m = /^(\d{4})-(\d{1,2})/.exec(String(fecha || '').trim());
+  if (!m) return null;
+  const mes = Number(m[2]);
+  if (mes < 1 || mes > 12) return null;
+  return { anio: Number(m[1]), mes };
+}
+
+/** Meses de uso antes del 1 de enero del año y dentro del año (el mes de compra cuenta completo). */
+export function mesesDeUso(fecha: string, anio: number): { previos: number; enAnio: number } {
+  const am = anioMes(fecha);
+  if (!am || am.anio > anio) return { previos: 0, enAnio: 0 };
+  if (am.anio === anio) return { previos: 0, enAnio: 13 - am.mes };
+  return { previos: (anio - am.anio) * 12 - (am.mes - 1), enAnio: 12 };
+}
+
+/** Vida útil tributaria efectiva en meses según el método elegido. */
+export function vidaTributariaMeses(a: ActivoDepreciable): number {
+  const normal = Math.max(1, entero(a.usefulLifeTributariaMonths) || 36);
+  if (a.tipoDepreciacionTributaria === 'INSTANTANEA_PROPYME') return 1;
+  if (a.tipoDepreciacionTributaria === 'ACELERADA_UN_TERCIO') {
+    // Un tercio de la vida normal, en años enteros (se desprecian fracciones), mínimo un año
+    return Math.max(1, Math.floor(normal / 12 / 3)) * 12;
+  }
+  return normal;
+}
+
+/** ¿El régimen aplica corrección monetaria? Los Pro Pyme (14 D N°3 y N°8) no la aplican. */
+export function regimenAplicaCM(regimen?: string): boolean {
+  return !/D3|D8|PRO\s*_?PYME/i.test(String(regimen || ''));
+}
+
+export function calcularDepreciacion(a: ActivoDepreciable, op: OpcionesDepreciacion): CalculoDepreciacion {
+  const hist = Math.max(0, entero(a.acquisitionValue));
+  const { previos, enAnio } = mesesDeUso(a.acquisitionDate, op.anio);
+  const noDepreciable = String(a.category || '').toUpperCase() === 'TERRENOS';
+  const compraEnAnio = previos === 0 && enAnio > 0;
+
+  // ── Financiera (NIC 16) ──
+  const residual = Math.min(hist, Math.max(0, entero(a.residualValue)));
+  const base = noDepreciable ? 0 : hist - residual;
+  const vidaF = Math.max(1, entero(a.usefulLifeIFRSMonths) || 60);
+  const acumF = (meses: number) => (meses >= vidaF ? base : Math.round((base / vidaF) * meses));
+  const acumuladaInicial = acumF(Math.min(previos, vidaF));
+  const acumuladaFinal = acumF(Math.min(previos + enAnio, vidaF));
+  const financiero: MiradaFinanciera = {
+    base, vidaMeses: vidaF, acumuladaInicial,
+    ejercicio: acumuladaFinal - acumuladaInicial,
+    acumuladaFinal,
+    valorLibros: enAnio > 0 || previos > 0 ? hist - acumuladaFinal : 0,
+  };
+
+  // ── Tributaria (Art. 31 N°5 / Art. 41 LIR) ──
+  const vidaT = vidaTributariaMeses(a);
+  const depreciableT = noDepreciable ? 0 : Math.max(0, hist - 1); // el bien queda en $1
+  const acumT = (meses: number) => (meses >= vidaT ? depreciableT : Math.round((depreciableT / vidaT) * meses));
+  const existe = enAnio > 0 || previos > 0;
+  const valorNetoInicial = existe ? hist - acumT(Math.min(previos, vidaT)) : 0;
+  const am = anioMes(a.acquisitionDate);
+  // Reajuste: año completo para los bienes del inicio; desde el mes anterior a la compra hasta noviembre para los del año
+  const fraccion = !op.aplicaCM || !existe ? 0 : compraEnAnio && am ? Math.max(0, 12 - am.mes) / 12 : 1;
+  const reajuste = Math.round(valorNetoInicial * (Number(op.ipcPorcentaje) || 0) / 100 * fraccion);
+  const valorNetoActualizado = valorNetoInicial + reajuste;
+  const restantes = Math.max(0, vidaT - previos);
+  const piso = noDepreciable ? valorNetoActualizado : Math.min(1, valorNetoActualizado);
+  let ejercicioT = 0;
+  if (!noDepreciable && restantes > 0 && enAnio > 0) {
+    const porDepreciar = Math.max(0, valorNetoActualizado - piso);
+    ejercicioT = enAnio >= restantes ? porDepreciar : Math.round((porDepreciar / restantes) * enAnio);
+  }
+  const tributario: MiradaTributaria = {
+    vidaMeses: vidaT, valorNetoInicial, reajuste, valorNetoActualizado,
+    ejercicio: ejercicioT,
+    valorNetoFinal: valorNetoActualizado - ejercicioT,
+  };
+
+  return {
+    mesesPrevios: previos,
+    mesesEjercicio: enAnio,
+    noDepreciable,
+    financiero,
+    tributario,
+    diferenciaTemporaria: financiero.valorLibros - tributario.valorNetoFinal,
+    ajusteRLI: financiero.ejercicio - tributario.ejercicio,
+  };
+}
+
+/** Monto que va al Libro Diario según el criterio elegido para los libros. */
+export function depreciacionContable(c: CalculoDepreciacion, criterio: CriterioLibros): number {
+  return criterio === 'TRIBUTARIO' ? c.tributario.ejercicio : c.financiero.ejercicio;
+}

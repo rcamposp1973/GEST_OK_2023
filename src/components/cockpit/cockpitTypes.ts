@@ -523,6 +523,15 @@ export const COCKPIT_MODULE_CATALOG: CockpitModuleItem[] = [
     description: 'Estructura contable, codificación y atributos de cuentas'
   },
   {
+    id: 'presupuesto',
+    label: 'Presupuesto vs Real',
+    shortLabel: 'Presupuesto',
+    category: 'FINANZAS',
+    icon: TrendingUp,
+    colorScheme: 'indigo',
+    description: 'Presupuesto anual por cuenta comparado con lo real, acumulado al mes'
+  },
+  {
     id: 'pagoRemuneraciones',
     label: 'Pago de Remuneraciones',
     shortLabel: 'Pago Sueldos',

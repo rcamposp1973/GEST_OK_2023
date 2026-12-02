@@ -970,4 +970,21 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const liq = readFileSync('src/components/LiquidacionSueldosView.tsx', 'utf8');
   ok('Centralización de sueldos: líquido por pagar por trabajador; el redondeo nunca toca el líquido', /documentRef: refRem/.test(liq) && /gastoLine\.debit -= difference/.test(liq) && !/sueldosLine\.credit \+= difference/.test(liq));
 }
+{ // Gestión: presupuesto contra real
+  const P = await import('../src/utils/presupuesto');
+  const r = P.repartirAnual(1000001);
+  ok('Presupuesto: el anual se reparte en 12 meses enteros que suman exacto', r.length === 12 && r.reduce((a, b) => a + b, 0) === 1000001 && r.every(Number.isInteger));
+  const acc: any[] = [{ id: 'vta', code: '410101', name: 'Ventas', type: 'Ingreso' }, { id: 'arr', code: '510201', name: 'Arriendo', type: 'Gasto' }, { id: 'cli', code: '110301', name: 'Clientes', type: 'Activo' }];
+  const vs: any[] = [
+    { id: '1', date: '2026-01-15', status: 'Valido', lines: [{ accountId: 'cli', debit: 1300, credit: 0 }, { accountId: 'vta', debit: 0, credit: 1300 }] },
+    { id: '2', date: '2026-02-15', status: 'Valido', lines: [{ accountId: 'arr', debit: 250, credit: 0 }, { accountId: 'cli', debit: 0, credit: 250 }] },
+    { id: '3', date: '2026-03-15', status: 'Valido', lines: [{ accountId: 'cli', debit: 900, credit: 0 }, { accountId: 'vta', debit: 0, credit: 900 }] },
+    { id: '4', date: '2026-02-20', status: 'Anulado', lines: [{ accountId: 'arr', debit: 999, credit: 0 }, { accountId: 'cli', debit: 0, credit: 999 }] },
+    { id: '5', date: '2026-12-31', status: 'Valido', origin: 'CIERRE_ANIO', lines: [{ accountId: 'vta', debit: 2200, credit: 0 }, { accountId: 'arr', debit: 0, credit: 250 }] },
+  ];
+  const inf = P.presupuestoVsReal({ vouchers: vs, accounts: acc, anio: 2026, hastaMes: 2, presupuesto: { vta: P.repartirAnual(12000), arr: P.repartirAnual(1200) } });
+  const v = inf.filas.find(f => f.accountId === 'vta')!, a = inf.filas.find(f => f.accountId === 'arr')!;
+  ok('Presupuesto: acumulado al mes, sin anulados ni cierre; variación favorable según ingreso o gasto', v.presupuesto === 2000 && v.real === 1300 && v.favorable === false && a.presupuesto === 200 && a.real === 250 && a.favorable === false && v.variacionPct === -35);
+  ok('Presupuesto: resultado presupuestado y real', inf.resultado.presupuesto === 1800 && inf.resultado.real === 1050);
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

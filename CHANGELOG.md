@@ -9,6 +9,11 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 ---
 
+## 1.39.10 — 2026-12-02
+- Libro mayor: al pedir un período o un rango de fechas ahora muestra el saldo inicial (antes partía siempre en $0) y el saldo final lo incluye, también en el PDF.
+- Libro mayor: un rango que cruza el cierre de año (ej.: 01-01-2025 al 31-03-2026) ya no duplica los saldos: la apertura que cae dentro del rango no se vuelve a sumar, porque sus partidas ya están en el listado; el cierre sí se muestra.
+- Aparecen también las cuentas con saldo aunque no tengan movimientos en el rango.
+
 ## 1.39.9 — 2026-12-02
 - Análisis de cuentas: en empresas con apertura de año, el saldo de la cuenta salía duplicado (se sumaban los movimientos del año anterior y además la apertura, que ya los trae). Ahora se cuenta desde la última apertura vigente a la fecha de análisis. Los pareos que usan movimientos anteriores a la apertura ya no se aplican: esa partida viene en la apertura y se parea contra ella.
 - Compensar todas las cuentas: solo considera los movimientos desde la apertura.

@@ -1,3 +1,4 @@
+import { separarPorRango, finDeMes } from '../utils/analisisCuenta';
 import { formatearRut } from '../utils/rutFormato';
 import React, { useState, useMemo } from 'react';
 import { Company, Voucher, ChartOfAccount, FiscalPeriodYear } from '../types';
@@ -92,19 +93,29 @@ export default function LibroMayorView({
       });
     });
 
+    // Rango del listado (período y/o fechas): saldo inicial + movimientos, sin duplicar lo que arrastra una apertura
+    let desde = dateFrom || '';
+    let hasta = dateTo || '';
+    if (periodFilter !== 'Todos') {
+      const ini = `${periodFilter}-01`, fin = finDeMes(periodFilter);
+      if (!desde || ini > desde) desde = ini;
+      if (!hasta || fin < hasta) hasta = fin;
+    }
+    const rango = separarPorRango(vouchers, desde || undefined, hasta || undefined);
+    rango.saldoInicial.forEach(v => (v.lines || []).forEach(line => {
+      const acc = accountMap.get(line.accountId) || accountMap.get(line.accountCode);
+      const e = acc && map.get(acc.id);
+      if (e) e.initialBalance += (Number(line.debit) || 0) - (Number(line.credit) || 0);
+    }));
+
     // Process valid vouchers
-    const sortedVouchers = [...vouchers]
-      .filter(v => v.status !== 'Anulado')
+    const sortedVouchers = [...rango.movimientos]
       .sort((a, b) => {
         if (a.date !== b.date) return a.date.localeCompare(b.date);
         return (a.voucherNumber || 0) - (b.voucherNumber || 0);
       });
 
     sortedVouchers.forEach(v => {
-      // Period / date filter
-      if (periodFilter !== 'Todos' && v.period !== periodFilter) return;
-      if (dateFrom && v.date < dateFrom) return;
-      if (dateTo && v.date > dateTo) return;
 
       if (!v.lines) return;
 
@@ -176,7 +187,8 @@ export default function LibroMayorView({
 
     // Compute final balances for each account ledger
     map.forEach(ledger => {
-      const diff = ledger.totalDebit - ledger.totalCredit;
+      ledger.initialBalance = Math.round(ledger.initialBalance);
+      const diff = ledger.initialBalance + ledger.totalDebit - ledger.totalCredit;
       if (diff > 0) {
         ledger.finalBalance = diff;
         ledger.balanceType = 'Deudor';
@@ -196,7 +208,7 @@ export default function LibroMayorView({
   const accountsWithMovements = useMemo(() => {
     const list: AccountLedger[] = [];
     ledgerMap.forEach(ledger => {
-      if (ledger.movements.length > 0) {
+      if (ledger.movements.length > 0 || ledger.initialBalance !== 0) {
         list.push(ledger);
       }
     });
@@ -326,7 +338,7 @@ export default function LibroMayorView({
       const data: string[][] = [];
 
       displayedLedgers.forEach(ledger => {
-        let runningBalance = 0;
+        let runningBalance = ledger.initialBalance || 0;
         
         // Fila de encabezado de cuenta
         data.push([
@@ -337,7 +349,7 @@ export default function LibroMayorView({
           'APERTURA / SALDO INICIAL',
           '',
           '',
-          '$ 0'
+          `$ ${(ledger.initialBalance || 0).toLocaleString('es-CL')}`
         ]);
 
         ledger.movements.forEach(mov => {

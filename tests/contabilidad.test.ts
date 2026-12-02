@@ -534,4 +534,33 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const vista = readFileSync('src/components/AnalisisCuentasView.tsx', 'utf8');
   ok('Análisis de cuentas: la pantalla y la compensación global parten desde la apertura', /inicioApertura && \(voucher\.date \|\| ''\) < inicioApertura/.test(vista) && /proponerCompensaciones\(comprobantesVigentes\(vouchers\)/.test(vista));
 }
+{ // Libro mayor entre fechas que cruzan el cierre y la apertura (ej.: 01-01-2025 al 31-03-2026)
+  const A = await import('../src/utils/analisisCuenta');
+  const vs: any[] = [
+    { id: 'ap25', date: '2025-01-01', status: 'Valido', origin: 'APERTURA_ANIO', lines: [{ accountId: 'cli', debit: 100, credit: 0 }] },
+    { id: 'pre', date: '2024-12-10', status: 'Valido', lines: [{ accountId: 'cli', debit: 100, credit: 0 }] },
+    { id: 'f25', date: '2025-05-01', status: 'Valido', lines: [{ accountId: 'cli', debit: 1000, credit: 0 }] },
+    { id: 'p25', date: '2025-08-01', status: 'Valido', lines: [{ accountId: 'cli', debit: 0, credit: 400 }] },
+    { id: 'ci25', date: '2025-12-31', status: 'Valido', origin: 'CIERRE_ANIO', lines: [] },
+    { id: 'ap26', date: '2026-01-01', status: 'Valido', origin: 'APERTURA_ANIO', lines: [{ accountId: 'cli', debit: 700, credit: 0 }] },
+    { id: 'p26', date: '2026-02-15', status: 'Valido', lines: [{ accountId: 'cli', debit: 0, credit: 300 }] },
+    { id: 'f26', date: '2026-04-02', status: 'Valido', lines: [{ accountId: 'cli', debit: 50, credit: 0 }] },
+  ];
+  const suma = (l: any[]) => l.reduce((t, v) => t + v.lines.reduce((a: number, x: any) => a + x.debit - x.credit, 0), 0);
+  const r = A.separarPorRango(vs, '2025-01-01', '2026-03-31');
+  ok('Mayor 01-01-2025 al 31-03-2026: saldo inicial = apertura 2025; la apertura 2026 no se suma de nuevo; incluye el cierre',
+    suma(r.saldoInicial) === 0 && r.movimientos.map(v => v.id).join(',') === 'ap25,f25,p25,ci25,p26' && suma(r.saldoInicial) + suma(r.movimientos) === 400 && r.aperturasOmitidas.map(v => v.id).join(',') === 'ap26');
+  const r2 = A.separarPorRango(vs, '2025-06-01', '2026-03-31');
+  ok('Mayor desde mitad de año: el saldo inicial trae lo anterior desde la apertura', suma(r2.saldoInicial) === 1100 && suma(r2.saldoInicial) + suma(r2.movimientos) === 400);
+  const r3 = A.separarPorRango(vs, '2026-01-01', '2026-03-31');
+  ok('Mayor desde el 01-01-2026: parte con la apertura como primera línea', suma(r3.saldoInicial) === 0 && r3.movimientos[0].id === 'ap26' && suma(r3.movimientos) === 400);
+  const r4 = A.separarPorRango(vs, undefined, '2026-03-31');
+  ok('Mayor de todo el historial: omite las aperturas que repiten movimientos ya listados', r4.aperturasOmitidas.length === 2 && suma(r4.movimientos) === 400);
+  const vista = readFileSync('src/components/LibroMayorView.tsx', 'utf8');
+  ok('Libro mayor: usa saldo inicial y el rango sin duplicar aperturas', /separarPorRango\(/.test(vista) && /ledger\.initialBalance \+ ledger\.totalDebit/.test(vista));
+}
+{ // fin de mes
+  const A = await import('../src/utils/analisisCuenta');
+  ok('Libro mayor: fin de mes por texto (bisiesto incluido)', A.finDeMes('2028-02') === '2028-02-29' && A.finDeMes('2026-11') === '2026-11-30');
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

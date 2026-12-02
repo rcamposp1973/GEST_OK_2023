@@ -38,3 +38,34 @@ export function leerDtesXml(xmlTexto: string, rutEmpresa: string, facturadorNomb
   }
   return out;
 }
+
+export interface DteXmlSuelto {
+  xml: string; tipo: string; folio: string; fecha: string;
+  rutEmisor: string; razonEmisor: string; rutReceptor: string; razonReceptor: string;
+  total: number; nroResol: string; fchResol: string;
+  lado: 'EMITIDO' | 'RECIBIDO' | null;
+}
+
+/**
+ * Separa un archivo XML (EnvioDTE con uno o varios DTE, o un DTE suelto) en documentos individuales, guardando el XML
+ * de cada uno para ver su versión impresa. `lado` dice si la empresa lo emitió o lo recibió (null: no es de la empresa).
+ */
+export function separarDtesXml(xmlTexto: string, rutEmpresa: string): DteXmlSuelto[] {
+  const nroResol = tag(xmlTexto, 'NroResol');
+  const fchResol = tag(xmlTexto, 'FchResol');
+  const yo = limpiaRut(rutEmpresa);
+  const bloques = xmlTexto.match(/<(?:\w+:)?DTE\b[\s\S]*?<\/(?:\w+:)?DTE>/g) || [];
+  return bloques.map(b => {
+    const rutEmisor = tag(b, 'RUTEmisor'), rutReceptor = tag(b, 'RUTRecep');
+    const lado = limpiaRut(rutEmisor) === yo ? 'EMITIDO' : limpiaRut(rutReceptor) === yo ? 'RECIBIDO' : null;
+    return {
+      xml: b, tipo: tag(b, 'TipoDTE'), folio: tag(b, 'Folio'), fecha: tag(b, 'FchEmis'),
+      rutEmisor, razonEmisor: tag(b, 'RznSoc') || tag(b, 'RznSocEmisor'), rutReceptor, razonReceptor: tag(b, 'RznSocRecep'),
+      total: num(tag(b, 'MntTotal')), nroResol, fchResol, lado,
+    } as DteXmlSuelto;
+  }).filter(d => d.tipo && d.folio);
+}
+
+/** Id del XML guardado: el mismo que usa la descarga desde el SII (cuerpo del RUT emisor, tipo y folio). */
+export const idDteXml = (rutEmisor: string, tipo: string, folio: string) =>
+  `${limpiaRut(rutEmisor).slice(0, -1)}_${String(tipo).trim()}_${String(folio).replace(/[^0-9]/g, '')}`;

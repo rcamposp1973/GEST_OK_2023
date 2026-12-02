@@ -1053,4 +1053,31 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const vista = readFileSync('src/components/LibroMayorView.tsx', 'utf8');
   ok('Libro mayor: usa saldo inicial y el rango sin duplicar aperturas', /separarPorRango\(/.test(vista) && /ledger\.initialBalance \+ ledger\.totalDebit/.test(vista));
 }
+{ // XML de facturador externo: manda el RCV
+  const X = await import('../src/utils/dteXmlImport');
+  const D = await import('../src/utils/rcvDuplicados');
+  const env = `<EnvioDTE><SetDTE><Caratula><FchResol>2014-08-22</FchResol><NroResol>80</NroResol></Caratula>
+<DTE><Documento><Encabezado><IdDoc><TipoDTE>33</TipoDTE><Folio>4521</Folio><FchEmis>2026-01-30</FchEmis></IdDoc>
+<Emisor><RUTEmisor>77.888.999-0</RUTEmisor><RznSoc>Proveedor SpA</RznSoc></Emisor><Receptor><RUTRecep>76111111-1</RUTRecep><RznSocRecep>Mi Empresa</RznSocRecep></Receptor>
+<Totales><MntNeto>1000</MntNeto><IVA>190</IVA><MntTotal>1190</MntTotal></Totales></Encabezado></Documento></DTE>
+<DTE><Documento><Encabezado><IdDoc><TipoDTE>33</TipoDTE><Folio>9</Folio><FchEmis>2026-01-10</FchEmis></IdDoc>
+<Emisor><RUTEmisor>11.111.111-1</RUTEmisor></Emisor><Receptor><RUTRecep>22.222.222-2</RUTRecep></Receptor><Totales><MntTotal>10</MntTotal></Totales></Encabezado></Documento></DTE></SetDTE></EnvioDTE>`;
+  const dtes = X.separarDtesXml(env, '76.111.111-1');
+  ok('XML: separa cada DTE con su XML, lado y resolución', dtes.length === 2 && dtes[0].lado === 'RECIBIDO' && dtes[1].lado === null && dtes[0].nroResol === '80' && dtes[0].xml.startsWith('<DTE>'));
+  ok('XML: id igual al de la descarga del SII (cuerpo RUT emisor, tipo, folio)', X.idDteXml('77.888.999-0', '33', '4521') === '77888999_33_4521');
+  const rcv: any[] = [
+    { id: 'feb', tipoRegistro: 'Compra', rutEmisor: '77888999-0', rutReceptor: '76111111-1', tipoDoc: '33', folio: '4521', period: '2026-02', fechaEmision: '2026-01-30', origenDocumento: 'RCV_SII' },
+    { id: 'ene', tipoRegistro: 'Compra', rutEmisor: '77.888.999-0', rutReceptor: '76.111.111-1', tipoDoc: '33', folio: '4521', period: '2026-01', fechaEmision: '2026-01-30', origenDocumento: 'FACTURADOR_EXTERNO' },
+  ];
+  const enRcv = D.documentoRcvDelXml(rcv, { tipoRegistro: 'Compra', rutEmisor: dtes[0].rutEmisor, rutReceptor: dtes[0].rutReceptor, tipoDoc: '33', folio: '4521' });
+  ok('XML: se asocia al documento del RCV aunque la fecha sea de otro mes (toma el mes del RCV)', enRcv?.id === 'feb' && enRcv?.period === '2026-02');
+  const r = D.revisarDuplicados(rcv, () => false);
+  ok('Duplicados entre meses: la copia creada desde XML sobra y se conserva la del RCV', r.sobran.join(',') === 'ene' && r.conflictos.length === 0);
+  const r2 = D.revisarDuplicados([{ ...rcv[0], estadoContabilizado: true }, { ...rcv[1], voucherId: 'v1' }] as any, () => false);
+  ok('Duplicados: si los dos están contabilizados no se borra nada', r2.sobran.length === 0 && r2.conflictos.length === 1);
+  const r3 = D.revisarDuplicados([rcv[0], { ...rcv[1], voucherId: 'v1' }] as any, () => false);
+  ok('Duplicados: el contabilizado se conserva primero', r3.sobran.join(',') === 'feb');
+  const dash = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
+  ok('XML de facturador: no crea documentos en el RCV; guarda el XML para "Ver"', /cargarXmlFacturador\(archivos\)/.test(dash) && !/leerDtesXml\(await f\.text\(\)/.test(dash) && /doc\(companyRef, 'dteXml', idDteXml\(/.test(dash));
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

@@ -523,6 +523,15 @@ export const COCKPIT_MODULE_CATALOG: CockpitModuleItem[] = [
     description: 'Estructura contable, codificación y atributos de cuentas'
   },
   {
+    id: 'alertas',
+    label: 'Alertas',
+    shortLabel: 'Alertas',
+    category: 'CONFIGURACIONES',
+    icon: ShieldCheck,
+    colorScheme: 'slate',
+    description: 'Lo pendiente de la empresa: RCV, F29, remuneraciones, descuadres, personal y maestro de RUT'
+  },
+  {
     id: 'auxiliaries',
     label: 'Maestro de RUT',
     shortLabel: 'Maestro RUT',

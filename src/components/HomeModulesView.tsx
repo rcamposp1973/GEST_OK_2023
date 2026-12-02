@@ -18,7 +18,7 @@ interface Props {
 export { AREAS, type AreaV2 } from './cockpit/areasV2';
 import { AREAS, type AreaV2 } from './cockpit/areasV2';
 
-export default function HomeModulesView({ onOpenModule, stats = [], pinnedIds = [], periodLabel, comprasHabilitado = false, ventasHabilitado = false, agenteHabilitado = false, gestRtaHabilitado = false }: Props) {
+export default function HomeModulesView({ onOpenModule, stats = [], pinnedIds = [], periodLabel, comprasHabilitado = false, ventasHabilitado = false, agenteHabilitado = false, gestRtaHabilitado = false, insignias = {} }: Props & { insignias?: Partial<Record<AreaV2, number>> }) {
   const [q, setQ] = useState('');
   const [abierta, setAbierta] = useState<AreaV2>('FINANZAS');
 
@@ -99,6 +99,7 @@ export default function HomeModulesView({ onOpenModule, stats = [], pinnedIds = 
                 style={activa ? { borderColor: a.tono, boxShadow: `0 0 0 1px ${a.tono}` } : undefined}>
                 <Icon className="w-4 h-4 shrink-0" style={{ color: a.tono }} />
                 <span className="text-xs font-semibold text-slate-800 leading-tight">{a.titulo}</span>
+                {!!insignias[a.cat] && <span className="ml-auto min-w-[1.25rem] text-center rounded-full bg-rose-600 text-white text-[10px] font-bold px-1.5" title={`${insignias[a.cat]} alerta(s)`}>{insignias[a.cat]}</span>}
               </button>
             );
           })}

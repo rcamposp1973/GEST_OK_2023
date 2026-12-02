@@ -72,6 +72,8 @@ import MaestroRutPanel from './MaestroRutPanel';
 import EstadoCuentaRutPanel from './EstadoCuentaRutPanel';
 import RelacionadasPanel from './RelacionadasPanel';
 import CuentaPersonalView from './CuentaPersonalView';
+import AlertasView from './AlertasView';
+import { calcularAlertas } from '../utils/alertas';
 import MarcaFinanzas, { textoMarcaFinanzas } from './ui/MarcaFinanzas';
 import { StockKardexView } from './StockKardexView';
 import { WarehousesView } from './WarehousesView';
@@ -247,7 +249,7 @@ export default function CompanyAccountingDashboard({
       } catch { setUsuarioAgenteHabilitado(false); }
     })();
   }, [studyId, currentUserEmail]);
-  const [activeTab, setActiveTab] = useState<'gestRta' | 'rentaAnual' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'operativaComercial' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
+  const [activeTab, setActiveTab] = useState<'gestRta' | 'rentaAnual' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'operativaComercial' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'alertas' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
   const [auxSubTab, setAuxSubTab] = useState<'deudores' | 'acreedores'>('deudores');
   const [employeeSubTab, setEmployeeSubTab] = useState<'employees' | 'contracts' | 'attendance' | 'advances' | 'severance' | 'certificates'>('employees');
   const [payrollTab, setPayrollTab] = useState<'NOMINA' | 'LIQUIDACION_INDIVIDUAL' | 'LRD_DT' | 'PREVIRED' | 'PARAMETROS' | 'CONCEPTOS' | 'RELIQUIDACIONES'>('NOMINA');
@@ -455,6 +457,13 @@ export default function CompanyAccountingDashboard({
   const [commercialDocuments, setCommercialDocuments] = useState<CommercialDocument[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [payrollSlips, setPayrollSlips] = useState<PayrollSlip[]>([]);
+  // Base común · Alertas de la empresa (lo pendiente, desde sus propios datos)
+  const alertasEmpresa = useMemo(() => {
+    try {
+      const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      return calcularAlertas({ hoy, vouchers, rcv: rcvDocuments, slips: payrollSlips, auxiliares: auxiliaries, empleados: employees, companyRut: company.rut, cuentaPersonalId: (rcvParams as any)?.anticiposPersonalAccountId });
+    } catch { return []; }
+  }, [vouchers, rcvDocuments, payrollSlips, auxiliaries, employees, company.rut, rcvParams]);
   const [inventoryMovements, setInventoryMovements] = useState<InventoryMovement[]>([]);
   const [customAnalysisItems, setCustomAnalysisItems] = useState<CustomAnalysisTableItem[]>([]);
 
@@ -7810,6 +7819,7 @@ export default function CompanyAccountingDashboard({
         return (
           <HomeModulesView
             onOpenModule={handleOpenModuleInTab}
+            insignias={{ BASE: alertasEmpresa.filter(x => x.gravedad !== 'INFO').length }}
             pinnedIds={pinnedQuickAccessIds}
             periodLabel={selectedRcvPeriod}
             comprasHabilitado={!!comprasActivo}
@@ -9793,6 +9803,9 @@ export default function CompanyAccountingDashboard({
       )}</PestanaViva>}
 
       {/* TAB: LIQUIDACIONES Y PREVIRED */}
+      {pestanaViva('alertas') && <PestanaViva visible={activeTab === 'alertas'}>{(
+        <AlertasView alertas={alertasEmpresa} onOpenModule={(id) => handleOpenModuleInTab(id as any)} />
+      )}</PestanaViva>}
       {pestanaViva('cuentaPersonal') && <PestanaViva visible={activeTab === 'cuentaPersonal'}>{(
         <CuentaPersonalView
           studyId={studyId}

@@ -12,6 +12,13 @@ import type { ChartOfAccount, FiscalPeriodYear, Voucher } from '../types';
 import { getNextVoucherNumber, reserveVoucherNumberBatch } from '../utils/voucherCounter';
 import { validarComprobante } from '../utils/capaContable';
 import { checkIsPeriodClosed } from '../utils/periodUtils';
+import { logAuditEvent } from '../utils/auditLogger';
+
+/** Auditoría única de todo lo que pasa por Finanzas (no bloquea: si el registro falla, el comprobante ya quedó). */
+function auditar(ctx: ContextoFinanzas, action: 'CONTABILIZAR' | 'MODIFICAR' | 'ANULAR' | 'ELIMINAR', details: string, metadata: Record<string, any>) {
+  logAuditEvent({ studyId: ctx.studyId, companyId: ctx.companyId, action, module: 'COMPROBANTES', details, metadata: { ...metadata, porFinanzas: true } })
+    .catch(() => undefined);
+}
 
 export class ErrorAsiento extends Error {
   constructor(public problemas: string[]) {
@@ -159,6 +166,10 @@ export async function registrarAsientos(ctx: ContextoFinanzas, pedidos: PedidoAs
     salida.push({ id: ref.id, voucherNumber: numero, anulados: reemplazados.map(r => r.numero) });
   }
   await lote.commit();
+  const anulados = salida.flatMap(x => x.anulados);
+  auditar(ctx, 'CONTABILIZAR',
+    `Finanzas registró ${salida.length === 1 ? `el comprobante N° ${salida[0].voucherNumber}` : `${salida.length} comprobantes (N° ${salida[0].voucherNumber} al ${salida[salida.length - 1].voucherNumber})`}${anulados.length ? `; anuló N° ${anulados.join(', ')}` : ''}.`,
+    { voucherIds: salida.map(x => x.id), numeros: salida.map(x => x.voucherNumber), anulados, origen: pedidos[0]?.comprobante?.origin || '' });
   return salida;
 }
 
@@ -185,6 +196,7 @@ export async function actualizarAsiento(ctx: ContextoFinanzas, id: string, cambi
     lastModifiedBy: auth.currentUser?.uid || 'sistema', lastModifiedAt: ahora, validadoPorFinanzasEn: ahora,
   }));
   await lote.commit();
+  auditar(ctx, 'MODIFICAR', `Finanzas validó la modificación del comprobante N° ${actual.voucherNumber}.`, { voucherId: id, numero: actual.voucherNumber });
 }
 
 /** Anula un comprobante (queda en el libro como Anulado, con su motivo). Su período debe estar abierto. */
@@ -202,6 +214,7 @@ export async function anularAsiento(ctx: ContextoFinanzas, id: string, motivo: s
   const lote = writeBatch(db);
   lote.update(doc(companyRef, 'vouchers', id), { status: 'Anulado', anuladoAt: ahora, anuladoReason: motivo, lastModifiedBy: usuario, lastModifiedAt: ahora });
   await lote.commit();
+  auditar(ctx, 'ANULAR', `Finanzas anuló el comprobante N° ${v.voucherNumber}: ${motivo}`, { voucherId: id, numero: v.voucherNumber, motivo });
 }
 
 /** Anula varios comprobantes en una sola operación (todos o ninguno). Sus períodos deben estar abiertos. */
@@ -225,6 +238,7 @@ export async function anularAsientos(ctx: ContextoFinanzas, ids: string[], motiv
   const lote = writeBatch(db);
   for (const x of vivos) lote.update(doc(companyRef, 'vouchers', x.id), { status: 'Anulado', anuladoAt: ahora, anuladoReason: motivo, lastModifiedBy: usuario, lastModifiedAt: ahora });
   await lote.commit();
+  if (vivos.length) auditar(ctx, 'ANULAR', `Finanzas anuló los comprobantes N° ${vivos.map(x => x.numero).join(', ')}: ${motivo}`, { voucherIds: vivos.map(x => x.id), numeros: vivos.map(x => x.numero), motivo });
   return vivos.map(x => x.numero);
 }
 
@@ -242,6 +256,7 @@ export async function reactivarAsiento(ctx: ContextoFinanzas, id: string): Promi
     lastModifiedBy: auth.currentUser?.email || auth.currentUser?.uid || 'sistema', lastModifiedAt: new Date().toISOString(),
   });
   await lote.commit();
+  auditar(ctx, 'MODIFICAR', `Finanzas reactivó el comprobante N° ${v.voucherNumber}.`, { voucherId: id, numero: v.voucherNumber });
 }
 
 /**
@@ -256,6 +271,7 @@ export async function eliminarAsientos(ctx: ContextoFinanzas, ids: string[]): Pr
     existentes.slice(i, i + 400).forEach(id => lote.delete(doc(companyRef, 'vouchers', id)));
     await lote.commit();
   }
+  if (existentes.length) auditar(ctx, 'ELIMINAR', `Finanzas eliminó ${existentes.length} comprobante(s) (con respaldo previo).`, { voucherIds: existentes });
 }
 
 /**
@@ -314,5 +330,6 @@ export async function corregirAsientos(ctx: ContextoFinanzas, cambios: { id: str
     listos.slice(i, i + 400).forEach(x => lote.update(doc(companyRef, 'vouchers', x.id), x.datos));
     await lote.commit();
   }
+  if (listos.length) auditar(ctx, 'MODIFICAR', `Finanzas validó la corrección de ${listos.length} comprobante(s).`, { voucherIds: listos.map(x => x.id) });
   return listos.length;
 }

@@ -803,4 +803,19 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const c = R.cuadrarConRelacionada({ porCobrar: 100000, porPagar: 50000 } as any, { porCobrar: 50000, porPagar: 90000 } as any);
   ok('Relacionadas: cuadratura (lo por cobrar en una = lo por pagar en la otra)', !c.cuadra && c.difCobrar === 10000 && c.difPagar === 0 && R.cuadrarConRelacionada({ porCobrar: 5, porPagar: 0 } as any, { porCobrar: 0, porPagar: 5 } as any).cuadra);
 }
+{ // Base común: alertas de la empresa
+  const A = await import('../src/utils/alertas');
+  ok('Alertas: período anterior (también en enero)', A.periodoAnterior('2026-12-01') === '2026-11' && A.periodoAnterior('2027-01-15') === '2026-12');
+  const vs: any[] = [
+    { id: 'd', voucherNumber: 7, date: '2026-11-10', period: '2026-11', status: 'Descuadrado', lines: [] },
+    { id: 'r', voucherNumber: 8, date: '2026-11-30', period: '2026-11', status: 'Valido', origin: 'REMUNERACIONES', lines: [] },
+  ];
+  const rcv: any[] = [{ period: '2026-11', tipoRegistro: 'Compra', estadoContabilizado: false, rutEmisor: '76.000.000-1' }, { period: '2026-11', tipoRegistro: 'Venta', estadoContabilizado: true }];
+  const al = A.calcularAlertas({ hoy: '2026-12-16', vouchers: vs, rcv, slips: [{ period: '2026-11' }] as any, auxiliares: [], empleados: [], companyRut: '77.710.929-4' });
+  const ids = al.map(a => a.id);
+  ok('Alertas: RCV sin contabilizar, F29 por vencer (urgente desde el 15), descuadrados; remuneraciones ya centralizadas no alertan', ids.includes('rcv') && ids.includes('f29') && al.find(a => a.id === 'f29')!.gravedad === 'ALTA' && ids.includes('descuadrados') && !ids.includes('remu') && !ids.includes('previred'));
+  ok('Alertas: las urgentes primero', al[0].gravedad === 'ALTA' && al.every((a, i) => i === 0 || ({ ALTA: 0, MEDIA: 1, INFO: 2 } as any)[al[i - 1].gravedad] <= ({ ALTA: 0, MEDIA: 1, INFO: 2 } as any)[a.gravedad]));
+  const al2 = A.calcularAlertas({ hoy: '2026-12-05', vouchers: [], rcv: [], slips: [{ period: '2026-11' }] as any, auxiliares: [], empleados: [], companyRut: '' });
+  ok('Alertas: remuneraciones sin centralizar y Previred antes del 13', al2.some(a => a.id === 'remu') && al2.some(a => a.id === 'previred'));
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

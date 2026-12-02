@@ -4365,6 +4365,7 @@ export default function CompanyAccountingDashboard({
       (omitidos ? `• ${omitidos} comprobante(s) no se tocarán (conciliados con el banco o con documentos de otros períodos).\n` : '') +
       `\nLuego puedes volver a contabilizarlos en el orden correcto. ¿Continuar?`)) return;
     let borrados = 0;
+    let pareosQuitados = 0;
     try {
       await withProcess(`Descontabilizando ${selectedRcvPeriod}...`, async (updateProgress) => {
         for (let i = 0; i < aBorrar.length; i++) {
@@ -4376,6 +4377,14 @@ export default function CompanyAccountingDashboard({
           await deleteDoc(doc(companyRef, 'vouchers', v.id));
           borrados++;
         }
+        // Pareos del análisis de cuentas que usaban esos comprobantes: ya no valen (la otra partida, p. ej. el pago,
+        // vuelve a quedar abierta para asociarse a la factura recontabilizada). La conciliación bancaria no se toca.
+        const borradosIds = new Set(aBorrar.map(v => v.id));
+        const pareosSnap = await getDocs(collection(companyRef, 'accountMatches'));
+        for (const m of pareosSnap.docs) {
+          const lineas = ((m.data() as any).matchedLines || []) as { voucherId: string }[];
+          if (lineas.some(l => borradosIds.has(l.voucherId))) { await deleteDoc(m.ref); pareosQuitados++; }
+        }
         // documentos marcados como contabilizados cuyo comprobante ya no existe: quedan Pendientes
         const vigentes = new Set(vouchers.map(v => v.id));
         for (const d of docsPeriodo) {
@@ -4385,7 +4394,9 @@ export default function CompanyAccountingDashboard({
       logAuditEvent({ userId: auth.currentUser?.uid || 'anon', userEmail: auth.currentUser?.email || '', studyId, companyId: company.id,
         action: 'ELIMINAR', module: 'COMPROBANTES', details: `Descontabilización del RCV ${selectedRcvPeriod}: ${borrados} comprobante(s) eliminados`, metadata: { periodo: selectedRcvPeriod, comprobantes: borrados } });
       setSelectedRcvIds([]);
-      alert(`Listo: se eliminaron ${borrados} comprobante(s) y ${docsPeriodo.length} documento(s) quedaron como Pendientes.` + (omitidos ? `\n${omitidos} comprobante(s) no se tocaron (conciliados o con documentos de otros períodos).` : ''));
+      alert(`Listo: se eliminaron ${borrados} comprobante(s) y ${docsPeriodo.length} documento(s) quedaron como Pendientes.` + (omitidos ? `\n${omitidos} comprobante(s) no se tocaron (conciliados o con documentos de otros períodos).` : '') +
+        (pareosQuitados ? `\n${pareosQuitados} pareo(s) del análisis de cuentas se deshicieron: los pagos quedan abiertos para asociarse a la factura cuando la vuelvas a contabilizar.` : '') +
+        `\nLos pagos y su conciliación bancaria no se tocaron.`);
       await fetchData();
     } catch (err: any) {
       alert('Error al descontabilizar: ' + (err?.message || err) + (borrados ? `\n(Se alcanzaron a eliminar ${borrados}.)` : ''));
@@ -5655,6 +5666,11 @@ export default function CompanyAccountingDashboard({
       defaultProject: auxData.defaultProject || '',
       defaultProduct: auxData.defaultProduct || '',
       defaultCustomAnalyses: auxData.defaultCustomAnalyses || {},
+      // Estos campos venían del formulario pero no se guardaban
+      defaultPersonalAccountId: auxData.defaultPersonalAccountId || '',
+      defaultOtherDebtorAccountId: auxData.defaultOtherDebtorAccountId || '',
+      defaultOtherCreditorAccountId: auxData.defaultOtherCreditorAccountId || '',
+      defaultGloss: (auxData.defaultGloss || '').trim(),
       estado: editingAuxiliary ? editingAuxiliary.estado : 'Activo',
       lastModifiedBy: userUid,
       lastModifiedAt: nowIso

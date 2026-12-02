@@ -226,7 +226,10 @@ export default function AnalisisCuentasView({
     
     // Mapa rápido de lineKeys calzadas -> pareos que la cubren (una partida puede estar pareada en partes)
     const matchedMap = new Map<string, { match: AccountMatch; ref: MatchedLineRef }[]>();
+    const vivos = new Set(vouchers.filter(v => v.status !== 'Anulado').map(v => v.id));
     matches.forEach(m => {
+      // Pareo que usa un comprobante eliminado o anulado (p. ej. una factura descontabilizada): ya no vale
+      if (m.matchedLines.some(l => !vivos.has(l.voucherId))) return;
       if (m.status !== 'DESCALZADO') {
         // Fecha de pareo = fecha del movimiento más nuevo del grupo (sin importar cuándo se hizo el pareo)
         const fechaPareo = m.matchedLines.reduce((mx, l) => ((l.voucherDate || '') > mx ? (l.voucherDate || '') : mx), '');

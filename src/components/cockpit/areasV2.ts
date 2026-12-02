@@ -17,7 +17,7 @@ export const AREAS: { cat: AreaV2; titulo: string; desc: string; icon: any; tono
   { cat: 'TRIBUTARIO', titulo: 'Tributario', desc: 'F29, renta anual, declaraciones juradas', icon: Receipt, tono: '#e11d48',
     modulos: ['formulario29', 'f29Codes', 'gestRta', 'rentaAnual', 'ddjj'] },
   { cat: 'TESORERIA', titulo: 'Tesorería', desc: 'Bancos, conciliación, cobranza, pagos y flujo de caja', icon: Wallet, tono: '#0891b2',
-    modulos: ['conciliacionBancaria', 'libroBancoColaborativo', 'cobranza', 'nominasPago', 'flujoDeCaja', 'agingDeudas'] },
+    modulos: ['conciliacionBancaria', 'libroBancoColaborativo', 'cobranza', 'nominasPago', 'pagoRemuneraciones', 'flujoDeCaja', 'agingDeudas'] },
   { cat: 'OPERACIONES', titulo: 'Operaciones', desc: 'Inventarios, bodegas y kardex', icon: Boxes, tono: '#d97706',
     modulos: ['stockKardex', 'warehouses'] },
   { cat: 'PROYECTOS', titulo: 'Proyectos', desc: 'Proyectos y centros de costo', icon: Briefcase, tono: '#0d9488',

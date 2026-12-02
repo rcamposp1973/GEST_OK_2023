@@ -2,7 +2,7 @@ import {
   FileText, BookOpen, Layers, Users, Sliders, Scale, Printer, 
   FolderTree, CreditCard, Receipt, TrendingUp, Landmark, ShoppingCart, 
   BarChart3, Settings, Calendar, Download, FileSpreadsheet, 
-  ShieldCheck, Boxes, Package, Briefcase, Calculator, Building2, 
+  ShieldCheck, Boxes, Package, Briefcase, Wallet, Calculator, Building2, 
   Sparkles, Search, Table as TableIcon, Warehouse as WarehouseIcon, Activity, Clock
   , CalendarCheck, Camera
 } from 'lucide-react';
@@ -521,6 +521,15 @@ export const COCKPIT_MODULE_CATALOG: CockpitModuleItem[] = [
     icon: FolderTree,
     colorScheme: 'slate',
     description: 'Estructura contable, codificación y atributos de cuentas'
+  },
+  {
+    id: 'pagoRemuneraciones',
+    label: 'Pago de Remuneraciones',
+    shortLabel: 'Pago Sueldos',
+    category: 'TESORERIA',
+    icon: Wallet,
+    colorScheme: 'cyan',
+    description: 'Líquidos por pagar a cada trabajador y registro del pago'
   },
   {
     id: 'rentabilidadProyectos',

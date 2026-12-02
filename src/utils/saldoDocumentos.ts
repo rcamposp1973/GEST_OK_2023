@@ -44,9 +44,14 @@ export function saldosDocumentos(d: {
   matches?: AccountMatch[];
   lado: LadoDoc;
   corte?: string;
+  /** Cuentas exactas a usar (p. ej. remuneraciones por pagar); si no se indican, se reconocen por el lado */
+  cuentaIds?: string[];
 }): Map<string, SaldoDocumento> {
   const cuentas = new Set<string>();
-  d.accounts.forEach(a => { if (a.isImputable !== false && esCuentaDelLado(a, d.lado)) { cuentas.add(a.id); cuentas.add('code:' + a.code); } });
+  d.accounts.forEach(a => {
+    const usar = d.cuentaIds ? d.cuentaIds.includes(a.id) : (a.isImputable !== false && esCuentaDelLado(a, d.lado));
+    if (usar) { cuentas.add(a.id); cuentas.add('code:' + a.code); }
+  });
   const pareado = pareadoPorLinea((d.matches || []).filter(m => m.status !== 'DESCALZADO'));
   const signo = d.lado === 'COBRAR' ? 1 : -1;
   const out = new Map<string, SaldoDocumento>();

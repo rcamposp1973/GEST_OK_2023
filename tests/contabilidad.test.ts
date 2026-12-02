@@ -954,4 +954,20 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const cob = readFileSync('src/components/CobranzaView.tsx', 'utf8'), nom = readFileSync('src/components/NominasPagoView.tsx', 'utf8');
   ok('Tesorería: cobranza y nóminas usan el saldo en libros, no la glosa', /saldosDocumentos\(/.test(cob) && /saldosDocumentos\(/.test(nom) && !/canceledOrCollectedDocKeys/.test(cob) && !/canceledOrPaidDocKeys/.test(nom));
 }
+{ // Tesorería: remuneraciones por pagar por trabajador
+  const S = await import('../src/utils/saldoDocumentos');
+  const acc: any[] = [{ id: 'spp', code: '210301', name: 'Remuneraciones por pagar', type: 'Pasivo' }, { id: 'bco', code: '110201', name: 'Banco', type: 'Activo' }];
+  const vs: any[] = [
+    { id: 'cen', date: '2026-11-30', status: 'Valido', lines: [
+      { accountId: 'spp', debit: 0, credit: 650000, auxiliaryRut: '12.345.678-5', auxiliaryName: 'Ana', documentRef: 'REM 202611' },
+      { accountId: 'spp', debit: 0, credit: 820000, auxiliaryRut: '9.876.543-3', auxiliaryName: 'Luis', documentRef: 'REM 202611' } ] },
+    { id: 'cen10', date: '2025-11-30', status: 'Valido', lines: [{ accountId: 'spp', debit: 0, credit: 600000, auxiliaryRut: '12.345.678-5', documentRef: 'REM 202511' }] },
+    { id: 'pag', date: '2026-12-05', status: 'Valido', lines: [{ accountId: 'spp', debit: 650000, credit: 0, auxiliaryRut: '12345678-5', documentRef: 'REM 202611' }, { accountId: 'bco', debit: 0, credit: 650000 }] },
+  ];
+  const sal = S.saldosDocumentos({ vouchers: vs, accounts: acc, lado: 'PAGAR', cuentaIds: ['spp'] });
+  ok('Pago de remuneraciones: saldo por trabajador y mes; el pago rebaja solo a quien se pagó; meses de distintos años no se mezclan',
+    sal.get(S.claveDoc('12345678-5', 'REM 202611'))!.saldo === 0 && sal.get(S.claveDoc('9876543-3', 'REM 202611'))!.saldo === 820000 && sal.get(S.claveDoc('12345678-5', 'REM 202511'))!.saldo === 600000);
+  const liq = readFileSync('src/components/LiquidacionSueldosView.tsx', 'utf8');
+  ok('Centralización de sueldos: líquido por pagar por trabajador; el redondeo nunca toca el líquido', /documentRef: refRem/.test(liq) && /gastoLine\.debit -= difference/.test(liq) && !/sueldosLine\.credit \+= difference/.test(liq));
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

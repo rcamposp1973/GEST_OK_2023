@@ -75,6 +75,7 @@ import RelacionadasPanel from './RelacionadasPanel';
 import CuentaPersonalView from './CuentaPersonalView';
 import AlertasView from './AlertasView';
 import RentabilidadProyectosView from './RentabilidadProyectosView';
+import PagoRemuneracionesView from './PagoRemuneracionesView';
 import { calcularAlertas } from '../utils/alertas';
 import MarcaFinanzas, { textoMarcaFinanzas } from './ui/MarcaFinanzas';
 import { StockKardexView } from './StockKardexView';
@@ -251,7 +252,7 @@ export default function CompanyAccountingDashboard({
       } catch { setUsuarioAgenteHabilitado(false); }
     })();
   }, [studyId, currentUserEmail]);
-  const [activeTab, setActiveTab] = useState<'gestRta' | 'rentaAnual' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'operativaComercial' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'alertas' | 'rentabilidadProyectos' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
+  const [activeTab, setActiveTab] = useState<'gestRta' | 'rentaAnual' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'operativaComercial' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'alertas' | 'rentabilidadProyectos' | 'pagoRemuneraciones' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
   const [auxSubTab, setAuxSubTab] = useState<'deudores' | 'acreedores'>('deudores');
   const [employeeSubTab, setEmployeeSubTab] = useState<'employees' | 'contracts' | 'attendance' | 'advances' | 'severance' | 'certificates'>('employees');
   const [payrollTab, setPayrollTab] = useState<'NOMINA' | 'LIQUIDACION_INDIVIDUAL' | 'LRD_DT' | 'PREVIRED' | 'PARAMETROS' | 'CONCEPTOS' | 'RELIQUIDACIONES'>('NOMINA');
@@ -9814,6 +9815,17 @@ export default function CompanyAccountingDashboard({
       {/* TAB: LIQUIDACIONES Y PREVIRED */}
       {pestanaViva('alertas') && <PestanaViva visible={activeTab === 'alertas'}>{(
         <AlertasView alertas={alertasEmpresa} onOpenModule={(id) => handleOpenModuleInTab(id as any)} />
+      )}</PestanaViva>}
+      {pestanaViva('pagoRemuneraciones') && <PestanaViva visible={activeTab === 'pagoRemuneraciones'}>{(
+        <PagoRemuneracionesView
+          studyId={studyId}
+          company={company}
+          vouchers={vouchers}
+          accounts={accounts}
+          sueldosPorPagarAccountId={(rcvParams as any)?.sueldosPorPagarAccountId}
+          onRegistrado={() => fetchData()}
+          onOpenVoucher={(id) => handleOpenVoucherModal(id)}
+        />
       )}</PestanaViva>}
       {pestanaViva('rentabilidadProyectos') && <PestanaViva visible={activeTab === 'rentabilidadProyectos'}>{(
         <RentabilidadProyectosView vouchers={vouchers} accounts={accounts} projects={projects} costCenters={costCenters} onOpenModule={(id) => handleOpenModuleInTab(id as any)} />

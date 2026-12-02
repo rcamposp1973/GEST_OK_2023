@@ -831,21 +831,27 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
       }
 
       // 2. CRÉDITOS (PASIVOS Y RETENCIONES)
+      // Líquido por pagar POR TRABAJADOR (su RUT y la remuneración del mes como documento): así Tesorería sabe a quién
+      // se le debe y cada transferencia rebaja exactamente lo suyo.
       if (totals.totalLiquido > 0) {
-        lines.push({
-          id: `line_${lineIndex++}`,
-          accountId: accSueldosPorPagar.id,
-          accountCode: accSueldosPorPagar.code,
-          accountName: accSueldosPorPagar.name,
-          
-          debit: 0,
-          credit: totals.totalLiquido,
-          gloss: `Sueldos Líquidos a Transferir ${periodStr}`,
-          auxiliaryRut: companyRut,
-          auxiliaryName: companyName,
-          documentType: 'REMUNERACIONES',
-          documentRef: periodStr
-        });
+        const refRem = `REM ${periodStr.replace('-', '')}`;
+        for (const slip of slipsForPeriod) {
+          const liquido = Math.round(slip.liquidoAPagar || 0);
+          if (liquido <= 0) continue;
+          lines.push({
+            id: `line_${lineIndex++}`,
+            accountId: accSueldosPorPagar.id,
+            accountCode: accSueldosPorPagar.code,
+            accountName: accSueldosPorPagar.name,
+            debit: 0,
+            credit: liquido,
+            gloss: `Líquido a pagar ${periodStr} · ${slip.employeeName}`,
+            auxiliaryRut: slip.employeeRut,
+            auxiliaryName: slip.employeeName,
+            documentType: 'REMUNERACIONES',
+            documentRef: refRem
+          });
+        }
       }
 
       if (totals.totalImpuestoUnico > 0) {
@@ -970,11 +976,11 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
       const totalCredit = lines.reduce((sum, l) => sum + (l.credit || 0), 0);
       const difference = totalDebit - totalCredit;
 
-      // Si existe una discrepancia por redondeo menor a $10, se ajusta en Sueldos por Pagar
+      // Redondeo menor a $10: va al gasto de remuneraciones, nunca al líquido de un trabajador (la liquidación manda)
       if (Math.abs(difference) > 0 && Math.abs(difference) < 10) {
-        const sueldosLine = accSueldosPorPagar && lines.find(l => l.accountId === accSueldosPorPagar.id);
-        if (sueldosLine) {
-          sueldosLine.credit += difference;
+        const gastoLine = accGastoSueldos && lines.find(l => l.accountId === accGastoSueldos.id && (l.debit || 0) > 0);
+        if (gastoLine) {
+          gastoLine.debit -= difference;
         }
       }
 
@@ -985,8 +991,8 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
         type: 'Traspaso',
         gloss: `Centralización Remuneraciones ${periodStr} - Nómina ${totals.totalEmployees} Trabajadores`,
         lines: lines,
-        totalDebit: totalDebit,
-        totalCredit: totalCredit
+        totalDebit: lines.reduce((sum, l) => sum + (l.debit || 0), 0),
+        totalCredit: lines.reduce((sum, l) => sum + (l.credit || 0), 0)
       };
 
       const newVoucherId = await onCentralizePayrollVoucher(voucherPayload, anteriores.map(v => v.id));

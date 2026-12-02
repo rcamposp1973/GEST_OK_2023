@@ -56,7 +56,8 @@ import ComprasView from './ComprasView';
 import VentasView from './VentasView';
 import { getNextVoucherNumber } from '../utils/voucherCounter';
 import { exigirCuadre } from '../utils/capaContable';
-import { leerDtesXml } from '../utils/dteXmlImport';
+import { separarDtesXml, idDteXml } from '../utils/dteXmlImport';
+import { claveDte, ordenarParaConservar, revisarDuplicados, documentoRcvDelXml } from '../utils/rcvDuplicados';
 import AgenteReclasificadorView from './AgenteReclasificadorView';
 import { getNaturaleza } from '../utils/ifrsClassification';
 import { GestRtaView } from './GestRtaView';
@@ -1122,14 +1123,8 @@ export default function CompanyAccountingDashboard({
         if (!boletasByPeriod[p]) boletasByPeriod[p] = [];
         boletasByPeriod[p].push(docItem);
       } else {
-        const isV = docItem.tipoRegistro === 'Venta';
-        const rawParty = isV ? (docItem.rutReceptor || docItem.rutEmisor) : docItem.rutEmisor;
-        const cleanParty = cleanRutForMatch(rawParty);
-        const cleanTipo = normalizeTipoDocCode(tDoc);
-        const cleanFol = cleanFolioNumber(fol);
-        const cleanPer = docItem.period || (docItem.fechaEmision ? docItem.fechaEmision.slice(0, 7) : '');
-        const key = `${docItem.tipoRegistro || 'Compra'}_${cleanParty}_${cleanTipo}_${cleanFol}_${cleanPer}`;
-
+        // Sin el período: la misma factura cargada en dos meses es un duplicado (manda el RCV)
+        const key = claveDte(docItem as any);
         if (!dtesByKey[key]) dtesByKey[key] = [];
         dtesByKey[key].push(docItem);
       }
@@ -1153,32 +1148,9 @@ export default function CompanyAccountingDashboard({
       }
     }
 
-    // 2. Deduplicación de todos los demás DTEs (Facturas de Compra, Facturas de Venta, Boletas de Honorarios, etc.)
+    // 2. Deduplicación de todos los demás DTEs: se muestra el contabilizado o, si no, el del RCV del SII
     for (const [_, group] of Object.entries(dtesByKey)) {
-      if (group.length > 1) {
-        const sorted = [...group].sort((a, b) => {
-          // Prioridad 1: conservar el que ya está contabilizado
-          const contB = (b.estadoContabilizado || b.voucherId) ? 1 : 0;
-          const contA = (a.estadoContabilizado || a.voucherId) ? 1 : 0;
-          if (contB !== contA) return contB - contA;
-
-          // Prioridad 2: conservar el que tiene RUT con formato estándar (con puntos)
-          const dotsB = ((b.rutEmisor?.includes('.') || false) || (b.rutReceptor?.includes('.') || false)) ? 1 : 0;
-          const dotsA = ((a.rutEmisor?.includes('.') || false) || (a.rutReceptor?.includes('.') || false)) ? 1 : 0;
-          if (dotsB !== dotsA) return dotsB - dotsA;
-
-          // Prioridad 3: más reciente
-          const dB = (b.createdAt || b.fechaEmision || '');
-          const dA = (a.createdAt || a.fechaEmision || '');
-          return dB.localeCompare(dA);
-        });
-
-        const keepDoc = sorted[0];
-        const toDelete = sorted.slice(1);
-        toDelete.forEach(d => obsoleteIds.add(d.id));
-
-        // Solo se ocultan en pantalla; no se borra nada automáticamente.
-      }
+      if (group.length > 1) ordenarParaConservar(group).slice(1).forEach(d => obsoleteIds.add(d.id));
     }
 
     return docs.filter(d => !obsoleteIds.has(d.id));
@@ -1667,7 +1639,9 @@ export default function CompanyAccountingDashboard({
           const exTipo = normalizeTipoDocCode(ex.tipoDoc || (ex as any).tipoDocumento);
           const exFol = cleanFolioNumber(ex.folio);
           const exPeriod = ex.period || (ex.fechaEmision ? ex.fechaEmision.slice(0, 7) : '');
-          return cleanExParty === cleanItemRut && exTipo === itemTipo && exFol === itemFol && (exPeriod === itemPeriod || !exPeriod || !itemPeriod);
+          // El folio no se repite para un mismo emisor y tipo: se compara sin el mes (si cambió de mes, manda el RCV)
+          void exPeriod; void itemPeriod;
+          return cleanExParty === cleanItemRut && exTipo === itemTipo && exFol === itemFol;
         });
 
         if (existingDoc) {
@@ -3134,60 +3108,24 @@ export default function CompanyAccountingDashboard({
       const snap = await getDocs(collection(companyRef, 'rcvDocuments'));
       const allDocs = snap.docs.map(d => ({ ...d.data(), id: d.id } as RCVDocument));
       
-      const obsoleteIds = new Set<string>();
-      const dtesByKey: Record<string, RCVDocument[]> = {};
-
-      for (const docItem of allDocs) {
-        const isVenta = docItem.tipoRegistro === 'Venta' || !docItem.tipoRegistro;
-        const tDoc = String(docItem.tipoDoc || (docItem as any).tipoDocumento || '');
-        const fol = String(docItem.folio || '');
-        const nom = String(docItem.nombreTipoDoc || '').toLowerCase();
-        const isBoletaResumen = isVenta && (tDoc === '39' || tDoc === '41' || fol.includes('RESUMEN') || docItem.isBoletaResumen || nom.includes('boleta'));
-
-        if (!isBoletaResumen) {
-          const rawParty = isVenta ? (docItem.rutReceptor || docItem.rutEmisor) : docItem.rutEmisor;
-          const cleanParty = cleanRutForMatch(rawParty);
-          const cleanTipo = normalizeTipoDocCode(tDoc);
-          const cleanFol = cleanFolioNumber(fol);
-          const cleanPer = docItem.period || (docItem.fechaEmision ? docItem.fechaEmision.slice(0, 7) : '');
-          const key = `${docItem.tipoRegistro || 'Compra'}_${cleanParty}_${cleanTipo}_${cleanFol}_${cleanPer}`;
-
-          if (!dtesByKey[key]) dtesByKey[key] = [];
-          dtesByKey[key].push(docItem);
-        }
+      // Misma factura en distintos meses = duplicado; se conserva el contabilizado o el del RCV del SII.
+      // Si hay más de uno contabilizado no se borra nada: se informa para revisarlo.
+      const esResumen = (d: RCVDocument) => {
+        const isVenta = d.tipoRegistro === 'Venta' || !d.tipoRegistro;
+        const tDoc = String(d.tipoDoc || (d as any).tipoDocumento || '');
+        return isVenta && (tDoc === '39' || tDoc === '41' || String(d.folio || '').includes('RESUMEN') || !!d.isBoletaResumen || String(d.nombreTipoDoc || '').toLowerCase().includes('boleta'));
+      };
+      const revision = revisarDuplicados(allDocs, esResumen);
+      const obsoleteIds = new Set<string>(revision.sobran);
+      if (obsoleteIds.size > 0 && !window.confirm(`Se encontraron ${obsoleteIds.size} documento(s) duplicado(s) (la misma factura cargada en otro mes o dos veces). Se conservará el contabilizado o el que viene del RCV del SII.\n\n¿Eliminar los duplicados?`)) {
+        setLoading(false);
+        return;
       }
-
-      for (const [_, group] of Object.entries(dtesByKey)) {
-        if (group.length > 1) {
-          const sorted = [...group].sort((a, b) => {
-            const contB = (b.estadoContabilizado || b.voucherId) ? 1 : 0;
-            const contA = (a.estadoContabilizado || a.voucherId) ? 1 : 0;
-            if (contB !== contA) return contB - contA;
-
-            const dotsB = ((b.rutEmisor?.includes('.') || false) || (b.rutReceptor?.includes('.') || false)) ? 1 : 0;
-            const dotsA = ((a.rutEmisor?.includes('.') || false) || (a.rutReceptor?.includes('.') || false)) ? 1 : 0;
-            if (dotsB !== dotsA) return dotsB - dotsA;
-
-            const dB = (b.createdAt || b.fechaEmision || '');
-            const dA = (a.createdAt || a.fechaEmision || '');
-            return dB.localeCompare(dA);
-          });
-
-          const keepDoc = sorted[0];
-          const toDelete = sorted.slice(1);
-          toDelete.forEach(d => obsoleteIds.add(d.id));
-
-          await Promise.all(toDelete.map(d => deleteDoc(doc(companyRef, 'rcvDocuments', d.id))));
-
-          const formattedEmisor = keepDoc.rutEmisor ? formatRut(keepDoc.rutEmisor) : keepDoc.rutEmisor;
-          const formattedReceptor = keepDoc.rutReceptor ? formatRut(keepDoc.rutReceptor) : keepDoc.rutReceptor;
-          if (formattedEmisor !== keepDoc.rutEmisor || formattedReceptor !== keepDoc.rutReceptor) {
-            await updateDoc(doc(companyRef, 'rcvDocuments', keepDoc.id), {
-              rutEmisor: formattedEmisor,
-              rutReceptor: formattedReceptor
-            });
-          }
-        }
+      await Promise.all([...obsoleteIds].map(id => deleteDoc(doc(companyRef, 'rcvDocuments', id))));
+      if (revision.conflictos.length > 0) {
+        alert(`Atención: ${revision.conflictos.length} documento(s) aparecen contabilizados más de una vez y NO se tocaron:\n\n` +
+          revision.conflictos.slice(0, 10).map(g => `${g[0].tipoRegistro} tipo ${g[0].tipoDoc} folio ${g[0].folio}: períodos ${g.map(x => x.period).join(', ')}`).join('\n') +
+          `\n\nRevisa sus comprobantes antes de eliminar uno.`);
       }
 
       await fetchData();
@@ -3966,6 +3904,57 @@ export default function CompanyAccountingDashboard({
     setTimeout(() => setAvisoXml(''), 15000);
   };
 
+  // Cargar XML de un facturador externo. MANDA EL RCV: cada XML se asocia a su documento del RCV (por RUT, tipo y folio,
+  // sin mirar el mes) y toma el mes del RCV; nunca crea documentos en el RCV. El XML queda guardado para verlo con "Ver".
+  const cargarXmlFacturador = async (archivos: File[]) => {
+    try {
+      setLoading(true);
+      const snapRcv = await getDocs(collection(companyRef, 'rcvDocuments'));
+      const rcv = snapRcv.docs.map(d => ({ ...(d.data() as any), id: d.id } as RCVDocument));
+      const asociados: Record<string, number> = {};
+      const sinRcv: string[] = [];
+      const ajenos: string[] = [];
+      let guardados = 0;
+      for (const f of archivos) {
+        const dtes = separarDtesXml(await f.text(), company.rut || '');
+        for (const x of dtes) {
+          if (!x.lado) { ajenos.push(`${f.name} folio ${x.folio}`); continue; }
+          const tipoRegistro = x.lado === 'EMITIDO' ? 'Venta' : 'Compra';
+          const enRcv = documentoRcvDelXml(rcv, { tipoRegistro, rutEmisor: x.rutEmisor, rutReceptor: x.rutReceptor, tipoDoc: x.tipo, folio: x.folio });
+          const periodo = enRcv?.period || x.fecha.slice(0, 7);
+          await setDoc(doc(companyRef, 'dteXml', idDteXml(x.rutEmisor, x.tipo, x.folio)), {
+            xml: x.xml, tipo: x.tipo, folio: x.folio.replace(/[^0-9]/g, ''), fecha: x.fecha,
+            rutEmisor: x.rutEmisor, razonEmisor: x.razonEmisor, rutReceptor: x.rutReceptor, razonReceptor: x.razonReceptor,
+            total: x.total, nroResol: x.nroResol, fchResol: x.fchResol, lado: x.lado,
+            period: periodo, origen: 'FACTURADOR_EXTERNO', cargadoEn: new Date().toISOString(),
+            ...(enRcv ? { rcvDocId: enRcv.id, sinRcv: false } : { sinRcv: true }),
+          }, { merge: true });
+          guardados++;
+          if (enRcv) asociados[periodo] = (asociados[periodo] || 0) + 1;
+          else sinRcv.push(`${tipoRegistro} tipo ${x.tipo} folio ${x.folio} (${x.fecha.split('-').reverse().join('-')})`);
+        }
+      }
+      const porMes = Object.entries(asociados).sort().map(([p, n]) => `• ${p}: ${n}`).join('\n');
+      alert(`XML cargados: ${guardados}.\n\n` +
+        (porMes ? `Asociados a su documento del RCV (en el mes del RCV):\n${porMes}\n\n` : '') +
+        (sinRcv.length ? `Sin documento en el RCV (${sinRcv.length}): el XML queda guardado, pero no se agrega al RCV. Carga o sincroniza el RCV de ese mes y se verá con "Ver".\n${sinRcv.slice(0, 10).join('\n')}${sinRcv.length > 10 ? '\n…' : ''}\n\n` : '') +
+        (ajenos.length ? `No son de esta empresa (${ajenos.length}): ${ajenos.slice(0, 5).join(', ')}${ajenos.length > 5 ? '…' : ''}\n\n` : '') +
+        (guardados ? 'Cada documento se ve con el botón "Ver" junto a su folio en el RCV.' : 'No se encontraron documentos DTE en los archivos.'));
+      // Restos de cargas anteriores: la misma factura creada desde el XML en otro mes
+      const restos = rcv.filter(d => (d as any).origenDocumento === 'FACTURADOR_EXTERNO' && !(d.estadoContabilizado || d.voucherId)
+        && rcv.some(o => o.id !== d.id && (o as any).origenDocumento !== 'FACTURADOR_EXTERNO' && claveDte(o as any) === claveDte(d as any)));
+      if (restos.length && window.confirm(`Una carga anterior de XML creó ${restos.length} documento(s) que ya están en el RCV en otro mes (${[...new Set(restos.map(r => r.period))].sort().join(', ')}). No están contabilizados.\n\n¿Eliminar esas copias? El documento del RCV no se toca.`)) {
+        await Promise.all(restos.map(r => deleteDoc(doc(companyRef, 'rcvDocuments', r.id))));
+        logAuditEvent({ userId: auth.currentUser?.uid || 'anon', userEmail: auth.currentUser?.email || '', studyId, companyId: company.id, action: 'ELIMINAR', module: 'RCV', details: `Copias de XML eliminadas (ya estaban en el RCV): ${restos.length}` } as any);
+      }
+      await fetchData();
+    } catch (err: any) {
+      alert('No se cargaron los XML: ' + (err?.message || err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // Ver la versión impresa del DTE (XML descargado del SII y guardado en dteXml) desde la fila del RCV
   const verXmlDocumentoRcv = async (docItem: any, rutEmisor: string) => {
     const limpio = String(rutEmisor || '').replace(/[^0-9kK]/g, '');
@@ -3978,7 +3967,7 @@ export default function CompanyAccountingDashboard({
       if (!snap.exists()) {
         ventana?.close();
         const lado = docItem.tipoRegistro === 'Venta' ? 'Documentos emitidos (XML)' : 'Documentos recibidos (XML)';
-        alert(`Este documento aún no está descargado desde el SII.\n\nAbre "${lado}" en el RCV del mes de emisión (${String(docItem.fechaEmision || '').slice(0, 7)}) y pulsa "Descargar desde el SII". Luego vuelve a pulsar "Ver".`);
+        alert(`Este documento aún no tiene su XML en Gest_OK.\n\nSi lo emitió el facturador gratuito del SII: abre "${lado}" en el RCV del mes de emisión (${String(docItem.fechaEmision || '').slice(0, 7)}) y pulsa "Descargar desde el SII".\nSi viene de otro facturador: cárgalo con "Cargar XML de facturador". Luego vuelve a pulsar "Ver".`);
         return;
       }
       const g = { id: snap.id, ...(snap.data() as any) };
@@ -6796,7 +6785,7 @@ export default function CompanyAccountingDashboard({
               <div className="pt-3.5">
                 <label
                   className="cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs px-3 py-2 rounded-lg border border-slate-300 transition-all flex items-center gap-1.5"
-                  title="Cargar archivos XML de DTE emitidos o recibidos desde cualquier facturador autorizado (Bsale, Nubox, Haulmer, SimpleFactura, portal SII...)"
+                  title="Cargar los XML de DTE emitidos o recibidos de cualquier facturador (Bsale, Nubox, Haulmer, SimpleFactura...). Cada XML se asocia a su documento del RCV, en el mes del RCV, y se ve con el botón Ver. No agrega documentos al RCV."
                 >
                   <span>Cargar XML de facturador</span>
                   <input
@@ -6809,17 +6798,7 @@ export default function CompanyAccountingDashboard({
                       e.target.value = '';
                       if (archivos.length === 0) return;
                       if (isReadOnly) { alert('Modo Solo Lectura: no puede cargar documentos.'); return; }
-                      const nombreFacturador = (window.prompt('¿Con qué facturador se emitieron? (opcional, ej: Bsale, Nubox, Haulmer)') || '').trim();
-                      const docs: Omit<RCVDocument, 'id'>[] = [];
-                      const omitidos: string[] = [];
-                      for (const f of archivos) {
-                        const r = leerDtesXml(await f.text(), company.rut || '', nombreFacturador || undefined);
-                        docs.push(...r.documentos);
-                        r.omitidos.forEach(o => omitidos.push(`${f.name} folio ${o.folio}: ${o.motivo}`));
-                      }
-                      if (docs.length > 0) await processImportBatch(docs);
-                      if (omitidos.length > 0) alert(`Documentos NO cargados (${omitidos.length}):\n\n` + omitidos.slice(0, 15).join('\n'));
-                      else if (docs.length === 0) alert('No se encontraron documentos DTE en los archivos.');
+                      await cargarXmlFacturador(archivos);
                     }}
                   />
                 </label>

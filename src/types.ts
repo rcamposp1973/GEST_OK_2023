@@ -357,6 +357,8 @@ export interface Auxiliary {
   banco?: string;
   tipoCuenta?: 'Corriente' | 'Vista' | 'Ahorro' | 'RUT';
   numeroCuenta?: string;
+  /** Parte relacionada (NIC 24): tipo de relación con la empresa. Sin este campo, no es relacionada. */
+  relacionada?: { tipo: 'MATRIZ' | 'FILIAL' | 'COLIGADA' | 'MISMA_CONTROLADORA' | 'SOCIO' | 'DIRECTOR' | 'FAMILIAR' | 'OTRA'; desde?: string; nota?: string } | null;
   estado: 'Activo' | 'Inactivo';
   email?: string;
   phone?: string;

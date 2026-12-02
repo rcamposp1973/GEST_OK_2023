@@ -134,3 +134,25 @@ export function revisarMaestro(auxiliares: Auxiliary[], empleados: Employee[], r
   }
   return { fichas: auxiliares.length, duplicados, dvInvalidos, trabajadoresFuera, contrapartesFuera: [...faltan.values()].sort((a, b) => b.documentos - a.documentos) };
 }
+
+/** Marca (o desmarca, con null) una ficha del maestro como parte relacionada. */
+export async function marcarRelacionada(ctx: ContextoMaestro, auxiliarId: string, relacion: Auxiliary['relacionada']): Promise<void> {
+  const ref = doc(db, 'studies', ctx.studyId, 'companies', ctx.companyId, 'auxiliaries', auxiliarId);
+  await setDoc(ref, { relacionada: relacion || null, lastModifiedBy: auth.currentUser?.uid || 'sistema', lastModifiedAt: new Date().toISOString() }, { merge: true });
+}
+
+/** Empresas del mismo estudio (para enlazar una relacionada con su propia contabilidad en Gest_OK). */
+export async function empresasDelEstudio(studyId: string): Promise<{ id: string; name: string; rut: string }[]> {
+  const sn = await getDocs(collection(db, 'studies', studyId, 'companies'));
+  return sn.docs.map(d => ({ id: d.id, name: String((d.data() as any).name || (d.data() as any).razonSocial || ''), rut: String((d.data() as any).rut || '') }));
+}
+
+/** Comprobantes y plan de cuentas de otra empresa del estudio (sólo lectura), para cuadrar saldos con ella. */
+export async function contabilidadDeOtraEmpresa(studyId: string, companyId: string) {
+  const base = doc(db, 'studies', studyId, 'companies', companyId);
+  const [v, a] = await Promise.all([getDocs(collection(base, 'vouchers')), getDocs(collection(base, 'chartOfAccounts'))]);
+  return {
+    vouchers: v.docs.map(d => ({ ...(d.data() as any), id: d.id })),
+    accounts: a.docs.map(d => ({ ...(d.data() as any), id: d.id })),
+  };
+}

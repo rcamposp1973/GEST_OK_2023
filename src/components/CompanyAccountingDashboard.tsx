@@ -70,6 +70,7 @@ import { registrarAsiento, actualizarAsiento, anularAsiento, reactivarAsiento, e
 import { asegurarEnMaestro } from '../servicios/maestroRut';
 import MaestroRutPanel from './MaestroRutPanel';
 import EstadoCuentaRutPanel from './EstadoCuentaRutPanel';
+import RelacionadasPanel from './RelacionadasPanel';
 import CuentaPersonalView from './CuentaPersonalView';
 import MarcaFinanzas, { textoMarcaFinanzas } from './ui/MarcaFinanzas';
 import { StockKardexView } from './StockKardexView';
@@ -6064,6 +6065,7 @@ export default function CompanyAccountingDashboard({
         <div className="space-y-4">
           <MaestroRutPanel studyId={studyId} companyId={company.id} companyRut={company.rut} auxiliares={auxiliaries} empleados={employees} rcv={rcvDocuments} onActualizado={() => fetchData()} />
           <EstadoCuentaRutPanel vouchers={vouchers} accounts={accounts} auxiliares={auxiliaries} />
+          <RelacionadasPanel studyId={studyId} companyId={company.id} companyRut={company.rut} auxiliares={auxiliaries} vouchers={vouchers} accounts={accounts} rcv={rcvDocuments} onActualizado={() => fetchData()} />
           <AuxiliariesGrid
             studyId={studyId}
             companyId={company.id}

@@ -790,4 +790,17 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok('Estado por RUT: documentos pendientes con su vencimiento; respeta la fecha de corte y omite anulados', r.cuentas[0].documentos[0].ref === '501' && r.cuentas[0].documentos[0].vencimiento === '2026-12-02' && I.informePorRut(vs, acc, '76000000-1').porCobrar === 100000);
   ok('Estado por RUT: lista de RUT que son cliente y proveedor a la vez', I.rutsConDosLados(vs, acc).length === 1);
 }
+{ // Base común: partes relacionadas (NIC 24) y cuadratura entre sociedades del estudio
+  const R = await import('../src/utils/relacionadas');
+  const rcv: any[] = [
+    { tipoRegistro: 'Venta', tipoDoc: '33', rutEmisor: '77.710.929-4', rutReceptor: '76.000.000-1', fechaEmision: '2026-03-10', montoTotal: 119000 },
+    { tipoRegistro: 'Venta', tipoDoc: '61', rutEmisor: '77.710.929-4', rutReceptor: '760000001', fechaEmision: '2026-03-20', montoTotal: 19000 },
+    { tipoRegistro: 'Compra', tipoDoc: '33', rutEmisor: '76.000.000-1', fechaEmision: '2026-04-01', montoTotal: 50000 },
+    { tipoRegistro: 'Compra', tipoDoc: '33', rutEmisor: '76.000.000-1', fechaEmision: '2025-12-31', montoTotal: 99999 },
+  ];
+  const t = R.transaccionesConRelacionada(rcv, '76.000.000-1', '2026-01-01', '2026-12-31');
+  ok('Relacionadas: ventas y compras del período con la relacionada (notas de crédito aparte)', t.ventas === 119000 && t.notasVentas === 19000 && t.compras === 50000 && t.documentos === 3);
+  const c = R.cuadrarConRelacionada({ porCobrar: 100000, porPagar: 50000 } as any, { porCobrar: 50000, porPagar: 90000 } as any);
+  ok('Relacionadas: cuadratura (lo por cobrar en una = lo por pagar en la otra)', !c.cuadra && c.difCobrar === 10000 && c.difPagar === 0 && R.cuadrarConRelacionada({ porCobrar: 5, porPagar: 0 } as any, { porCobrar: 0, porPagar: 5 } as any).cuadra);
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

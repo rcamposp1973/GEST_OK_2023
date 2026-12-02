@@ -608,4 +608,10 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const dash = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
   ok('RCV: XML sin documento en el RCV y documentos sin XML quedan pendientes y se resuelven solos', /XML esperan su documento en el RCV/.test(dash) && /documento\(s\) de este mes sin XML/.test(dash) && /\[\.\.\.xmlIds\]\.filter\(id => !idsRcv\.has\(id\)\)/.test(dash));
 }
+{ // Descontabilizar una factura pagada
+  const dash = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
+  const ana = readFileSync('src/components/AnalisisCuentasView.tsx', 'utf8');
+  ok('Descontabilizar: deshace los pareos de los comprobantes eliminados y no toca pagos ni conciliación', /pareosQuitados\+\+/.test(dash) && /Los pagos y su conciliación bancaria no se tocaron/.test(dash));
+  ok('Análisis de cuentas: ignora pareos con comprobantes eliminados o anulados', /if \(m\.matchedLines\.some\(l => !vivos\.has\(l\.voucherId\)\)\) return;/.test(ana));
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

@@ -775,4 +775,19 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const l = V.sanitizeVoucherLine({ accountId: 'cp', accountCode: '1105001', accountName: 'Anticipos', debit: 1, credit: 0, auxiliaryRut: '1-9', documentType: 'PRE', documentRef: 'PRE-1', dueDate: '2026-12-31' } as any, { id: 'cp', code: '1105001', name: 'Anticipos' } as any);
   ok('Cuenta personal: el análisis del documento (RUT, número, vencimiento) no se pierde al grabar', l.auxiliaryRut === '1-9' && l.documentRef === 'PRE-1' && (l as any).dueDate === '2026-12-31');
 }
+{ // Base común: estado de cuenta por RUT (cliente y proveedor juntos, sin compensar)
+  const I = await import('../src/utils/informeRut');
+  const acc: any[] = [{ id: 'cli', code: '1103001', name: 'Clientes', type: 'Activo' }, { id: 'pro', code: '2101001', name: 'Proveedores', type: 'Pasivo' }, { id: 'vta', code: '4101', name: 'Ventas', type: 'Ingreso' }];
+  const L = (accountId: string, debit: number, credit: number, extra: any = {}) => ({ accountId, accountCode: '', accountName: '', debit, credit, ...extra });
+  const vs: any[] = [
+    { id: '1', voucherNumber: 1, date: '2026-11-02', status: 'Valido', lines: [L('cli', 119000, 0, { auxiliaryRut: '76.000.000-1', auxiliaryName: 'Mixta SpA', documentType: '33', documentRef: '501', dueDate: '2026-12-02' }), L('vta', 0, 119000)] },
+    { id: '2', voucherNumber: 2, date: '2026-11-05', status: 'Valido', lines: [L('vta', 50000, 0), L('pro', 0, 50000, { auxiliaryRut: '760000001', documentType: '33', documentRef: '88' })] },
+    { id: '3', voucherNumber: 3, date: '2026-11-20', status: 'Anulado', lines: [L('cli', 0, 119000, { auxiliaryRut: '76.000.000-1', documentType: '33', documentRef: '501' }), L('vta', 119000, 0)] },
+    { id: '4', voucherNumber: 4, date: '2026-12-10', status: 'Valido', lines: [L('cli', 0, 19000, { auxiliaryRut: '76.000.000-1', documentType: '33', documentRef: '501' }), L('vta', 19000, 0)] },
+  ];
+  const r = I.informePorRut(vs, acc, '76.000.000-1', '2026-11-30');
+  ok('Estado por RUT: las dos cuentas juntas, por cobrar y por pagar separados (sin compensar)', r.cuentas.length === 2 && r.porCobrar === 119000 && r.porPagar === 50000 && r.netoInformativo === 69000 && r.nombre === 'Mixta SpA');
+  ok('Estado por RUT: documentos pendientes con su vencimiento; respeta la fecha de corte y omite anulados', r.cuentas[0].documentos[0].ref === '501' && r.cuentas[0].documentos[0].vencimiento === '2026-12-02' && I.informePorRut(vs, acc, '76000000-1').porCobrar === 100000);
+  ok('Estado por RUT: lista de RUT que son cliente y proveedor a la vez', I.rutsConDosLados(vs, acc).length === 1);
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

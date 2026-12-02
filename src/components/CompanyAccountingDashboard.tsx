@@ -69,6 +69,7 @@ import { crearComprobante, reversarLineas, type ContextoContable } from '../util
 import { registrarAsiento, actualizarAsiento, anularAsiento, reactivarAsiento, eliminarAsientos, exigirPeriodosAbiertos } from '../servicios/finanzas';
 import { asegurarEnMaestro } from '../servicios/maestroRut';
 import MaestroRutPanel from './MaestroRutPanel';
+import EstadoCuentaRutPanel from './EstadoCuentaRutPanel';
 import CuentaPersonalView from './CuentaPersonalView';
 import MarcaFinanzas, { textoMarcaFinanzas } from './ui/MarcaFinanzas';
 import { StockKardexView } from './StockKardexView';
@@ -6062,6 +6063,7 @@ export default function CompanyAccountingDashboard({
       {pestanaViva('auxiliaries') && <PestanaViva visible={activeTab === 'auxiliaries'}>{(
         <div className="space-y-4">
           <MaestroRutPanel studyId={studyId} companyId={company.id} companyRut={company.rut} auxiliares={auxiliaries} empleados={employees} rcv={rcvDocuments} onActualizado={() => fetchData()} />
+          <EstadoCuentaRutPanel vouchers={vouchers} accounts={accounts} auxiliares={auxiliaries} />
           <AuxiliariesGrid
             studyId={studyId}
             companyId={company.id}

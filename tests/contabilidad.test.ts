@@ -684,4 +684,15 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok('Carga RCV: fila sin RUT válido o sin folio no se carga; el folio nunca se inventa', /rechazadas\.push\(`fila \$\{i \+ 1\}: RUT/.test(dash) && !/\|\| String\(readCount\)/.test(dash));
   ok('Depurar: ofrece eliminar registros con RUT de relleno no contabilizados', /RUT de relleno/.test(dash));
 }
+{ // RCV: botón Ver solo con XML y filtros de la grilla
+  const dash = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
+  const portal = readFileSync('api/sii/portal.ts', 'utf8');
+  ok('RCV: el botón Ver aparece solo si el documento tiene su XML guardado', /\{tieneXmlFila\(docItem\) && \(/.test(dash) && !/\{TIPOS_DTE_CON_XML\.has\(String\(docItem\.tipoDoc\)\) && \(\s*<button type="button" onClick=\{\(\) => verXmlDocumentoRcv/.test(dash));
+  ok('RCV: el índice de XML se actualiza al cargar XML y al descargar del SII', /collection\('indices'\)\.doc\('dteXml'\)/.test(portal) && /doc\(companyRef, 'indices', 'dteXml'\), \{ ids: nuevosIdx \}/.test(dash));
+  ok('RCV: la grilla y "seleccionar todo" usan los mismos filtros', (dash.match(/\.filter\(pasaFiltrosRcv\)/g) || []).length === 3);
+}
+{ // XML ↔ RCV pendientes en ambos sentidos
+  const dash = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
+  ok('RCV: XML sin documento en el RCV y documentos sin XML quedan pendientes y se resuelven solos', /XML esperan su documento en el RCV/.test(dash) && /documento\(s\) de este mes sin XML/.test(dash) && /\[\.\.\.xmlIds\]\.filter\(id => !idsRcv\.has\(id\)\)/.test(dash));
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

@@ -840,4 +840,31 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const vista = readFileSync('src/components/ActivoFijoView.tsx', 'utf8');
   ok('PPE: la pantalla contabiliza según el criterio y reemplaza el comprobante del ejercicio', /depreciacionContable\(c, criterioLibros\)/.test(vista) && /onCentralizeVoucher\(voucher as any, anteriores\.map/.test(vista) && !/new Date\(asset\.acquisitionDate\)/.test(vista));
 }
+{ // Operaciones: costo de ventas automático (PMP) y aviso de compra
+  const K = await import('../src/utils/costoVentas');
+  ok('Costo de ventas: PMP ponderado con cada compra (y con stock en cero manda la compra)', K.nuevoPmp(10, 1000, 10, 1200) === 1100 && K.nuevoPmp(0, 900, 5, 1300) === 1300 && K.nuevoPmp(3, 1000, 0, 5000) === 1000);
+  const acc: any[] = [{ id: 'cv', code: '510101', name: 'Costo de ventas' }, { id: 'ex', code: '110601', name: 'Mercaderías' }, { id: 'cv2', code: '510102', name: 'Costo repuestos' }];
+  const prods: any[] = [{ id: 'p1', name: 'Tornillo' }, { id: 'p2', name: 'Filtro', costOfGoodsAccountId: 'cv2' }];
+  const ls: any[] = [
+    { productId: 'p1', type: 'PRODUCT', quantity: 3, unitCostNeto: 333.33 },
+    { productId: 'p1', type: 'PRODUCT', quantity: 1, unitCostNeto: 100 },
+    { productId: 'p2', type: 'PRODUCT', quantity: 2, unitCostNeto: 5000 },
+    { productId: 's1', type: 'SERVICE', quantity: 1, unitCostNeto: 99999 },
+  ];
+  const cl = K.lineasCostoVentas(ls, prods, { costoVentasAccountId: 'cv', inventarioAccountId: 'ex' }, acc, 'Factura #10');
+  const deb = cl.reduce((t, l) => t + l.debit, 0), cre = cl.reduce((t, l) => t + l.credit, 0);
+  ok('Costo de ventas: agrupa por cuentas (producto o parámetros), pesos enteros y cuadrado; servicios no tienen costo', cl.length === 4 && deb === 11100 && cre === deb && cl[0].debit === 1100 && cl[2].accountId === 'cv2' && cl.every(l => Number.isInteger(l.debit) && Number.isInteger(l.credit)));
+  let sinCuenta = false; try { K.lineasCostoVentas(ls, prods, { inventarioAccountId: 'ex' }, acc, 'x'); } catch (e: any) { sinCuenta = /no inventa cuentas/.test(e.message) && /Tornillo/.test(e.message); }
+  ok('Costo de ventas: sin cuenta de costo no contabiliza (no se inventa, dice qué producto)', sinCuenta && K.costoTotal(ls) === 11100);
+  const bajos = K.productosBajoMinimo([
+    { id: 'a', name: 'A', type: 'PRODUCT', currentStock: 2, minStock: 5 },
+    { id: 'b', name: 'B', type: 'PRODUCT', currentStock: 5, minStock: 5 },
+    { id: 'c', name: 'C', type: 'PRODUCT', currentStock: 9, minStock: 5 },
+    { id: 'd', name: 'D', type: 'PRODUCT', currentStock: 0, minStock: 0 },
+    { id: 'e', name: 'E', type: 'SERVICE', currentStock: 0, minStock: 3 },
+  ] as any);
+  ok('Aviso de compra: productos en o bajo el mínimo, el más urgente primero', bajos.length === 2 && bajos[0].id === 'a' && bajos[1].id === 'b');
+  const vista = readFileSync('src/components/OperativaComercialView.tsx', 'utf8');
+  ok('Operativa comercial: ninguna cuenta "por si acaso" (accounts[0]) en los asientos', !/\|\|\s*accounts\[0\]/.test(vista));
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

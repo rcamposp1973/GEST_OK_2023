@@ -66,7 +66,8 @@ import { RentaAnualView } from './RentaAnualView';
 import { validarNaturalezaParametros } from '../utils/validarParametros';
 import { puedeUsarAgente, AGENTE_FASE_PILOTO } from '../utils/agenteAcceso';
 import { crearComprobante, reversarLineas, type ContextoContable } from '../utils/capaContable';
-import { registrarAsiento, actualizarAsiento, anularAsiento, reactivarAsiento, eliminarAsientos, exigirPeriodosAbiertos } from '../servicios/finanzas';
+import { nuevoPmp } from '../utils/costoVentas';
+import { registrarAsiento, registrarAsientos, actualizarAsiento, anularAsiento, reactivarAsiento, eliminarAsientos, exigirPeriodosAbiertos } from '../servicios/finanzas';
 import { asegurarEnMaestro } from '../servicios/maestroRut';
 import MaestroRutPanel from './MaestroRutPanel';
 import EstadoCuentaRutPanel from './EstadoCuentaRutPanel';
@@ -461,9 +462,9 @@ export default function CompanyAccountingDashboard({
   const alertasEmpresa = useMemo(() => {
     try {
       const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-      return calcularAlertas({ hoy, vouchers, rcv: rcvDocuments, slips: payrollSlips, auxiliares: auxiliaries, empleados: employees, companyRut: company.rut, cuentaPersonalId: (rcvParams as any)?.anticiposPersonalAccountId });
+      return calcularAlertas({ hoy, vouchers, rcv: rcvDocuments, slips: payrollSlips, auxiliares: auxiliaries, empleados: employees, companyRut: company.rut, cuentaPersonalId: (rcvParams as any)?.anticiposPersonalAccountId, productos: products });
     } catch { return []; }
-  }, [vouchers, rcvDocuments, payrollSlips, auxiliaries, employees, company.rut, rcvParams]);
+  }, [vouchers, rcvDocuments, payrollSlips, auxiliaries, employees, company.rut, rcvParams, products]);
   const [inventoryMovements, setInventoryMovements] = useState<InventoryMovement[]>([]);
   const [customAnalysisItems, setCustomAnalysisItems] = useState<CustomAnalysisTableItem[]>([]);
 
@@ -622,23 +623,35 @@ export default function CompanyAccountingDashboard({
     }
 
     try {
-      // 1. Guardar documento comercial
-      const docPayload = {
+      // 1. Comprobantes primero y en UNA operación: Finanzas valida todos; si uno no cumple, no se graba nada
+      const pedidos = vouchersToCreate.map(v => {
+        const { id: _sinId, voucherNumber: _sinNumero, ...resto } = v as any;
+        return { comprobante: { ...resto, lines: sanitizeVoucherLines(v.lines || [], accounts), creationMode: 'AUTOMATICO' as const, createdAt: new Date().toISOString() } };
+      });
+      const registrados = await registrarAsientos({ studyId, companyId: company.id, maxNumeroLocal: vouchers.reduce((m, x) => Math.max(m, x.voucherNumber || 0), 0) }, pedidos);
+      const idReal = new Map<string, string>();
+      vouchersToCreate.forEach((v, i) => idReal.set(v.id, registrados[i].id));
+
+      // 2. Documento comercial, enlazado a los comprobantes reales
+      const docPayload: any = {
         ...docData,
         createdAt: docData.createdAt || new Date().toISOString()
       };
+      if (docPayload.voucherIdVentaCompra) docPayload.voucherIdVentaCompra = idReal.get(docPayload.voucherIdVentaCompra) || docPayload.voucherIdVentaCompra;
+      if (docPayload.voucherIdCostoVentas) docPayload.voucherIdCostoVentas = idReal.get(docPayload.voucherIdCostoVentas) || docPayload.voucherIdCostoVentas;
       const savedDocRef = await addDoc(collection(companyRef, 'commercialDocuments'), docPayload);
 
-      // 2. Guardar movimientos de inventario y actualizar stock/PMP en productos
+      // 3. Movimientos de inventario; stock por bodega y costo promedio ponderado (PMP) en el producto
+      const voucherStock = docPayload.voucherIdCostoVentas || docPayload.voucherIdVentaCompra;
       for (const mov of movements) {
         const movPayload = {
           ...mov,
           documentId: savedDocRef.id,
+          ...(voucherStock ? { voucherId: voucherStock } : {}),
           createdAt: mov.createdAt || new Date().toISOString()
         };
         await addDoc(collection(companyRef, 'inventoryMovements'), movPayload);
 
-        // Actualizar maestro de productos con nuevo stock, desglose por bodega y costo PMP
         if (mov.productId) {
           const productRef = doc(companyRef, 'products', mov.productId);
           const productSnap = await getDoc(productRef);
@@ -649,27 +662,22 @@ export default function CompanyAccountingDashboard({
             const oldWhStock = currentStocksByWh[whKey] ?? currentData.currentStock ?? 0;
             const newWhStock = mov.type === 'IN' ? (oldWhStock + mov.quantity) : (oldWhStock - mov.quantity);
             currentStocksByWh[whKey] = newWhStock;
+            const stockAntes = Number(currentData.currentStock) || 0;
+            const pmp = mov.type === 'IN' && mov.unitCost > 0
+              ? nuevoPmp(stockAntes, Number(currentData.purchaseCost) || 0, mov.quantity, mov.unitCost)
+              : (Number(currentData.purchaseCost) || 0);
 
             await setDoc(productRef, {
-              ...currentData,
-              currentStock: mov.resultingStock,
+              currentStock: mov.type === 'IN' ? stockAntes + mov.quantity : stockAntes - mov.quantity,
               stocksByWarehouse: currentStocksByWh,
-              purchaseCost: mov.unitCost > 0 ? mov.unitCost : (currentData.purchaseCost || 0),
+              purchaseCost: pmp,
               updatedAt: new Date().toISOString()
             }, { merge: true });
           }
         }
       }
 
-      // 3. Guardar comprobantes contables generados automáticamente
-      for (const v of vouchersToCreate) {
-        // Finanzas valida, numera y graba
-        const { id: _sinId, voucherNumber: _sinNumero, ...resto } = v as any;
-        const r = await registrarAsiento({ studyId, companyId: company.id, maxNumeroLocal: vouchers.reduce((m, x) => Math.max(m, x.voucherNumber || 0), 0) }, {
-          comprobante: { ...resto, lines: sanitizeVoucherLines(v.lines || [], accounts), creationMode: 'AUTOMATICO' as const, createdAt: new Date().toISOString() },
-        });
-        const voucherPayload = { voucherNumber: r.voucherNumber };
-        
+      for (const r of registrados) {
         logAuditEvent({
           userId: auth.currentUser?.uid || 'anon',
           userEmail: auth.currentUser?.email || '',
@@ -677,7 +685,7 @@ export default function CompanyAccountingDashboard({
           companyId: company.id,
           action: 'CREAR',
           module: 'COMPROBANTES',
-          details: `Comprobante comercial #${voucherPayload.voucherNumber} generado automáticamente (${v.gloss})`
+          details: `Comprobante comercial #${r.voucherNumber} generado automáticamente (${docData.documentType} #${docData.folio})`
         });
       }
 
@@ -10051,9 +10059,8 @@ export default function CompanyAccountingDashboard({
           expenseItems={expenseItems}
           commercialDocs={commercialDocuments}
           warehouses={warehouses}
-          onSaveDocument={(docData, movements, newVouchers) => {
-            handleSaveCommercialDocument(docData, movements, newVouchers);
-          }}
+          onSaveDocument={(docData, movements, newVouchers) => handleSaveCommercialDocument(docData, movements, newVouchers)}
+          masterParams={rcvParams as any}
           isReadOnly={isAnalyst || isReadOnly}
         />
       )}</PestanaViva>}

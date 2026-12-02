@@ -1,6 +1,8 @@
 import { formatearRut } from '../utils/rutFormato';
 import React, { useState, useMemo } from 'react';
 import { InputNumeroEvento } from './ui/NumeroCL';
+import { faltaCuenta } from '../utils/voucherValidation';
+import { lineasCostoVentas, costoTotal, productosBajoMinimo } from '../utils/costoVentas';
 import {
   ShoppingCart,
   TrendingUp,
@@ -50,7 +52,9 @@ interface OperativaComercialViewProps {
   expenseItems: ExpenseItemMaster[];
   commercialDocs: CommercialDocument[];
   warehouses?: Warehouse[];
-  onSaveDocument: (doc: CommercialDocument, movements: InventoryMovement[], newVouchers: Voucher[]) => void;
+  onSaveDocument: (doc: CommercialDocument, movements: InventoryMovement[], newVouchers: Voucher[]) => void | Promise<void>;
+  /** Parámetros Maestros: cuentas de costo de ventas y existencias por defecto */
+  masterParams?: { costoVentasAccountId?: string; inventarioAccountId?: string } | null;
   isReadOnly?: boolean;
 }
 
@@ -66,6 +70,7 @@ export const OperativaComercialView: React.FC<OperativaComercialViewProps> = ({
   commercialDocs,
   warehouses = [],
   onSaveDocument,
+  masterParams,
   isReadOnly = false
 }) => {
   const [activeTab, setActiveTab] = useState<'VENTA' | 'COMPRA'>('VENTA');
@@ -113,7 +118,7 @@ export const OperativaComercialView: React.FC<OperativaComercialViewProps> = ({
     const subtotalNeto = lines.reduce((sum, l) => sum + l.subtotalNeto, 0);
     const ivaAmount = Math.round(subtotalNeto * 0.19);
     const totalAmount = subtotalNeto + ivaAmount;
-    const totalCostPmp = lines.reduce((sum, l) => sum + (l.type === 'PRODUCT' ? (l.quantity * l.unitCostNeto) : 0), 0);
+    const totalCostPmp = costoTotal(lines as any);
     return { subtotalNeto, ivaAmount, totalAmount, totalCostPmp };
   }, [lines]);
 
@@ -208,7 +213,7 @@ export const OperativaComercialView: React.FC<OperativaComercialViewProps> = ({
     setIsModalOpen(true);
   };
 
-  const handleSaveCommercialDoc = (e: React.FormEvent) => {
+  const handleSaveCommercialDoc = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!rutContraparte || !razonSocialContraparte) {
       alert('Por favor ingresa o selecciona el RUT y Razón Social de la contraparte.');
@@ -287,8 +292,9 @@ export const OperativaComercialView: React.FC<OperativaComercialViewProps> = ({
       }
     });
 
-    // 3. Generar Asientos Contables Automáticos
+    // 3. Generar Asientos Contables Automáticos (si falta una cuenta, no se graba nada)
     const generatedVouchers: Voucher[] = [];
+    try {
 
     // A. Asiento Comercial (Venta / Compra)
     const voucherNumberBase = 0 /* lo asigna el contador único al guardar */;
@@ -296,9 +302,9 @@ export const OperativaComercialView: React.FC<OperativaComercialViewProps> = ({
 
     if (opType === 'VENTA') {
       // Cuenta Clientes por Cobrar (110301)
-      const clientAccount = accounts.find(a => a.code.startsWith('1103') || a.name.toLowerCase().includes('cliente')) || accounts[0];
+      const clientAccount = accounts.find(a => a.code.startsWith('1103') || a.name.toLowerCase().includes('cliente')) || faltaCuenta('CLIENTES');
       // Cuenta IVA Débito Fiscal (210701)
-      const ivaDebitoAccount = accounts.find(a => a.code.startsWith('2107') || a.name.toLowerCase().includes('iva debito') || a.name.toLowerCase().includes('débito')) || accounts[0];
+      const ivaDebitoAccount = accounts.find(a => a.code.startsWith('2107') || a.name.toLowerCase().includes('iva debito') || a.name.toLowerCase().includes('débito')) || faltaCuenta('IVA DEBITO FISCAL');
 
       const voucherLines: any[] = [
         {
@@ -317,7 +323,7 @@ export const OperativaComercialView: React.FC<OperativaComercialViewProps> = ({
 
       // Líneas de Ingreso por cada ítem
       lines.forEach((l, idx) => {
-        const incomeAcc = accounts.find(a => a.id === l.salesAccountId) || accounts.find(a => a.type === 'Ingreso' || a.code.startsWith('3')) || accounts[0];
+        const incomeAcc = accounts.find(a => a.id === l.salesAccountId) || accounts.find(a => a.type === 'Ingreso' || a.code.startsWith('3')) || faltaCuenta(`INGRESOS (${l.productName})`);
         voucherLines.push({
           id: `vl-inc-${idx}`,
           accountId: incomeAcc?.id || '',
@@ -362,46 +368,21 @@ export const OperativaComercialView: React.FC<OperativaComercialViewProps> = ({
       });
       newDoc.voucherIdVentaCompra = voucherIdOp;
 
-      // B. Asiento Automático de Costo de Ventas si hay productos físicos
-      const physicalLines = lines.filter(l => l.type === 'PRODUCT');
-      if (physicalLines.length > 0 && formTotals.totalCostPmp > 0) {
+      // B. Asiento automático de costo de ventas (PMP) con las cuentas del producto o de los Parámetros Maestros
+      const costLines = lineasCostoVentas(lines as any, products, masterParams, accounts, `Factura #${folio}`);
+      const montoCosto = costLines.reduce((t, l) => t + (Number(l.debit) || 0), 0);
+      if (montoCosto > 0) {
         const voucherIdCost = `vouch-${Date.now()}-cost`;
-        const costAccount = accounts.find(a => a.code.startsWith('4101') || a.name.toLowerCase().includes('costo de venta')) || accounts.find(a => a.type === 'Gasto') || accounts[0];
-        const mercaderiasAccount = accounts.find(a => a.code.startsWith('1106') || a.name.toLowerCase().includes('mercader') || a.name.toLowerCase().includes('existencia')) || accounts[0];
-
-        const costLines: any[] = [
-          {
-            id: `cv-1`,
-            accountId: costAccount?.id || '',
-            accountCode: costAccount?.code || '410101',
-            accountName: costAccount?.name || 'Costo de Ventas (PMP)',
-            debit: formTotals.totalCostPmp,
-            credit: 0,
-            gloss: `Costo de Ventas PMP Factura #${folio}`,
-            documentNumber: String(folio)
-          },
-          {
-            id: `cv-2`,
-            accountId: mercaderiasAccount?.id || '',
-            accountCode: mercaderiasAccount?.code || '110601',
-            accountName: mercaderiasAccount?.name || 'Existencias / Mercaderías',
-            debit: 0,
-            credit: formTotals.totalCostPmp,
-            gloss: `Rebaja de Existencias Factura #${folio}`,
-            documentNumber: String(folio)
-          }
-        ];
-
         generatedVouchers.push({
           id: voucherIdCost,
-          voucherNumber: voucherNumberBase + 1,
+          voucherNumber: voucherNumberBase,
           date,
           period: voucherPeriod,
           type: 'Traspaso',
           gloss: `Costo de Ventas Factura #${folio} - Rebaja Bodega`,
           lines: costLines,
-          totalDebit: formTotals.totalCostPmp,
-          totalCredit: formTotals.totalCostPmp,
+          totalDebit: montoCosto,
+          totalCredit: montoCosto,
           status: 'Valido',
           creationMode: 'AUTOMATICO',
           createdAt: new Date().toISOString()
@@ -410,14 +391,17 @@ export const OperativaComercialView: React.FC<OperativaComercialViewProps> = ({
       }
     } else {
       // COMPRA: Proveedores (210401) vs Gasto/Mercadería (1106/51) + IVA Crédito (110701)
-      const provAccount = accounts.find(a => a.code.startsWith('2104') || a.name.toLowerCase().includes('proveedor')) || accounts[0];
-      const ivaCreditoAccount = accounts.find(a => a.code.startsWith('1107') || a.name.toLowerCase().includes('iva credito') || a.name.toLowerCase().includes('crédito')) || accounts[0];
+      const provAccount = accounts.find(a => a.code.startsWith('2104') || a.name.toLowerCase().includes('proveedor')) || faltaCuenta('PROVEEDORES');
+      const ivaCreditoAccount = accounts.find(a => a.code.startsWith('1107') || a.name.toLowerCase().includes('iva credito') || a.name.toLowerCase().includes('crédito')) || faltaCuenta('IVA CREDITO FISCAL');
 
       const voucherLines: any[] = [];
 
       // Líneas de Gasto o Mercadería
       lines.forEach((l, idx) => {
-        const purchaseAcc = accounts.find(a => a.id === l.purchaseAccountId) || (l.type === 'PRODUCT' ? accounts.find(a => a.code.startsWith('1106')) : accounts.find(a => a.type === 'Gasto')) || accounts[0];
+        const prodCompra = products.find(p => p.id === l.productId);
+        const purchaseAcc = accounts.find(a => a.id === l.purchaseAccountId)
+          || (l.type === 'PRODUCT' ? accounts.find(a => a.id === (prodCompra?.inventoryAssetAccountId || masterParams?.inventarioAccountId)) || accounts.find(a => a.code.startsWith('1106')) : accounts.find(a => a.type === 'Gasto'))
+          || faltaCuenta(`COMPRA (${l.productName})`);
         voucherLines.push({
           id: `vl-comp-${idx}`,
           accountId: purchaseAcc?.id || '',
@@ -477,10 +461,25 @@ export const OperativaComercialView: React.FC<OperativaComercialViewProps> = ({
       newDoc.voucherIdVentaCompra = voucherIdOp;
     }
 
-    // Guardar en el estado global
-    onSaveDocument(newDoc, generatedMovements, generatedVouchers);
+    } catch (err: any) {
+      alert('No se registró la operación: ' + (err?.message || err));
+      return;
+    }
+
+    // Guardar (Finanzas valida y graba los comprobantes); el aviso de éxito solo después de grabar
+    try {
+      await onSaveDocument(newDoc, generatedMovements, generatedVouchers);
+    } catch (err: any) {
+      alert('No se registró la operación: ' + (err?.message || err));
+      return;
+    }
     setIsModalOpen(false);
-    alert(`Operación Comercial #${folio} Registrada con Éxito!\n\n• Documento: ${docType}\n• Total: $${formTotals.totalAmount.toLocaleString('es-CL')}\n• Kardex Actualizado: ${generatedMovements.length} movimientos.\n• Asientos Contables Generados: ${generatedVouchers.length} vouchers en Libro Diario.`);
+    // Aviso de compra: productos vendidos que quedan en o bajo su stock mínimo
+    const quedan = opType === 'VENTA'
+      ? productosBajoMinimo(products.filter(p => generatedMovements.some(m => m.productId === p.id)).map(p => ({ ...p, currentStock: generatedMovements.filter(m => m.productId === p.id).slice(-1)[0]?.resultingStock ?? p.currentStock })))
+      : [];
+    alert(`Operación Comercial #${folio} registrada.\n\n• Documento: ${docType}\n• Total: $${formTotals.totalAmount.toLocaleString('es-CL')}\n• Kardex: ${generatedMovements.length} movimientos.\n• Comprobantes: ${generatedVouchers.length}.` +
+      (quedan.length ? `\n\nAviso de compra (stock en o bajo el mínimo):\n${quedan.map(q => `• ${q.name}: quedan ${q.stock.toLocaleString('es-CL')} (mínimo ${q.minimo.toLocaleString('es-CL')})`).join('\n')}` : ''));
   };
 
   const formatCLP = (val: number) => {

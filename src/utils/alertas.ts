@@ -3,6 +3,8 @@
 import type { Auxiliary, Employee, PayrollSlip, RCVDocument, Voucher } from '../types';
 import { cuentaCorrientePersonal } from './cuentaPersonal';
 import { revisarMaestro } from '../servicios/maestroRutPuro';
+import { productosBajoMinimo } from './costoVentas';
+import type { ProductService } from '../types';
 
 export type Gravedad = 'ALTA' | 'MEDIA' | 'INFO';
 export interface Alerta { id: string; gravedad: Gravedad; titulo: string; detalle: string; modulo: string }
@@ -17,7 +19,7 @@ const pesos = (n: number) => '$' + Math.round(n).toLocaleString('es-CL');
 
 export function calcularAlertas(d: {
   hoy: string; vouchers: Voucher[]; rcv: RCVDocument[]; slips: PayrollSlip[]; auxiliares: Auxiliary[]; empleados: Employee[];
-  companyRut: string; cuentaPersonalId?: string;
+  companyRut: string; cuentaPersonalId?: string; productos?: ProductService[];
 }): Alerta[] {
   const out: Alerta[] = [];
   const ant = periodoAnterior(d.hoy);
@@ -56,6 +58,9 @@ export function calcularAlertas(d: {
   if (m.duplicados.length) out.push({ id: 'rutdup', gravedad: 'MEDIA', titulo: `${m.duplicados.length} RUT repetido(s) en el maestro`, detalle: 'Deja una sola ficha por RUT.', modulo: 'auxiliaries' });
   if (m.dvInvalidos.length) out.push({ id: 'rutdv', gravedad: 'INFO', titulo: `${m.dvInvalidos.length} RUT con dígito verificador incorrecto`, detalle: 'Revisa cómo se escribieron.', modulo: 'auxiliaries' });
   if (m.contrapartesFuera.length || m.trabajadoresFuera.length) out.push({ id: 'rutfalta', gravedad: 'INFO', titulo: `${m.contrapartesFuera.length + m.trabajadoresFuera.length} RUT sin ficha en el maestro`, detalle: 'Clientes, proveedores o trabajadores que aún no están en el maestro.', modulo: 'auxiliaries' });
+
+  const bajos = productosBajoMinimo(d.productos || []);
+  if (bajos.length) out.push({ id: 'stockmin', gravedad: 'MEDIA', titulo: `Aviso de compra: ${bajos.length} producto(s) en o bajo el stock mínimo`, detalle: bajos.slice(0, 3).map(b => `${b.name} (${b.stock.toLocaleString('es-CL')} de ${b.minimo.toLocaleString('es-CL')})`).join(', ') + (bajos.length > 3 ? '…' : ''), modulo: 'stockKardex' });
 
   const orden: Record<Gravedad, number> = { ALTA: 0, MEDIA: 1, INFO: 2 };
   return out.sort((a, b) => orden[a.gravedad] - orden[b.gravedad]);

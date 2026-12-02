@@ -35,14 +35,17 @@ export function sanitizeVoucherLine<T extends VoucherLine>(
     lowerName.includes('acreedor') ||
     lowerName.includes('deudor');
 
-  const reqRut = Boolean(account.requiereAuxiliarRUT || isClientOrSupplierCode);
-  const reqDoc = Boolean(account.requiereDocumento || isClientOrSupplierCode);
+  // Documentos de la cuenta corriente del personal (préstamo, anticipo, sobregiro, otro): el análisis viene del propio
+  // documento (trabajador, número y vencimiento), así que se conserva aunque la cuenta no lo exija todavía.
+  const docPersonal = ['PRE', 'ANT', 'SOB', 'OTR'].includes(String((line as any).documentType || ''));
+  const reqRut = Boolean(account.requiereAuxiliarRUT || isClientOrSupplierCode || docPersonal);
+  const reqDoc = Boolean(account.requiereDocumento || isClientOrSupplierCode || docPersonal);
   const reqCC = Boolean(account.requiereCentroCosto);
   const reqItem = Boolean(account.requiereItemGasto);
   const reqProj = Boolean(account.requiereProyecto);
   const reqProd = Boolean(account.requiereProducto);
   const reqBank = Boolean(account.requiereConciliacionBancaria);
-  const reqDue = Boolean(account.requiereVencimiento);
+  const reqDue = Boolean(account.requiereVencimiento || docPersonal);
 
   const clean = { ...line };
 

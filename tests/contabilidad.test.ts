@@ -743,4 +743,36 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const crean = archivos.filter(a => !a.includes(path.join('servicios', 'maestroRut')) && /addDoc\(\s*collection\([^;]*?'auxiliaries'/.test(fs.readFileSync(a, 'utf8')));
   ok(`Maestro RUT: ninguna pantalla crea fichas por su cuenta${crean.length ? ' — ' + crean.join(', ') : ''}`, crean.length === 0);
 }
+{ // Personas: cuenta corriente del personal por documento
+  const P = await import('../src/utils/cuentaPersonal');
+  const c = P.armarCuotas(100000, 3, '2026-01-31');
+  ok('Cuenta personal: cuotas en pesos enteros, la última absorbe la diferencia y vencen fin de mes', c.map(x => x.monto).join(',') === '33333,33333,33334' && c.map(x => x.vencimiento).join(',') === '2026-01-31,2026-02-28,2026-03-31');
+  const L = (accountId: string, debit: number, credit: number, extra: any = {}) => ({ accountId, accountCode: '', accountName: '', debit, credit, ...extra });
+  const vs: any[] = [
+    { id: 'v1', voucherNumber: 10, date: '2026-10-05', status: 'Valido', lines: [
+      L('cp', 50000, 0, { auxiliaryRut: '11.111.111-1', auxiliaryName: 'Ana', documentType: 'PRE', documentRef: 'PRE-1', dueDate: '2026-10-31' }),
+      L('cp', 50000, 0, { auxiliaryRut: '11.111.111-1', auxiliaryName: 'Ana', documentType: 'PRE', documentRef: 'PRE-1', dueDate: '2026-11-30' }),
+      L('banco', 0, 100000)] },
+    { id: 'v2', voucherNumber: 11, date: '2026-11-03', status: 'Valido', lines: [
+      L('cp', 20000, 0, { auxiliaryRut: '111111111', auxiliaryName: 'Ana', documentType: 'ANT', documentRef: 'ANT-2', dueDate: '2026-11-30' }), L('banco', 0, 20000)] },
+    { id: 'v3', voucherNumber: 12, date: '2026-10-31', status: 'Valido', lines: [
+      L('cp', 0, 50000, { auxiliaryRut: '11.111.111-1', documentType: 'PRE', documentRef: 'PRE-1' }), L('sueldos', 50000, 0)] },
+    { id: 'v4', voucherNumber: 13, date: '2026-09-30', status: 'Valido', lines: [L('cp', 5000, 0, { auxiliaryRut: '11.111.111-1' }), L('banco', 0, 5000)] },
+    { id: 'v5', voucherNumber: 14, date: '2026-11-30', status: 'Anulado', lines: [L('cp', 0, 99999, { auxiliaryRut: '11.111.111-1', documentType: 'PRE', documentRef: 'PRE-1' }), L('x', 99999, 0)] },
+  ];
+  const cc = P.cuentaCorrientePersonal(vs, 'cp', '2026-12-01');
+  const ana = cc[0];
+  const pre = ana.documentos.find(d => d.ref === 'PRE-1')!;
+  ok('Cuenta personal: saldo por documento (los anulados no cuentan; el mismo RUT escrito distinto es el mismo trabajador)', cc.length === 1 && pre.saldo === 50000 && ana.documentos.find(d => d.ref === 'ANT-2')!.saldo === 20000 && ana.sinDocumento === 5000 && ana.saldo === 75000);
+  ok('Cuenta personal: el próximo vencimiento es la primera cuota con saldo, y se calcula lo vencido', pre.vencimiento === '2026-11-30' && pre.diasVencido === 1 && ana.vencido === 70000);
+  const imp = P.imputarDescuento(ana.documentos, 60000);
+  ok('Cuenta personal: el descuento abona primero al documento que vence antes; lo que sobra queda sin documento', imp.imputaciones.length === 2 && imp.imputaciones[0].monto + imp.imputaciones[1].monto === 60000 && imp.sobrante === 0);
+  const imp2 = P.imputarDescuento(ana.documentos, 80000);
+  ok('Cuenta personal: descuento mayor que los saldos', imp2.sobrante === 10000);
+  const sinV3 = P.cuentaCorrientePersonal(vs, 'cp', '2026-12-01', ['v3']);
+  ok('Cuenta personal: se excluye la centralización que se va a reemplazar', sinV3[0].documentos.find(d => d.ref === 'PRE-1')!.saldo === 100000);
+  const V = await import('../src/utils/voucherValidation');
+  const l = V.sanitizeVoucherLine({ accountId: 'cp', accountCode: '1105001', accountName: 'Anticipos', debit: 1, credit: 0, auxiliaryRut: '1-9', documentType: 'PRE', documentRef: 'PRE-1', dueDate: '2026-12-31' } as any, { id: 'cp', code: '1105001', name: 'Anticipos' } as any);
+  ok('Cuenta personal: el análisis del documento (RUT, número, vencimiento) no se pierde al grabar', l.auxiliaryRut === '1-9' && l.documentRef === 'PRE-1' && (l as any).dueDate === '2026-12-31');
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

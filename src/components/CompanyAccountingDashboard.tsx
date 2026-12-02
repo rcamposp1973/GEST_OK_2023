@@ -69,6 +69,7 @@ import { crearComprobante, reversarLineas, type ContextoContable } from '../util
 import { registrarAsiento, actualizarAsiento, anularAsiento, reactivarAsiento, eliminarAsientos, exigirPeriodosAbiertos } from '../servicios/finanzas';
 import { asegurarEnMaestro } from '../servicios/maestroRut';
 import MaestroRutPanel from './MaestroRutPanel';
+import CuentaPersonalView from './CuentaPersonalView';
 import MarcaFinanzas, { textoMarcaFinanzas } from './ui/MarcaFinanzas';
 import { StockKardexView } from './StockKardexView';
 import { WarehousesView } from './WarehousesView';
@@ -244,7 +245,7 @@ export default function CompanyAccountingDashboard({
       } catch { setUsuarioAgenteHabilitado(false); }
     })();
   }, [studyId, currentUserEmail]);
-  const [activeTab, setActiveTab] = useState<'gestRta' | 'rentaAnual' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'operativaComercial' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
+  const [activeTab, setActiveTab] = useState<'gestRta' | 'rentaAnual' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'operativaComercial' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
   const [auxSubTab, setAuxSubTab] = useState<'deudores' | 'acreedores'>('deudores');
   const [employeeSubTab, setEmployeeSubTab] = useState<'employees' | 'contracts' | 'attendance' | 'advances' | 'severance' | 'certificates'>('employees');
   const [payrollTab, setPayrollTab] = useState<'NOMINA' | 'LIQUIDACION_INDIVIDUAL' | 'LRD_DT' | 'PREVIRED' | 'PARAMETROS' | 'CONCEPTOS' | 'RELIQUIDACIONES'>('NOMINA');
@@ -9788,6 +9789,19 @@ export default function CompanyAccountingDashboard({
       )}</PestanaViva>}
 
       {/* TAB: LIQUIDACIONES Y PREVIRED */}
+      {pestanaViva('cuentaPersonal') && <PestanaViva visible={activeTab === 'cuentaPersonal'}>{(
+        <CuentaPersonalView
+          studyId={studyId}
+          companyId={company.id}
+          vouchers={vouchers}
+          accounts={accounts}
+          employees={employees}
+          cuentaControlId={(rcvParams as any)?.anticiposPersonalAccountId}
+          onElegirCuentaControl={async (id) => { await handleSaveMasterAccountingParams({ ...(rcvParams || {}), anticiposPersonalAccountId: id } as any); }}
+          onActualizado={() => fetchData()}
+          onOpenVoucher={(id) => handleOpenVoucherModal(id)}
+        />
+      )}</PestanaViva>}
       {pestanaViva('liquidaciones') && <PestanaViva visible={activeTab === 'liquidaciones'}>{(
         <LiquidacionSueldosView
           studyId={studyId}

@@ -465,6 +465,15 @@ export const COCKPIT_MODULE_CATALOG: CockpitModuleItem[] = [
 
   // --- PERSONAL ---
   {
+    id: 'cuentaPersonal',
+    label: 'Cuenta del personal',
+    shortLabel: 'Cta. personal',
+    category: 'PERSONAL',
+    icon: Briefcase,
+    colorScheme: 'blue',
+    description: 'Préstamos, anticipos y sobregiros por documento, con vencimiento y descuento en la liquidación'
+  },
+  {
     id: 'employees',
     label: 'Ficha de Empleados',
     shortLabel: 'Empleados',

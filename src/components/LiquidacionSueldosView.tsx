@@ -1,4 +1,5 @@
 import { formatearRut } from '../utils/rutFormato';
+import { cuentaCorrientePersonal, imputarDescuento, TIPOS_DOC_PERSONAL } from '../utils/cuentaPersonal';
 import React, { useState, useMemo, useEffect } from 'react';
 import { generarArchivoPrevired105, NOMBRE_MUTUAL, NOMBRE_CCAF } from '../utils/previred105';
 import PreviredLibroView from './payroll/PreviredLibroView';
@@ -379,6 +380,7 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
   }, [employees, savedSlips, periodStr, periodParams, monthInputs, companyConcepts, isFuturePeriodBlocked, periodoCerrado]);
 
   // Resumen / Totales de la nómina del mes
+  const totalPrestamosEmpresa = useMemo(() => slipsForPeriod.reduce((t, x) => t + Math.round(x.prestamosEmpresa || 0), 0), [slipsForPeriod]);
   const totals = useMemo(() => {
     return slipsForPeriod.reduce((acc, s) => {
       acc.totalEmployees += 1;
@@ -726,7 +728,7 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
       { key: 'saludPorPagarAccountId', concepto: 'Salud por pagar (Fonasa / Isapre)', monto: totals.totalSalud, codes: ['2105002'], kw: ['salud', 'fonasa', 'isapre', 'cotizaciones previsionales'] },
       { key: 'afcPorPagarAccountId', concepto: 'Seguro de cesantía (AFC) por pagar', monto: totals.totalAfcTrabajador + totals.totalAfcEmpleador, codes: ['2105003'], kw: ['cesantia', 'afc', 'cotizaciones previsionales'] },
       { key: 'sisMutualPorPagarAccountId', concepto: 'SIS y mutualidad por pagar', monto: totals.totalSis + totals.totalMutual, codes: ['2105004'], kw: ['mutual', 'sis', 'cotizaciones previsionales'] },
-      { key: 'anticiposPersonalAccountId', concepto: 'Anticipos y préstamos al personal (descuento)', monto: totals.totalAnticipos, codes: ['1105001'], kw: ['anticipo', 'prestamo'] },
+      { key: 'anticiposPersonalAccountId', concepto: 'Deudores del personal: anticipos y préstamos (descuento)', monto: totals.totalAnticipos + totalPrestamosEmpresa, codes: ['1105001'], kw: ['anticipo', 'prestamo', 'personal'] },
     ].filter(c => c.monto > 0);
     const sinTilde = (t: string) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const faltan = conceptos.filter(c => !(mp[c.key] && accounts.some(a => a.id === mp[c.key])));
@@ -933,21 +935,34 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
         });
       }
 
-      if (totals.totalAnticipos > 0) {
-        lines.push({
-          id: `line_${lineIndex++}`,
-          accountId: accAnticiposPersonal.id,
-          accountCode: accAnticiposPersonal.code,
-          accountName: accAnticiposPersonal.name,
-          
-          debit: 0,
-          credit: totals.totalAnticipos,
-          gloss: `Reverso Descuento de Anticipos y Préstamos de Sueldo ${periodStr}`,
-          auxiliaryRut: companyRut,
-          auxiliaryName: companyName,
-          documentType: 'ANTICIPOS',
-          documentRef: periodStr
-        });
+      // Cuenta corriente del personal: cada descuento (anticipo o cuota de préstamo) abona, por trabajador,
+      // a sus documentos con saldo, primero los que vencen antes. Lo que no tiene documento se abona sin documento.
+      if (totals.totalAnticipos + totalPrestamosEmpresa > 0) {
+        const hoy = new Date().toISOString().slice(0, 10);
+        const cuentaPersonal = cuentaCorrientePersonal(vouchers, accAnticiposPersonal.id, hoy, anteriores.map(v => v.id));
+        const limpio = (r: string) => String(r || '').replace(/[^0-9kK]/g, '').toUpperCase();
+        for (const slip of slipsForPeriod) {
+          const descuento = Math.round((slip.anticipos || 0) + (slip.prestamosEmpresa || 0));
+          if (descuento <= 0) continue;
+          const docsTrab = cuentaPersonal.find(t => limpio(t.rut) === limpio(slip.employeeRut))?.documentos || [];
+          const { imputaciones, sobrante } = imputarDescuento(docsTrab, descuento);
+          for (const imp of imputaciones) {
+            lines.push({
+              id: `line_${lineIndex++}`, accountId: accAnticiposPersonal.id, accountCode: accAnticiposPersonal.code, accountName: accAnticiposPersonal.name,
+              debit: 0, credit: imp.monto,
+              gloss: `Descuento en liquidación ${periodStr} · ${TIPOS_DOC_PERSONAL[imp.tipo]} ${imp.ref}`,
+              auxiliaryRut: slip.employeeRut, auxiliaryName: slip.employeeName, documentType: imp.tipo, documentRef: imp.ref,
+            });
+          }
+          if (sobrante > 0) {
+            lines.push({
+              id: `line_${lineIndex++}`, accountId: accAnticiposPersonal.id, accountCode: accAnticiposPersonal.code, accountName: accAnticiposPersonal.name,
+              debit: 0, credit: sobrante,
+              gloss: `Descuento de anticipos y préstamos ${periodStr} (sin documento)`,
+              auxiliaryRut: slip.employeeRut, auxiliaryName: slip.employeeName, documentType: 'ANTICIPOS', documentRef: periodStr,
+            });
+          }
+        }
       }
 
       // Verificación estricta de cuadratura

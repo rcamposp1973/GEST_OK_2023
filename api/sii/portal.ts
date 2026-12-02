@@ -691,15 +691,19 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       const { documentos, pendientes } = await leerXmlEmitidos(s, c.rut, anio, mes, 240000, origen);
       const col = comp.ref.collection('dteXml');
       let nuevos = 0;
+      const indice: Record<string, string> = {};
       for (let i = 0; i < documentos.length; i += 400) {
         const lote = adminDb.batch();
         for (const d of documentos.slice(i, i + 400)) {
           const id = `${partirRut(d.rutEmisor || c.rut).cuerpo}_${d.tipo}_${d.folio}`;
+          indice[id] = d.fecha.slice(0, 7);
           lote.set(col.doc(id), { ...d, period: d.fecha.slice(0, 7), origen: 'SII_FACTURADOR_GRATUITO', lado: origen === 'RCP' ? 'RECIBIDO' : 'EMITIDO', descargadoEn: new Date().toISOString() }, { merge: true });
           nuevos++;
         }
         await lote.commit();
       }
+      // Índice liviano: la grilla del RCV muestra "Ver" solo en los documentos con XML
+      if (Object.keys(indice).length) await comp.ref.collection('indices').doc('dteXml').set({ ids: indice }, { merge: true });
       resultado = { cantidad: nuevos, pendientes, cuenta, lado: origen === 'RCP' ? 'RECIBIDO' : 'EMITIDO', period: `${anio}-${String(mes).padStart(2, '0')}` };
       console.log('[sii-portal] xml', JSON.stringify({ origen, cantidad: nuevos, pendientes: pendientes.length }));
     } else {

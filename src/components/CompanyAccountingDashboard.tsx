@@ -392,6 +392,13 @@ export default function CompanyAccountingDashboard({
 
   const [showExchangeBar, setShowExchangeBar] = useState<boolean>(true);
   const [rcvFilterType, setRcvFilterType] = useState<'Todos' | 'Compra' | 'Venta' | 'Honorarios'>('Compra');
+  // Filtros de la grilla del RCV
+  const [rcvBuscar, setRcvBuscar] = useState('');
+  const [rcvFiltroEstado, setRcvFiltroEstado] = useState<'TODOS' | 'PENDIENTE' | 'CONTABILIZADO'>('TODOS');
+  const [rcvFiltroTipoDoc, setRcvFiltroTipoDoc] = useState('TODOS');
+  const [rcvFiltroXml, setRcvFiltroXml] = useState<'TODOS' | 'CON' | 'SIN'>('TODOS');
+  // Índice liviano de los XML guardados (id = cuerpo RUT emisor _ tipo _ folio): el botón "Ver" aparece solo si hay XML
+  const [xmlIds, setXmlIds] = useState<Set<string> | null>(null);
   const [showHistoricalRatesModal, setShowHistoricalRatesModal] = useState<boolean>(false);
   const [historicalRatesFilterYear, setHistoricalRatesFilterYear] = useState<string>('Todos');
   const [historicalRatesSearch, setHistoricalRatesSearch] = useState<string>('');
@@ -3924,9 +3931,30 @@ export default function CompanyAccountingDashboard({
         if (r?.success) total += Number(r.cantidad) || 0; else fallas.push(`${k.split('|')[0]} ${p.origen}`);
       } catch { fallas.push(`${k.split('|')[0]} ${p.origen}`); }
     }
+    await cargarIndiceXml();
     setAvisoXml(`XML guardados: ${total} documento(s).${fallas.length ? ` No se pudo en: ${fallas.join(', ')} (reintenta desde "Documentos recibidos/emitidos (XML)").` : ' Ya puedes verlos con el botón "Ver".'}`);
     setTimeout(() => setAvisoXml(''), 15000);
   };
+
+  const idXmlDocumento = (docItem: any, rutEmisor: string) =>
+    `${String(rutEmisor || '').replace(/[^0-9kK]/g, '').slice(0, -1)}_${String(docItem.tipoDoc)}_${String(docItem.folio).replace(/[^0-9]/g, '')}`;
+  const cargarIndiceXml = async () => {
+    try {
+      const refIdx = doc(companyRef, 'indices', 'dteXml');
+      const snap = await getDoc(refIdx);
+      if (snap.exists()) { setXmlIds(new Set(Object.keys((snap.data() as any).ids || {}))); return; }
+      // Primera vez: se arma el índice desde los XML ya guardados
+      const todos = await getDocs(collection(companyRef, 'dteXml'));
+      const ids: Record<string, string> = {};
+      todos.docs.forEach(d => { ids[d.id] = String((d.data() as any).period || ''); });
+      await setDoc(refIdx, { ids }, { merge: true });
+      setXmlIds(new Set(Object.keys(ids)));
+    } catch (err) {
+      console.warn('No se pudo leer el índice de XML:', err);
+      setXmlIds(new Set());
+    }
+  };
+  useEffect(() => { setXmlIds(null); cargarIndiceXml(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [company.id]);
 
   // Cargar XML de un facturador externo. MANDA EL RCV: cada XML se asocia a su documento del RCV (por RUT, tipo y folio,
   // sin mirar el mes) y toma el mes del RCV; nunca crea documentos en el RCV. El XML queda guardado para verlo con "Ver".
@@ -3940,6 +3968,7 @@ export default function CompanyAccountingDashboard({
       const ajenos: string[] = [];
       let guardados = 0;
       let yaEstaban = 0;
+      const nuevosIdx: Record<string, string> = {};
       for (const f of archivos) {
         const dtes = separarDtesXml(await f.text(), company.rut || '');
         for (const x of dtes) {
@@ -3957,9 +3986,14 @@ export default function CompanyAccountingDashboard({
             ...(enRcv ? { rcvDocId: enRcv.id, sinRcv: false } : { sinRcv: true }),
           }, { merge: true });
           guardados++;
+          nuevosIdx[idDteXml(x.rutEmisor, x.tipo, x.folio)] = periodo;
           if (enRcv) asociados[periodo] = (asociados[periodo] || 0) + 1;
           else sinRcv.push(`${tipoRegistro} tipo ${x.tipo} folio ${x.folio} (${x.fecha.split('-').reverse().join('-')})`);
         }
+      }
+      if (Object.keys(nuevosIdx).length) {
+        await setDoc(doc(companyRef, 'indices', 'dteXml'), { ids: nuevosIdx }, { merge: true });
+        setXmlIds(prev => new Set([...(prev || []), ...Object.keys(nuevosIdx)]));
       }
       const porMes = Object.entries(asociados).sort().map(([p, n]) => `• ${p}: ${n}`).join('\n');
       alert(`XML leídos: ${guardados}` + (yaEstaban ? ` (${guardados - yaEstaban} nuevo(s), ${yaEstaban} ya estaba(n) y solo se actualizaron: no se duplica nada).` : ' (todos nuevos).') + `\n\n` +
@@ -3983,6 +4017,51 @@ export default function CompanyAccountingDashboard({
   };
 
   // Ver la versión impresa del DTE (XML descargado del SII y guardado en dteXml) desde la fila del RCV
+  // Contraparte que identifica el XML de la fila (el emisor del documento)
+  const rutEmisorDeFila = (docItem: any) => {
+    const cleanCompRut = (company.rut || '').replace(/[^0-9kK]/g, '').toUpperCase();
+    const cleanEmisorRut = (docItem.rutEmisor || '').replace(/[^0-9kK]/g, '').toUpperCase();
+    return docItem.tipoRegistro === 'Venta' ? company.rut : (cleanEmisorRut && cleanEmisorRut !== cleanCompRut ? docItem.rutEmisor : (docItem.rutReceptor || docItem.rutEmisor));
+  };
+  const tieneXmlFila = (docItem: any) => !!xmlIds && TIPOS_DTE_CON_XML.has(String(docItem.tipoDoc)) && xmlIds.has(idXmlDocumento(docItem, rutEmisorDeFila(docItem)));
+  // Pendientes en ambos sentidos: XML que aún no tienen su documento en el RCV, y documentos del RCV sin su XML.
+  // Se calcula siempre contra el RCV vigente, así que se resuelven solos cuando llega el que falta.
+  const pendientesXml = useMemo(() => {
+    if (!xmlIds) return { xmlSinRcv: [] as { id: string; rut: string; tipo: string; folio: string }[], rcvSinXml: 0 };
+    const idsRcv = new Set<string>();
+    let rcvSinXml = 0;
+    rcvDocuments.forEach(d => {
+      if (!TIPOS_DTE_CON_XML.has(String(d.tipoDoc))) return;
+      const id = idXmlDocumento(d, rutEmisorDeFila(d));
+      idsRcv.add(id);
+      if (d.period === selectedRcvPeriod && !xmlIds.has(id)) rcvSinXml++;
+    });
+    const xmlSinRcv = [...xmlIds].filter(id => !idsRcv.has(id)).map(id => { const [rut, tipo, folio] = id.split('_'); return { id, rut, tipo, folio }; });
+    return { xmlSinRcv, rcvSinXml };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [xmlIds, rcvDocuments, selectedRcvPeriod, company.rut]);
+
+  const pasaFiltrosRcv = (d: any) => {
+    if (rcvFiltroEstado === 'CONTABILIZADO' && !(d.estadoContabilizado || d.voucherId)) return false;
+    if (rcvFiltroEstado === 'PENDIENTE' && (d.estadoContabilizado || d.voucherId)) return false;
+    if (rcvFiltroTipoDoc !== 'TODOS' && String(d.tipoDoc) !== rcvFiltroTipoDoc) return false;
+    if (rcvFiltroXml === 'CON' && !tieneXmlFila(d)) return false;
+    if (rcvFiltroXml === 'SIN' && tieneXmlFila(d)) return false;
+    const q = rcvBuscar.trim().toLowerCase();
+    if (!q) return true;
+    const soloNum = q.replace(/[^0-9k]/g, '');
+    const texto = [d.razonSocialEmisor, d.razonSocialReceptor, d.nombreTipoDoc].join(' ').toLowerCase();
+    if (texto.includes(q)) return true;
+    if (soloNum) {
+      const ruts = [d.rutEmisor, d.rutReceptor].map(r => String(r || '').replace(/[^0-9kK]/g, '').toLowerCase());
+      if (ruts.some(r => r.includes(soloNum))) return true;
+      if (String(d.folio || '').replace(/[^0-9]/g, '') === soloNum.replace(/k/g, '')) return true;
+      const montos = [d.montoTotal, d.montoNeto, d.montoLiquido].map(m => String(Math.round(Number(m) || 0)));
+      if (montos.includes(soloNum)) return true;
+    }
+    return false;
+  };
+
   const verXmlDocumentoRcv = async (docItem: any, rutEmisor: string) => {
     const limpio = String(rutEmisor || '').replace(/[^0-9kK]/g, '');
     const cuerpo = limpio.slice(0, -1);
@@ -7092,6 +7171,57 @@ export default function CompanyAccountingDashboard({
               );
             })()}
 
+            {/* Pendientes XML ↔ RCV */}
+            {xmlIds && (pendientesXml.xmlSinRcv.length > 0 || pendientesXml.rcvSinXml > 0) && (
+              <div className="flex flex-wrap items-center gap-2 mb-2 text-[11px]">
+                {pendientesXml.xmlSinRcv.length > 0 && (
+                  <button type="button" className="px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 font-bold"
+                    title="XML cargados cuyo documento aún no aparece en el RCV. Se asocian solos cuando llegue."
+                    onClick={() => alert(`XML esperando su documento en el RCV (${pendientesXml.xmlSinRcv.length}). Se asociarán solos cuando el documento aparezca al sincronizar o cargar el RCV:\n\n` +
+                      pendientesXml.xmlSinRcv.slice(0, 30).map(x => `• RUT emisor ${Number(x.rut).toLocaleString('es-CL')} · ${formatChileanDteType(x.tipo)} · folio ${x.folio}`).join('\n') + (pendientesXml.xmlSinRcv.length > 30 ? '\n…' : ''))}>
+                    {pendientesXml.xmlSinRcv.length} XML esperan su documento en el RCV
+                  </button>
+                )}
+                {pendientesXml.rcvSinXml > 0 && (
+                  <button type="button" className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 font-bold"
+                    title="Documentos de este mes que aún no tienen su XML: muéstralos"
+                    onClick={() => setRcvFiltroXml('SIN')}>
+                    {pendientesXml.rcvSinXml} documento(s) de este mes sin XML
+                  </button>
+                )}
+              </div>
+            )}
+            {/* Filtros de la grilla */}
+            <div className="flex flex-wrap items-end gap-2 mb-2">
+              <label className="text-[11px] font-bold text-slate-600 flex-1 min-w-[14rem]">Buscar
+                <input type="search" value={rcvBuscar} onChange={e => setRcvBuscar(e.target.value)} placeholder="RUT, razón social, folio o monto"
+                  className="block w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-normal" />
+              </label>
+              <label className="text-[11px] font-bold text-slate-600">Tipo de documento
+                <select value={rcvFiltroTipoDoc} onChange={e => setRcvFiltroTipoDoc(e.target.value)} className="block bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-normal">
+                  <option value="TODOS">Todos</option>
+                  {[...new Set(rcvDocuments.filter(d => d.period === selectedRcvPeriod).map(d => String(d.tipoDoc)))].sort().map(t => <option key={t} value={t}>{formatChileanDteType(t)}</option>)}
+                </select>
+              </label>
+              <label className="text-[11px] font-bold text-slate-600">Estado
+                <select value={rcvFiltroEstado} onChange={e => setRcvFiltroEstado(e.target.value as any)} className="block bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-normal">
+                  <option value="TODOS">Todos</option>
+                  <option value="PENDIENTE">Pendientes</option>
+                  <option value="CONTABILIZADO">Contabilizados</option>
+                </select>
+              </label>
+              <label className="text-[11px] font-bold text-slate-600">XML
+                <select value={rcvFiltroXml} onChange={e => setRcvFiltroXml(e.target.value as any)} className="block bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-normal">
+                  <option value="TODOS">Todos</option>
+                  <option value="CON">Con XML (se puede ver)</option>
+                  <option value="SIN">Sin XML</option>
+                </select>
+              </label>
+              {(rcvBuscar || rcvFiltroEstado !== 'TODOS' || rcvFiltroTipoDoc !== 'TODOS' || rcvFiltroXml !== 'TODOS') && (
+                <button type="button" onClick={() => { setRcvBuscar(''); setRcvFiltroEstado('TODOS'); setRcvFiltroTipoDoc('TODOS'); setRcvFiltroXml('TODOS'); }}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50">Limpiar filtros</button>
+              )}
+            </div>
             <div className="border border-slate-200 rounded-lg overflow-auto max-h-[550px] relative shadow-2xs">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-100 text-slate-700 uppercase font-semibold border-b border-slate-200 sticky top-0 z-10 shadow-2xs">
@@ -7102,7 +7232,7 @@ export default function CompanyAccountingDashboard({
                         onChange={(e) => {
                           const displayedDocs = rcvDocuments
                             .filter(d => d.period === selectedRcvPeriod)
-                            .filter(d => rcvFilterType === 'Todos' || d.tipoRegistro === rcvFilterType || (rcvFilterType === 'Venta' && (['110', '111', '112', '101', '104', '106', '914'].includes(String(d.tipoDoc)) || String(d.nombreTipoDoc || '').toLowerCase().includes('export') || String(d.nombreTipoDoc || '').toLowerCase().includes('din'))));
+                            .filter(d => rcvFilterType === 'Todos' || d.tipoRegistro === rcvFilterType || (rcvFilterType === 'Venta' && (['110', '111', '112', '101', '104', '106', '914'].includes(String(d.tipoDoc)) || String(d.nombreTipoDoc || '').toLowerCase().includes('export') || String(d.nombreTipoDoc || '').toLowerCase().includes('din')))).filter(pasaFiltrosRcv);
                           if (e.target.checked) {
                             setSelectedRcvIds(displayedDocs.map(d => d.id));
                           } else {
@@ -7113,7 +7243,7 @@ export default function CompanyAccountingDashboard({
                           (() => {
                             const displayedDocs = rcvDocuments
                               .filter(d => d.period === selectedRcvPeriod)
-                              .filter(d => rcvFilterType === 'Todos' || d.tipoRegistro === rcvFilterType || (rcvFilterType === 'Venta' && (['110', '111', '112', '101', '104', '106', '914'].includes(String(d.tipoDoc)) || String(d.nombreTipoDoc || '').toLowerCase().includes('export') || String(d.nombreTipoDoc || '').toLowerCase().includes('din'))));
+                              .filter(d => rcvFilterType === 'Todos' || d.tipoRegistro === rcvFilterType || (rcvFilterType === 'Venta' && (['110', '111', '112', '101', '104', '106', '914'].includes(String(d.tipoDoc)) || String(d.nombreTipoDoc || '').toLowerCase().includes('export') || String(d.nombreTipoDoc || '').toLowerCase().includes('din')))).filter(pasaFiltrosRcv);
                             return displayedDocs.length > 0 && selectedRcvIds.length === displayedDocs.length;
                           })()
                         }
@@ -7138,6 +7268,7 @@ export default function CompanyAccountingDashboard({
                   {rcvDocuments
                     .filter(d => d.period === selectedRcvPeriod)
                     .filter(d => rcvFilterType === 'Todos' || d.tipoRegistro === rcvFilterType || (rcvFilterType === 'Venta' && (['110', '111', '112', '101', '104', '106', '914'].includes(String(d.tipoDoc)) || String(d.nombreTipoDoc || '').toLowerCase().includes('export') || String(d.nombreTipoDoc || '').toLowerCase().includes('din'))))
+                    .filter(pasaFiltrosRcv)
                     .map((docItem) => {
                     const isSelected = selectedRcvIds.includes(docItem.id);
                     const isNotaCredito = docItem.tipoDoc === '61' || String(docItem.tipoDoc).includes('61');
@@ -7215,8 +7346,8 @@ export default function CompanyAccountingDashboard({
                         <td className="p-3">
                           <div className="font-semibold text-slate-800 text-[11px]">{formatChileanDteType(docItem.tipoDoc)}</div>
                           <div className="text-slate-500 font-mono text-[10px] flex items-center gap-1.5">Folio #{docItem.folio}
-                            {TIPOS_DTE_CON_XML.has(String(docItem.tipoDoc)) && (
-                              <button type="button" onClick={() => verXmlDocumentoRcv(docItem, docItem.tipoRegistro === 'Venta' ? company.rut : (cleanEmisorRut && cleanEmisorRut !== cleanCompRut ? docItem.rutEmisor : (docItem.rutReceptor || docItem.rutEmisor)))}
+                            {tieneXmlFila(docItem) && (
+                              <button type="button" onClick={() => verXmlDocumentoRcv(docItem, rutEmisorDeFila(docItem))}
                                 title="Ver el documento (XML descargado del SII) en versión impresa"
                                 className="px-1.5 py-[1px] rounded border border-teal-200 bg-teal-50 text-teal-700 hover:bg-teal-100 font-sans font-semibold text-[10px]">Ver</button>
                             )}

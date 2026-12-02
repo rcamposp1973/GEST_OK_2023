@@ -9,6 +9,14 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 ---
 
+## 1.39.11 — 2026-12-02
+- Manda el RCV: "Cargar XML de facturador" ya no crea documentos en el RCV. Cada XML se asocia a su documento del RCV por RUT, tipo y folio, en el mes del RCV aunque la fecha de emisión sea de otro mes. Un XML sin documento en el RCV queda guardado y se informa. Volver a cargar el mismo XML no duplica: solo actualiza su registro, y el aviso lo dice.
+- Botón "Ver": aparece solo en los documentos que tienen su XML guardado (cargado o descargado del SII).
+- Pendientes en ambos sentidos: un XML cargado cuyo documento aún no está en el RCV queda esperando (aviso "XML esperan su documento en el RCV") y se asocia solo cuando el documento aparece; los documentos del mes sin su XML se muestran con un clic.
+- Filtros en la grilla del RCV: buscar por RUT, razón social, folio o monto; por tipo de documento; pendientes o contabilizados; con o sin XML.
+- Duplicados entre meses: la misma factura en dos meses se reconoce como duplicada; se conserva la contabilizada o la del RCV del SII. Al cargar XML se ofrece eliminar las copias que dejó una carga anterior en otro mes (solo no contabilizadas). Depurar duplicados pide confirmación y nunca borra si hay más de una contabilizada.
+- Carga manual del RCV: un archivo sin el formato del RCV del SII, o un XML, se rechaza completo; las filas sin RUT válido o sin folio se omiten y se informan (antes se creaban registros con RUT 66.666.666-6, monto $0 y folio inventado). Depurar duplicados ofrece eliminar esos registros de relleno no contabilizados.
+
 ## 1.39.10 — 2026-12-02
 - Libro mayor: al pedir un período o un rango de fechas ahora muestra el saldo inicial (antes partía siempre en $0) y el saldo final lo incluye, también en el PDF.
 - Libro mayor: un rango que cruza el cierre de año (ej.: 01-01-2025 al 31-03-2026) ya no duplica los saldos: la apertura que cae dentro del rango no se vuelve a sumar, porque sus partidas ya están en el listado; el cierre sí se muestra.

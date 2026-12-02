@@ -6,6 +6,7 @@ import { getNaturaleza } from '../utils/ifrsClassification';
 import { getAllOpenPeriods } from '../utils/periodUtils';
 import { repartoParcial, pareadoPorLinea } from '../utils/pareoParcial';
 import { proponerCompensaciones } from '../utils/compensacionGlobal';
+import { inicioDesdeApertura, comprobantesVigentes } from '../utils/analisisCuenta';
 import {
   Company,
   ChartOfAccount,
@@ -215,9 +216,13 @@ export default function AnalisisCuentasView({
     return accounts.find(a => a.id === selectedAccountId);
   }, [accounts, selectedAccountId]);
 
+  // Desde la última apertura vigente a la fecha: lo anterior ya viene arrastrado en ella
+  const inicioApertura = useMemo(() => inicioDesdeApertura(vouchers, fechaCorte || undefined), [vouchers, fechaCorte]);
+
   // --- MAPEAR LÍNEAS DE COMPROBANTES DE LA CUENTA SELECCIONADA ---
   const accountLines = useMemo(() => {
     if (!selectedAccountId) return [];
+    const fechaComp = new Map(vouchers.map(v => [v.id, v.date || ''] as const));
     
     // Mapa rápido de lineKeys calzadas -> pareos que la cubren (una partida puede estar pareada en partes)
     const matchedMap = new Map<string, { match: AccountMatch; ref: MatchedLineRef }[]>();
@@ -226,6 +231,8 @@ export default function AnalisisCuentasView({
         // Fecha de pareo = fecha del movimiento más nuevo del grupo (sin importar cuándo se hizo el pareo)
         const fechaPareo = m.matchedLines.reduce((mx, l) => ((l.voucherDate || '') > mx ? (l.voucherDate || '') : mx), '');
         if (fechaCorte && fechaPareo > fechaCorte) return; // a la fecha de corte aún estaba abierta
+        // Pareo con movimientos anteriores a la apertura: esa partida ya viene en la apertura, no se aplica
+        if (inicioApertura && m.matchedLines.some(l => (fechaComp.get(l.voucherId) ?? l.voucherDate ?? '') < inicioApertura)) return;
         m.matchedLines.forEach(l => {
           const key = `${l.voucherId}_${l.lineIndex}`;
           const arr = matchedMap.get(key) || [];
@@ -241,6 +248,7 @@ export default function AnalisisCuentasView({
       if (voucher.status === 'Anulado') return;
       if (periodFilter !== 'TODOS' && voucher.period !== periodFilter) return;
       if (fechaCorte && (voucher.date || '') > fechaCorte) return; // movimientos posteriores al corte no existen aún
+      if (inicioApertura && (voucher.date || '') < inicioApertura) return; // ya vienen en la apertura
 
       voucher.lines.forEach((line, index) => {
         if (line.accountId === selectedAccountId || line.accountCode === selectedAccount?.code) {
@@ -297,7 +305,7 @@ export default function AnalisisCuentasView({
       if (dateComp !== 0) return dateComp;
       return a.voucherNumber - b.voucherNumber;
     });
-  }, [selectedAccountId, selectedAccount, vouchers, periodFilter, matches, fechaCorte]);
+  }, [selectedAccountId, selectedAccount, vouchers, periodFilter, matches, fechaCorte, inicioApertura]);
 
   // Cuánto de cada partida ya está pareado (incluye pareos posteriores a la fecha de corte): evita parear dos veces lo mismo
   const pareadoTotales = useMemo(() => pareadoPorLinea(matches), [matches]);
@@ -995,7 +1003,8 @@ export default function AnalisisCuentasView({
 
   // --- COMPENSACIÓN DE TODAS LAS CUENTAS DE ACTIVO Y PASIVO (pagos, cobros, notas de crédito/débito) ---
   const handleRunGlobalCompensation = () => {
-    const props = proponerCompensaciones(vouchers, accounts, matches);
+    // Solo movimientos vigentes: lo anterior a la apertura ya viene arrastrado en ella
+    const props = proponerCompensaciones(comprobantesVigentes(vouchers), accounts, matches);
     setSuggestedMatches(props.map(p => ({
       id: p.id,
       debitLines: p.debitLines as unknown as ExtVoucherLine[],
@@ -1762,6 +1771,11 @@ export default function AnalisisCuentasView({
                 <button onClick={() => setFechaCorte('')} className="text-rose-600 hover:text-rose-800" title="Quitar fecha de corte">✕</button>
               )}
             </label>
+            {inicioApertura && (
+              <span className="text-[11px] text-slate-600" title="La apertura trae las partidas abiertas del año anterior">
+                Desde la apertura del {inicioApertura.split('-').reverse().join('-')}
+              </span>
+            )}
             {fechaCorte && (
               <span
                 className={`text-[11px] font-bold px-2 py-1 rounded-md border ${Math.round(accountStats.netPendingBalance) === Math.round(accountStats.netLedgerBalance) ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'}`}

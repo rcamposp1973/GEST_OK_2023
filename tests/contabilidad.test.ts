@@ -1127,4 +1127,19 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     /enriquecerConXml\(await enriquecerExportacion\(docItem\)\)/.test(dash) && /aprenderDeComprobante\(voucherForm\.createdFromRcvId/.test(dash) && /purchaseFxrNeto\) \|\| 0\) >= /.test(dash));
   ok('Ficha del proveedor: se guardan las reglas (y la glosa por defecto, que antes se perdía)', /reglasContables: auxData\.reglasContables/.test(dash) && /defaultGloss: \(auxData\.defaultGloss/.test(dash));
 }
+{ // Descontabilizar una factura pagada: el pago no se desconcilia y queda libre para asociarse a la nueva
+  const A = await import('../src/utils/analisisCuenta');
+  const S = await import('../src/utils/saldoDocumentos');
+  const R = '77.888.999-0';
+  const L = (accountId: string, debit: number, credit: number, extra: any = {}) => ({ accountId, accountCode: accountId, accountName: accountId, debit, credit, ...extra });
+  const pago = { id: 'pg', voucherNumber: 9, date: '2026-03-20', status: 'Valido', type: 'Egreso', lines: [L('pro', 1190, 0, { auxiliaryRut: R, documentRef: '33 N° 15' }), L('bco', 0, 1190)] };
+  const nueva = { id: 'fc2', voucherNumber: 12, date: '2026-03-02', status: 'Valido', type: 'Traspaso', lines: [L('gto', 1000, 0), L('iva', 190, 0), L('pro', 0, 1190, { auxiliaryRut: R, documentRef: '33 #15' })] };
+  const viejo: any = { id: 'm1', accountId: 'pro', status: 'CALZADO', matchedLines: [{ voucherId: 'fc1', lineIndex: 2, debit: 0, credit: 1190, voucherDate: '2026-03-02' }, { voucherId: 'pg', lineIndex: 0, debit: 1190, credit: 0, voucherDate: '2026-03-20' }] };
+  const c = A.componerCuenta({ vouchers: [pago, nueva] as any, matches: [viejo], accountId: 'pro' });
+  ok('Descontabilizar y recontabilizar: el pareo con la factura eliminada no vale y el pago se asocia solo a la nueva', c.saldo === 0 && c.abierto === 0 && c.diferencia === 0 && c.lineas.every(l => l.matchId?.startsWith(A.PREFIJO_AUTO)));
+  const sal = S.saldosDocumentos({ vouchers: [pago, nueva] as any, accounts: [{ id: 'pro', code: '2101', name: 'Proveedores', type: 'Pasivo' }] as any, matches: [viejo], lado: 'PAGAR' });
+  ok('Descontabilizar y recontabilizar: la factura recontabilizada figura pagada', S.estadoEnLibros(sal, R, 15, 1190).pagado);
+  const dash = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
+  ok('Descontabilizar: deshace los pareos de los comprobantes eliminados y no toca pagos ni conciliación', /pareosQuitados\+\+/.test(dash) && /Los pagos y su conciliación bancaria no se tocaron/.test(dash) && /if \(conciliados\.has\(v\.id\)\) return false;/.test(dash));
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

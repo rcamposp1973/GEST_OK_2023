@@ -139,8 +139,11 @@ export function componerCuenta(d: {
 
   const cubre = new Map<string, { match: AccountMatch; ref: MatchedLineRef }[]>();
   const pareosAntesDeApertura: AccountMatch[] = [];
+  const vivos = new Set(d.vouchers.filter(v => v.status !== 'Anulado').map(v => v.id));
   for (const m of d.matches) {
     if (m.status === 'DESCALZADO') continue;
+    // Pareo que usa un comprobante eliminado o anulado (p. ej. una factura descontabilizada): ya no vale
+    if (m.matchedLines.some(l => !vivos.has(l.voucherId))) continue;
     if (d.corte && fechaDePareo(m) > d.corte) continue; // a la fecha de corte aún estaba abierta
     if (inicio && m.matchedLines.some(l => (fechaComp.get(l.voucherId) ?? l.voucherDate ?? '') < inicio)) {
       if (m.accountId === d.accountId) pareosAntesDeApertura.push(m);

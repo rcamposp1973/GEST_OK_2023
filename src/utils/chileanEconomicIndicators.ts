@@ -172,6 +172,11 @@ export function getOfficialIPC(period: string): { monthly: number; accumulated: 
   return { monthly: ipcCache[period], accumulated: parseFloat(((factor - 1) * 100).toFixed(2)) };
 }
 
+/** IPC mensual oficial (%) de un período 'AAAA-MM', o undefined si aún no está publicado/sincronizado. */
+export function ipcMensualOficial(period: string): number | undefined {
+  return ipcCache[period];
+}
+
 /**
  * Obtiene la tasa oficial legal de retención de Boletas de Honorarios según Ley N° 21.133
  * 2020: 10.75%, 2021: 11.5%, 2022: 12.25%, 2023: 13.0%, 2024: 13.75%, 2025: 14.5%, 2026: 15.25%, 2027: 16.0%, 2028+: 17.0%

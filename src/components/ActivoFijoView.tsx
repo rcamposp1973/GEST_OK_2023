@@ -13,7 +13,8 @@ import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { StandardModuleHeader } from './StandardModuleHeader';
-import { calcularDepreciacion, depreciacionContable, regimenAplicaCM, CriterioLibros } from '../utils/depreciacion';
+import { calcularDepreciacion, depreciacionContable, regimenAplicaCM, CriterioLibros, factorCM } from '../utils/depreciacion';
+import { ipcMensualOficial } from '../utils/chileanEconomicIndicators';
 
 export interface FixedAsset {
   id: string;
@@ -75,7 +76,9 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
 
   // Periodo de Cálculo
   const [calculationYear, setCalculationYear] = useState<number>(() => new Date().getFullYear());
-  const [ipcAccumulatedRate, setIpcAccumulatedRate] = useState<number>(3.8); // 3.8% IPC anual estimado
+  const [ipcAccumulatedRate, setIpcAccumulatedRate] = useState<number>(0); // solo si falta el IPC oficial
+  // Corrección monetaria con el IPC oficial (INE), mes a mes según el Art. 41; si falta algún mes, se usa el % ingresado
+  const [usarIpcOficial, setUsarIpcOficial] = useState(true);
 
   // Cargar Activos de Firestore
   const fetchAssets = async () => {
@@ -102,7 +105,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
   // Cuadro del ejercicio: las dos miradas, cada una con su acumulado y tope de vida útil
   const calculatedTable = useMemo(() => {
     return assets.map(asset => {
-      const c = calcularDepreciacion(asset, { anio: calculationYear, ipcPorcentaje: ipcAccumulatedRate, aplicaCM });
+      const c = calcularDepreciacion(asset, { anio: calculationYear, ipcPorcentaje: ipcAccumulatedRate, aplicaCM, ...(usarIpcOficial ? { ipcMensual: ipcMensualOficial } : {}) });
       return {
         ...asset,
         calculo: c,
@@ -119,7 +122,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
         depreciacionLibros: depreciacionContable(c, criterioLibros),
       };
     });
-  }, [assets, calculationYear, ipcAccumulatedRate, aplicaCM, criterioLibros]);
+  }, [assets, calculationYear, ipcAccumulatedRate, aplicaCM, criterioLibros, usarIpcOficial]);
 
   // Totales
   const totals = useMemo(() => {
@@ -359,13 +362,29 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-slate-600">IPC Acumulado (%):</label>
-            <InputNumeroEvento
-              value={ipcAccumulatedRate}
-              onChange={e => setIpcAccumulatedRate(Number(e.target.value))}
-              className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-900 w-24"
-  decimales={1}
-/>
+            <label className="block text-[11px] font-bold text-slate-600">Corrección monetaria (IPC):</label>
+            {(() => {
+              const f = factorCM(calculationYear, null, ipcMensualOficial);
+              return usarIpcOficial && f !== null ? (
+                <div className="text-xs font-bold text-slate-900 py-1">
+                  Oficial INE: {((f - 1) * 100).toLocaleString('es-CL', { maximumFractionDigits: 2 })}%
+                  <span className="block text-[10px] font-normal text-slate-500">dic {calculationYear - 1} a nov {calculationYear}; compras del año, desde su mes</span>
+                  <button type="button" onClick={() => setUsarIpcOficial(false)} className="text-[10px] font-semibold text-indigo-700 hover:underline">Ingresar otro %</button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <InputNumeroEvento
+                    value={ipcAccumulatedRate}
+                    onChange={e => setIpcAccumulatedRate(Number(e.target.value))}
+                    className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-900 w-24"
+                    decimales={1}
+                  />
+                  {usarIpcOficial
+                    ? <span className="text-[10px] text-amber-800 font-semibold">Falta el IPC oficial de algún mes: ingresa el %</span>
+                    : <button type="button" onClick={() => setUsarIpcOficial(true)} className="text-[10px] font-semibold text-indigo-700 hover:underline">Usar IPC oficial</button>}
+                </div>
+              );
+            })()}
           </div>
 
           <div>

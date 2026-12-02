@@ -1176,4 +1176,16 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const res2 = C.consolidar([{ ...gA, vouchers: [...gA.vouchers, vA[1]] }, gB] as any, '2026-01-01', '2026-12-31');
   ok('Consolidación: un movimiento sin espejo aparece como diferencia y el consolidado no cuadra por ese monto', res2.diferencias.length === 1 && res2.diferencias[0].monto === 50000 && Math.abs(res2.descuadre) === 50000);
 }
+{ // Activo fijo: corrección monetaria con IPC oficial mes a mes (Art. 41)
+  const D = await import('../src/utils/depreciacion');
+  const ipc: Record<string, number> = { '2025-12': 0.1, '2026-01': 0.5, '2026-02': 0.3, '2026-03': 0.4, '2026-04': 0.3, '2026-05': 0.2, '2026-06': 0.3, '2026-07': 0.2, '2026-08': 0.2, '2026-09': 0.3, '2026-10': 0.4, '2026-11': 0.2 };
+  const f = D.factorCM(2026, null, p => ipc[p]);
+  const esperado = Object.values(ipc).reduce((t, v) => t * (1 + v / 100), 1);
+  ok('CM: saldo inicial con la variación de diciembre a noviembre', f !== null && Math.abs(f - esperado) < 1e-12);
+  const fo = D.factorCM(2026, 10, p => ipc[p]);
+  ok('CM: compra de octubre se reajusta con octubre y noviembre; compra de diciembre no se reajusta', fo !== null && Math.abs(fo - 1.004 * 1.002) < 1e-12 && D.factorCM(2026, 12, p => ipc[p]) === 1);
+  ok('CM: si falta un mes oficial no se inventa (se pide el %)', D.factorCM(2026, null, p => (p === '2026-11' ? undefined : ipc[p])) === null);
+  const c = D.calcularDepreciacion({ acquisitionDate: '2024-07-15', acquisitionValue: 12000000, usefulLifeIFRSMonths: 84, usefulLifeTributariaMonths: 84 }, { anio: 2026, ipcPorcentaje: 0, aplicaCM: true, ipcMensual: p => ipc[p] });
+  ok('CM: el reajuste usa el IPC oficial exacto', c.tributario.reajuste === Math.round(9428572 * (esperado - 1)));
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

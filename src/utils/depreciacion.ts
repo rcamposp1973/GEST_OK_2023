@@ -33,6 +33,26 @@ export interface OpcionesDepreciacion {
   ipcPorcentaje: number;
   /** Falso para regímenes Pro Pyme (14 D), que no aplican corrección monetaria. */
   aplicaCM: boolean;
+  /** IPC mensual oficial (%), por 'AAAA-MM'. Si está, el reajuste se calcula exacto por meses (Art. 41). */
+  ipcMensual?: (periodo: string) => number | undefined;
+}
+
+/**
+ * Factor de corrección monetaria del Art. 41 LIR: variación del IPC entre el último día del mes anterior al de la
+ * adquisición (o al balance anterior) y el último día del mes anterior al balance (noviembre). Para el saldo inicial son
+ * diciembre del año anterior a noviembre; para una compra del año, desde su mes a noviembre. null si falta algún mes.
+ */
+export function factorCM(anio: number, mesCompra: number | null, ipcMensual: (p: string) => number | undefined): number | null {
+  const meses: string[] = [];
+  if (mesCompra === null) meses.push(`${anio - 1}-12`);
+  for (let m = mesCompra ?? 1; m <= 11; m++) meses.push(`${anio}-${String(m).padStart(2, '0')}`);
+  let f = 1;
+  for (const p of meses) {
+    const v = ipcMensual(p);
+    if (v === undefined || v === null || Number.isNaN(Number(v))) return null;
+    f *= 1 + Number(v) / 100;
+  }
+  return f;
 }
 
 export interface MiradaFinanciera {
@@ -128,8 +148,15 @@ export function calcularDepreciacion(a: ActivoDepreciable, op: OpcionesDepreciac
   const valorNetoInicial = existe ? hist - acumT(Math.min(previos, vidaT)) : 0;
   const am = anioMes(a.acquisitionDate);
   // Reajuste: año completo para los bienes del inicio; desde el mes anterior a la compra hasta noviembre para los del año
-  const fraccion = !op.aplicaCM || !existe ? 0 : compraEnAnio && am ? Math.max(0, 12 - am.mes) / 12 : 1;
-  const reajuste = Math.round(valorNetoInicial * (Number(op.ipcPorcentaje) || 0) / 100 * fraccion);
+  let reajuste = 0;
+  if (op.aplicaCM && existe) {
+    const exacto = op.ipcMensual ? factorCM(op.anio, compraEnAnio && am ? am.mes : null, op.ipcMensual) : null;
+    if (exacto !== null) reajuste = Math.round(valorNetoInicial * (exacto - 1));
+    else {
+      const fraccion = compraEnAnio && am ? Math.max(0, 12 - am.mes) / 12 : 1;
+      reajuste = Math.round(valorNetoInicial * (Number(op.ipcPorcentaje) || 0) / 100 * fraccion);
+    }
+  }
   const valorNetoActualizado = valorNetoInicial + reajuste;
   const restantes = Math.max(0, vidaT - previos);
   const piso = noDepreciable ? valorNetoActualizado : Math.min(1, valorNetoActualizado);

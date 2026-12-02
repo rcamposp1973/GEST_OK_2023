@@ -1,3 +1,4 @@
+import { ReglaContable, palabrasClave } from '../utils/aprendizajeCompras';
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Auxiliary, 
@@ -78,6 +79,9 @@ export default function AuxiliaryModal({
   const [defaultCostCenter, setDefaultCostCenter] = useState('');
   const [defaultExpenseItem, setDefaultExpenseItem] = useState('');
   const [defaultProject, setDefaultProject] = useState('');
+  // Contabilización aprendida desde el XML (palabras del detalle → cuenta y análisis)
+  const [reglas, setReglas] = useState<ReglaContable[]>([]);
+  const [nuevaRegla, setNuevaRegla] = useState({ palabras: '', accountId: '', costCenter: '', glosa: '' });
   const [defaultProduct, setDefaultProduct] = useState('');
   const [defaultCustomAnalyses, setDefaultCustomAnalyses] = useState<{ [key: string]: string }>({});
 
@@ -123,6 +127,7 @@ export default function AuxiliaryModal({
         setDefaultCostCenter(editingAuxiliary.defaultCostCenter || '');
         setDefaultExpenseItem(editingAuxiliary.defaultExpenseItem || '');
         setDefaultProject(editingAuxiliary.defaultProject || '');
+        setReglas(editingAuxiliary.reglasContables || []);
         setDefaultProduct(editingAuxiliary.defaultProduct || '');
         setDefaultCustomAnalyses(editingAuxiliary.defaultCustomAnalyses || {});
       } else {
@@ -144,6 +149,7 @@ export default function AuxiliaryModal({
         setDefaultCostCenter('');
         setDefaultExpenseItem('');
         setDefaultProject('');
+        setReglas([]);
         setDefaultProduct('');
         setDefaultCustomAnalyses({});
       }
@@ -211,7 +217,8 @@ export default function AuxiliaryModal({
         defaultExpenseItem: defaultExpenseItem ? defaultExpenseItem.toUpperCase() : undefined,
         defaultProject: defaultProject ? defaultProject.toUpperCase() : undefined,
         defaultProduct: defaultProduct ? defaultProduct.toUpperCase() : undefined,
-        defaultCustomAnalyses
+        defaultCustomAnalyses,
+        reglasContables: reglas
       });
       onClose();
     } catch (err: any) {
@@ -773,6 +780,75 @@ export default function AuxiliaryModal({
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+          </div>
+
+          {/* CONTABILIZACIÓN APRENDIDA DESDE EL XML */}
+          <div className="space-y-3">
+            <h3 className="text-xs font-bold text-teal-900 bg-teal-50 px-3 py-1.5 rounded-lg border border-teal-200">
+              Contabilización según lo que cobra (lectura del XML)
+            </h3>
+            <p className="text-[11px] text-slate-600">
+              Cuando una factura de este proveedor trae su XML, el sistema lee el detalle y, si calza con estas palabras, propone la cuenta, el centro de costo y la glosa.
+              Aprende solo: si corriges el comprobante de una de sus facturas, la cuenta que dejas queda guardada aquí. No aplica a facturas que van contra Facturas por Recibir (flujo de compras).
+            </p>
+            {reglas.length === 0 ? (
+              <p className="text-[11px] text-slate-500 italic">Aún no hay reglas: se usan la cuenta y el centro de costo por defecto de arriba.</p>
+            ) : (
+              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                <table className="w-full text-[11px]">
+                  <thead className="bg-slate-50 text-slate-600 font-bold">
+                    <tr><th className="p-2 text-left">Si el detalle dice</th><th className="p-2 text-left">Cuenta</th><th className="p-2 text-left">C. costo / ítem</th><th className="p-2 text-left">Glosa</th><th className="p-2 text-right">Usos</th><th className="p-2"></th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {reglas.map(r => {
+                      const acc = accounts.find(a => a.id === r.accountId);
+                      return (
+                        <tr key={r.id}>
+                          <td className="p-2">{r.palabras.join(', ')}<span className="ml-1 text-[10px] text-slate-400">{r.origen === 'APRENDIDA' ? '(aprendida)' : '(manual)'}</span></td>
+                          <td className="p-2">{acc ? `[${acc.code}] ${acc.name}` : <span className="text-rose-700">Cuenta no existe</span>}</td>
+                          <td className="p-2">{[r.costCenter, r.expenseItem, r.project].filter(Boolean).join(' · ') || '—'}</td>
+                          <td className="p-2">{r.glosa || <span className="text-slate-400">del XML</span>}</td>
+                          <td className="p-2 text-right">{r.usos}</td>
+                          <td className="p-2 text-right">
+                            {!isReadOnly && <button type="button" onClick={() => setReglas(rs => rs.filter(x => x.id !== r.id))} className="text-rose-700 font-bold hover:underline">Quitar</button>}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {!isReadOnly && (
+              <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-end">
+                <label className="text-[11px] font-semibold text-slate-700 sm:col-span-2">Si el detalle dice (palabras)
+                  <input type="text" value={nuevaRegla.palabras} onChange={e => setNuevaRegla(n => ({ ...n, palabras: e.target.value }))} placeholder="ej: arriendo oficina"
+                    className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg" />
+                </label>
+                <label className="text-[11px] font-semibold text-slate-700">Cuenta
+                  <select value={nuevaRegla.accountId} onChange={e => setNuevaRegla(n => ({ ...n, accountId: e.target.value }))} className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg">
+                    <option value="">Elegir</option>
+                    {accounts.filter(a => a.isImputable !== false).map(a => <option key={a.id} value={a.id}>[{a.code}] {a.name}</option>)}
+                  </select>
+                </label>
+                <label className="text-[11px] font-semibold text-slate-700">Centro de costo
+                  <input type="text" value={nuevaRegla.costCenter} onChange={e => setNuevaRegla(n => ({ ...n, costCenter: e.target.value }))} placeholder="opcional"
+                    className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg" />
+                </label>
+                <button type="button"
+                  disabled={!nuevaRegla.accountId || palabrasClave(nuevaRegla.palabras).length === 0}
+                  onClick={() => {
+                    setReglas(rs => [...rs, {
+                      id: `r_${Date.now().toString(36)}`, palabras: palabrasClave(nuevaRegla.palabras), accountId: nuevaRegla.accountId,
+                      ...(nuevaRegla.costCenter.trim() ? { costCenter: nuevaRegla.costCenter.trim().toUpperCase() } : {}),
+                      ...(nuevaRegla.glosa.trim() ? { glosa: nuevaRegla.glosa.trim() } : {}),
+                      origen: 'MANUAL', usos: 0, ultimoUso: '',
+                    }]);
+                    setNuevaRegla({ palabras: '', accountId: '', costCenter: '', glosa: '' });
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold disabled:opacity-50">Agregar regla</button>
               </div>
             )}
           </div>

@@ -58,6 +58,7 @@ import VentasView from './VentasView';
 import { getNextVoucherNumber } from '../utils/voucherCounter';
 import { exigirCuadre } from '../utils/capaContable';
 import { separarDtesXml, idDteXml } from '../utils/dteXmlImport';
+import { detalleDelXml, proponerContabilizacion, aprender, lineaDeGasto, glosaDesdeDetalle } from '../utils/aprendizajeCompras';
 import { claveDte, ordenarParaConservar, revisarDuplicados, documentoRcvDelXml } from '../utils/rcvDuplicados';
 import AgenteReclasificadorView from './AgenteReclasificadorView';
 import { getNaturaleza } from '../utils/ifrsClassification';
@@ -3221,6 +3222,58 @@ export default function CompanyAccountingDashboard({
     } catch { return docItem; }
   };
 
+  // Compras con XML: se lee qué se cobra y se propone cuenta, análisis y glosa según la ficha del proveedor.
+  // No aplica si la factura va contra Facturas por Recibir (manda el flujo de compras) o si el documento ya trae cuenta.
+  const fichaProveedor = (rut: string) => {
+    const k = String(rut || '').toLowerCase().replace(/[^0-9k]/g, '');
+    return auxiliaries.find(a => (a.rut || '').toLowerCase().replace(/[^0-9k]/g, '') === k);
+  };
+  const leerItemsXml = async (d: RCVDocument) => {
+    const cuerpo = String(d.rutEmisor || '').replace(/[^0-9kK]/g, '').slice(0, -1);
+    const folio = String(d.folio).replace(/[^0-9]/g, '');
+    const snap = await getDoc(doc(db, 'studies', studyId, 'companies', company.id, 'dteXml', `${cuerpo}_${String(d.tipoDoc).trim()}_${folio}`));
+    return snap.exists() ? detalleDelXml(String((snap.data() as any).xml || '')) : [];
+  };
+  const enriquecerConXml = async (docItem: RCVDocument): Promise<RCVDocument> => {
+    try {
+      const d: any = docItem;
+      if (docItem.tipoRegistro !== 'Compra' || d.cuentaGastoId || (Number(d.purchaseFxrNeto) || 0) >= (Number(d.montoNeto) || 0) && Number(d.purchaseFxrNeto) > 0) return docItem;
+      const items = await leerItemsXml(docItem);
+      if (!items.length) return docItem;
+      const p = proponerContabilizacion(fichaProveedor(docItem.rutEmisor) as any, items);
+      if (!p) return { ...d, glosaXml: glosaDesdeDetalle(items) };
+      return {
+        ...d, cuentaGastoId: p.accountId, glosaXml: p.glosa,
+        ...(p.costCenter && !d.costCenter ? { costCenter: p.costCenter } : {}),
+        ...(p.expenseItem && !d.expenseItem ? { expenseItem: p.expenseItem } : {}),
+        ...(p.project && !d.project ? { project: p.project } : {}),
+      };
+    } catch { return docItem; }
+  };
+
+  // Aprende de un comprobante de compra corregido: la línea de gasto que dejó el contador queda como regla del proveedor
+  const aprenderDeComprobante = async (rcvId: string, lineas: VoucherLine[]) => {
+    try {
+      const d = rcvDocuments.find(x => x.id === rcvId);
+      if (!d || d.tipoRegistro !== 'Compra') return;
+      const ficha = fichaProveedor(d.rutEmisor);
+      if (!ficha?.id) return;
+      const items = await leerItemsXml(d);
+      if (!items.length) return;
+      const excluir = new Set<string>([
+        rcvParams?.ivaCreditoAccountId, (d as any).purchaseFxrAccountId, ficha.defaultCreditorAccountId,
+      ].filter(Boolean) as string[]);
+      accounts.forEach(a => { if (a.type !== 'Gasto' && a.type !== 'Activo') excluir.add(a.id); if (/\biva\b|impuesto/i.test(a.name)) excluir.add(a.id); });
+      const g = lineaDeGasto(lineas as any[], excluir);
+      if (!g) return;
+      const reglas = aprender((ficha as any).reglasContables, items, { accountId: g.accountId, costCenter: g.costCenter, expenseItem: g.expenseItem, project: g.project },
+        new Date().toISOString().slice(0, 10), () => `r_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`);
+      await updateDoc(doc(db, 'studies', studyId, 'companies', company.id, 'auxiliaries', ficha.id), { reglasContables: reglas });
+    } catch (err) {
+      console.warn('No se pudo aprender de la contabilización:', err);
+    }
+  };
+
   // Al ver un período, las exportaciones que ya tienen su XML descargado muestran su moneda y tipo de cambio
   useEffect(() => {
     const pendientes = rcvDocuments.filter(d => d.period === selectedRcvPeriod && esExportacion(d.tipoDoc) && !(Number((d as any).montoMonedaExtranjera) > 0));
@@ -3483,9 +3536,10 @@ export default function CompanyAccountingDashboard({
         }
         const finalNetoGasto = fxrAccDoc ? finalNetoDebit - fxrNetoDoc : finalNetoDebit;
         if (finalNetoGasto > 0) {
+          const detalleXml = (docItem as any).glosaXml ? `${(docItem as any).glosaXml} · ` : '';
           const baseGastoGloss = otrosCosto > 0 
-            ? `Gasto e Impuestos Adicionales ${docRefStr} - ${docItem.razonSocialEmisor}`
-            : `Gasto ${docRefStr} - ${docItem.razonSocialEmisor}`;
+            ? `${detalleXml}Gasto e Impuestos Adicionales ${docRefStr} - ${docItem.razonSocialEmisor}`
+            : `${detalleXml || 'Gasto '}${docRefStr} - ${docItem.razonSocialEmisor}`;
           const glossStr = aux?.defaultGloss 
             ? `${baseGastoGloss} - ${aux.defaultGloss.trim()}`
             : baseGastoGloss;
@@ -4107,7 +4161,7 @@ export default function CompanyAccountingDashboard({
             message: `Generando Comprobante N° ${nextVoucherNum}`,
             stage: `${docItem.razonSocialEmisor || docItem.rutEmisor}`
           });
-          const voucherData = buildVoucherForRcvDocument(await enriquecerExportacion(docItem), nextVoucherNum);
+          const voucherData = buildVoucherForRcvDocument(await enriquecerConXml(await enriquecerExportacion(docItem)), nextVoucherNum);
 
           // Finanzas valida y graba el comprobante; el documento del RCV queda enlazado en la misma operación
           const newVoucherRef = await registrarAsiento({ studyId, companyId: company.id }, {
@@ -4188,7 +4242,7 @@ export default function CompanyAccountingDashboard({
             });
 
             try {
-              const voucherData = buildVoucherForRcvDocument(await enriquecerExportacion(docItem), currentMaxNum);
+              const voucherData = buildVoucherForRcvDocument(await enriquecerConXml(await enriquecerExportacion(docItem)), currentMaxNum);
               // Finanzas valida y graba; el documento del RCV queda enlazado en la misma operación
               await registrarAsiento({ studyId, companyId: company.id }, {
                 comprobante: voucherData,
@@ -4268,7 +4322,7 @@ export default function CompanyAccountingDashboard({
 
             let voucherData: any;
             try {
-              voucherData = buildVoucherForRcvDocument(await enriquecerExportacion(docItem), currentMaxNum);
+              voucherData = buildVoucherForRcvDocument(await enriquecerConXml(await enriquecerExportacion(docItem)), currentMaxNum);
             } catch (e: any) {
               // p. ej. falta una cuenta en Parámetros RCV: se informa y se sigue con los demás
               errores.push(`${docItem.tipoDoc} N° ${docItem.folio}: ${e?.message || e}`);
@@ -5290,6 +5344,8 @@ export default function CompanyAccountingDashboard({
           if (voucherForm.id) {
             // Finanzas valida la edición (período del comprobante abierto, cuentas, pesos enteros, cuadre)
             await actualizarAsiento({ studyId, companyId: company.id }, voucherForm.id, payload);
+            // Si es el comprobante de una compra con XML, el sistema aprende la cuenta y análisis que dejó el contador
+            if (voucherForm.createdFromRcvId) aprenderDeComprobante(voucherForm.createdFromRcvId, payload.lines as VoucherLine[]);
 
             // Audit Log
             logAuditEvent({
@@ -5630,6 +5686,12 @@ export default function CompanyAccountingDashboard({
       defaultProject: auxData.defaultProject || '',
       defaultProduct: auxData.defaultProduct || '',
       defaultCustomAnalyses: auxData.defaultCustomAnalyses || {},
+      // Estos campos venían del formulario pero no se guardaban
+      defaultPersonalAccountId: auxData.defaultPersonalAccountId || '',
+      defaultOtherDebtorAccountId: auxData.defaultOtherDebtorAccountId || '',
+      defaultOtherCreditorAccountId: auxData.defaultOtherCreditorAccountId || '',
+      defaultGloss: (auxData.defaultGloss || '').trim(),
+      reglasContables: auxData.reglasContables ?? (editingAuxiliary as any)?.reglasContables ?? [],
       estado: editingAuxiliary ? editingAuxiliary.estado : 'Activo',
       lastModifiedBy: userUid,
       lastModifiedAt: nowIso

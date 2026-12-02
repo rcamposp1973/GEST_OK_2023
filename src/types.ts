@@ -352,6 +352,8 @@ export interface Auxiliary {
   defaultCostCenter?: string;
   defaultExpenseItem?: string;
   defaultProject?: string;
+  /** Contabilización aprendida desde el XML: palabras del detalle → cuenta y análisis (utils/aprendizajeCompras) */
+  reglasContables?: import('./utils/aprendizajeCompras').ReglaContable[];
   defaultProduct?: string;
   defaultCustomAnalyses?: { [key: string]: string };
   banco?: string;

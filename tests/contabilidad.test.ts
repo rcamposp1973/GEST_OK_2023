@@ -1098,4 +1098,33 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const dash = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
   ok('RCV: XML sin documento en el RCV y documentos sin XML quedan pendientes y se resuelven solos', /XML esperan su documento en el RCV/.test(dash) && /documento\(s\) de este mes sin XML/.test(dash) && /\[\.\.\.xmlIds\]\.filter\(id => !idsRcv\.has\(id\)\)/.test(dash));
 }
+{ // Compras sin flujo de compras: leer el XML y aprender la contabilización desde la ficha del proveedor
+  const C = await import('../src/utils/aprendizajeCompras');
+  const xml = `<DTE><Documento><Detalle><NroLinDet>1</NroLinDet><NmbItem>ARRIENDO OFICINA 504</NmbItem><DscItem>Mes de marzo 2026 &amp; gastos</DscItem><MontoItem>850000</MontoItem></Detalle>
+<Detalle><NroLinDet>2</NroLinDet><NmbItem>Estacionamiento</NmbItem><MontoItem>50000</MontoItem></Detalle></Documento></DTE>`;
+  const items = C.detalleDelXml(xml);
+  ok('Compras XML: lee el detalle (ítems y montos)', items.length === 2 && items[0].nombre === 'ARRIENDO OFICINA 504' && items[0].descripcion.includes('& gastos') && items[0].monto === 850000);
+  ok('Compras XML: la glosa sale del ítem principal', C.glosaDesdeDetalle(items) === 'ARRIENDO OFICINA 504 Mes de marzo 2026 & gastos y otros');
+  ok('Compras XML: palabras clave sin meses, números ni palabras vacías', C.palabrasClave('Arriendo de Oficina 504 mes de marzo 2026').join(',') === 'arriendo,oficina');
+  const hoy = '2026-03-31'; let n = 0; const id = () => `r${++n}`;
+  let reglas = C.aprender([], items, { accountId: 'arr', costCenter: 'ADM', expenseItem: 'ARRIENDO' }, hoy, id);
+  ok('Aprende: la corrección del contador crea una regla con las palabras del ítem principal', reglas.length === 1 && reglas[0].palabras.join(',') === 'arriendo,oficina' && reglas[0].costCenter === 'ADM' && reglas[0].origen === 'APRENDIDA');
+  const abril = C.detalleDelXml(`<Detalle><NmbItem>Arriendo oficina 504</NmbItem><DscItem>abril</DscItem><MontoItem>850000</MontoItem></Detalle>`);
+  const p = C.proponerContabilizacion({ reglasContables: reglas, defaultExpenseOrIncomeAccountId: 'gen' }, abril);
+  ok('Propone: la factura siguiente del mismo proveedor toma cuenta, centro de costo, ítem y glosa', p?.accountId === 'arr' && p?.costCenter === 'ADM' && p?.expenseItem === 'ARRIENDO' && p?.glosa === 'Arriendo oficina 504 abril');
+  reglas = C.aprender(reglas, abril, { accountId: 'arr', costCenter: 'ADM', expenseItem: 'ARRIENDO' }, hoy, id);
+  ok('Aprende: confirmar la misma cuenta refuerza la regla (no duplica)', reglas.length === 1 && reglas[0].usos === 2);
+  const otro = C.detalleDelXml(`<Detalle><NmbItem>Reparación de techumbre</NmbItem><MontoItem>300000</MontoItem></Detalle>`);
+  const p2 = C.proponerContabilizacion({ reglasContables: reglas, defaultExpenseOrIncomeAccountId: 'gen', defaultCostCenter: 'OPE' }, otro);
+  ok('Propone: si nada calza, usa la cuenta por defecto de la ficha con la glosa del XML', p2?.accountId === 'gen' && p2?.costCenter === 'OPE' && !p2?.regla && p2?.glosa === 'Reparación de techumbre');
+  ok('Propone: sin reglas ni cuenta por defecto no inventa', C.proponerContabilizacion({}, otro) === null);
+  const corregida = C.aprender(reglas, abril, { accountId: 'arr2', costCenter: 'VTA' }, hoy, id);
+  ok('Aprende: si el contador cambia la cuenta para las mismas palabras, la nueva reemplaza a la aprendida', corregida.length === 1 && corregida[0].accountId === 'arr2');
+  const g = C.lineaDeGasto([{ accountId: 'iva', debit: 161500 }, { accountId: 'arr', debit: 850000, costCenter: 'ADM' }, { accountId: 'pro', debit: 0 }] as any, new Set(['iva']));
+  ok('Aprende: toma la línea de gasto (no IVA ni proveedor)', g?.accountId === 'arr');
+  const dash = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
+  ok('Compras XML: se aplica al contabilizar y se aprende al corregir el comprobante; no aplica contra Facturas por Recibir',
+    /enriquecerConXml\(await enriquecerExportacion\(docItem\)\)/.test(dash) && /aprenderDeComprobante\(voucherForm\.createdFromRcvId/.test(dash) && /purchaseFxrNeto\) \|\| 0\) >= /.test(dash));
+  ok('Ficha del proveedor: se guardan las reglas (y la glosa por defecto, que antes se perdía)', /reglasContables: auxData\.reglasContables/.test(dash) && /defaultGloss: \(auxData\.defaultGloss/.test(dash));
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

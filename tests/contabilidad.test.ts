@@ -1142,4 +1142,38 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const dash = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
   ok('Descontabilizar: deshace los pareos de los comprobantes eliminados y no toca pagos ni conciliación', /pareosQuitados\+\+/.test(dash) && /Los pagos y su conciliación bancaria no se tocaron/.test(dash) && /if \(conciliados\.has\(v\.id\)\) return false;/.test(dash));
 }
+{ // Relacionadas: espejo entre sociedades y consolidación (NIIF 10)
+  const R = await import('../src/utils/relacionadas');
+  const C = await import('../src/utils/consolidacion');
+  const A_RUT = '76.111.111-1', B_RUT = '77.222.222-2';
+  const L = (accountId: string, debit: number, credit: number, extra: any = {}) => ({ accountId, accountCode: accountId, accountName: accountId, debit, credit, ...extra });
+  const rcvA: any[] = [
+    { tipoRegistro: 'Venta', rutEmisor: A_RUT, rutReceptor: B_RUT, tipoDoc: '33', folio: '10', fechaEmision: '2026-03-05', montoNeto: 1000, montoTotal: 1190 },
+    { tipoRegistro: 'Venta', rutEmisor: A_RUT, rutReceptor: B_RUT, tipoDoc: '33', folio: '11', fechaEmision: '2026-03-06', montoNeto: 500, montoTotal: 595 },
+  ];
+  const rcvB: any[] = [{ tipoRegistro: 'Compra', rutEmisor: '76111111-1', rutReceptor: B_RUT, tipoDoc: '33', folio: '10', fechaEmision: '2026-03-05', montoNeto: 1000, montoTotal: 1190 }];
+  const faltan = R.documentosSinEspejo(rcvA, rcvB, B_RUT, A_RUT, '2026-01-01', '2026-12-31');
+  ok('Espejo: la venta a la relacionada que no está en su RCV de compras se informa', faltan.length === 1 && faltan[0].folio === '11' && faltan[0].lado === 'Venta');
+  const vA: any[] = [
+    { id: 'a1', voucherNumber: 1, date: '2026-03-10', status: 'Valido', gloss: 'Préstamo a B', lines: [L('ctaB', 300000, 0, { auxiliaryRut: B_RUT }), L('bcoA', 0, 300000)] },
+    { id: 'a2', voucherNumber: 2, date: '2026-03-15', status: 'Valido', gloss: 'Traspaso a B', lines: [L('ctaB', 50000, 0, { auxiliaryRut: B_RUT }), L('bcoA', 0, 50000)] },
+  ];
+  const vB: any[] = [{ id: 'b1', voucherNumber: 7, date: '2026-03-11', status: 'Valido', lines: [L('bcoB', 300000, 0), L('ctaA', 0, 300000, { auxiliaryRut: A_RUT })] }];
+  const sin = R.movimientosSinEspejo(vA, vB, B_RUT, A_RUT, '2026-01-01', '2026-12-31');
+  ok('Espejo: el préstamo registrado en las dos calza; el traspaso sin espejo se informa', sin.length === 1 && sin[0].voucherNumber === 2 && sin[0].monto === 50000);
+  const lin = R.lineasEspejo(sin[0], { id: 'ctaA', code: '2110', name: 'Cta cte A' }, { id: 'bcoB', code: '1102', name: 'Banco B' }, A_RUT, 'Empresa A', 'Empresa A');
+  ok('Espejo: el asiento en la otra empresa es el contrario (abona su cuenta conmigo, carga su banco) y cuadra', lin[0].credit === 50000 && lin[0].auxiliaryRut === A_RUT && lin[1].debit === 50000 && lin.reduce((t, l) => t + l.debit - l.credit, 0) === 0);
+  const accA: any[] = [{ id: 'ctaB', code: '1150', type: 'Activo' }, { id: 'bcoA', code: '1102', type: 'Activo' }, { id: 'cliA', code: '1103', type: 'Activo' }, { id: 'vtaA', code: '4101', type: 'Ingreso' }, { id: 'capA', code: '3101', type: 'Patrimonio' }];
+  const accB: any[] = [{ id: 'ctaA', code: '2110', type: 'Pasivo' }, { id: 'bcoB', code: '1102', type: 'Activo' }, { id: 'proB', code: '2101', type: 'Pasivo' }, { id: 'gtoB', code: '5101', type: 'Gasto' }, { id: 'capB', code: '3101', type: 'Patrimonio' }];
+  const gA = { id: 'A', nombre: 'A', rut: A_RUT, accounts: accA, rcv: [rcvA[0]], vouchers: [
+    { id: 'x0', date: '2026-01-01', status: 'Valido', lines: [L('bcoA', 1000000, 0), L('capA', 0, 1000000)] },
+    { id: 'x1', date: '2026-03-05', status: 'Valido', lines: [L('cliA', 1000, 0, { auxiliaryRut: B_RUT }), L('vtaA', 0, 1000)] }, vA[0]] };
+  const gB = { id: 'B', nombre: 'B', rut: B_RUT, accounts: accB, rcv: rcvB, vouchers: [
+    { id: 'y0', date: '2026-01-01', status: 'Valido', lines: [L('bcoB', 200000, 0), L('capB', 0, 200000)] },
+    { id: 'y1', date: '2026-03-05', status: 'Valido', lines: [L('gtoB', 1000, 0), L('proB', 0, 1000, { auxiliaryRut: A_RUT })] }, vB[0]] };
+  const res = C.consolidar([gA, gB] as any, '2026-01-01', '2026-12-31');
+  ok('Consolidación: elimina saldos y operaciones entre empresas; sin diferencias, cuadra', res.diferencias.length === 0 && res.descuadre === 0 && res.totalEliminado.Activo === 301000 && res.totalEliminado.Pasivo === 301000 && res.totalEliminado.Ingreso === 1000 && res.totalEliminado.Gasto === 1000 && res.consolidado.Activo === 1200000);
+  const res2 = C.consolidar([{ ...gA, vouchers: [...gA.vouchers, vA[1]] }, gB] as any, '2026-01-01', '2026-12-31');
+  ok('Consolidación: un movimiento sin espejo aparece como diferencia y el consolidado no cuadra por ese monto', res2.diferencias.length === 1 && res2.diferencias[0].monto === 50000 && Math.abs(res2.descuadre) === 50000);
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

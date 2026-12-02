@@ -86,9 +86,10 @@ export async function empresasDelEstudio(studyId: string): Promise<{ id: string;
 /** Comprobantes y plan de cuentas de otra empresa del estudio (sólo lectura), para cuadrar saldos con ella. */
 export async function contabilidadDeOtraEmpresa(studyId: string, companyId: string) {
   const base = doc(db, 'studies', studyId, 'companies', companyId);
-  const [v, a] = await Promise.all([getDocs(collection(base, 'vouchers')), getDocs(collection(base, 'chartOfAccounts'))]);
+  const [v, a, r] = await Promise.all([getDocs(collection(base, 'vouchers')), getDocs(collection(base, 'chartOfAccounts')), getDocs(collection(base, 'rcvDocuments'))]);
   return {
     vouchers: v.docs.map(d => ({ ...(d.data() as any), id: d.id })),
     accounts: a.docs.map(d => ({ ...(d.data() as any), id: d.id })),
+    rcv: r.docs.map(d => ({ ...(d.data() as any), id: d.id })),
   };
 }

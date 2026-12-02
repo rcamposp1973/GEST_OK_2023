@@ -79,6 +79,7 @@ import AlertasView from './AlertasView';
 import RentabilidadProyectosView from './RentabilidadProyectosView';
 import PagoRemuneracionesView from './PagoRemuneracionesView';
 import PresupuestoView from './PresupuestoView';
+import ConsolidacionView from './ConsolidacionView';
 import { calcularAlertas } from '../utils/alertas';
 import MarcaFinanzas, { textoMarcaFinanzas } from './ui/MarcaFinanzas';
 import { StockKardexView } from './StockKardexView';
@@ -255,7 +256,7 @@ export default function CompanyAccountingDashboard({
       } catch { setUsuarioAgenteHabilitado(false); }
     })();
   }, [studyId, currentUserEmail]);
-  const [activeTab, setActiveTab] = useState<'gestRta' | 'rentaAnual' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'operativaComercial' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'alertas' | 'rentabilidadProyectos' | 'pagoRemuneraciones' | 'presupuesto' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
+  const [activeTab, setActiveTab] = useState<'gestRta' | 'rentaAnual' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'operativaComercial' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'alertas' | 'rentabilidadProyectos' | 'pagoRemuneraciones' | 'presupuesto' | 'consolidacion' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
   const [auxSubTab, setAuxSubTab] = useState<'deudores' | 'acreedores'>('deudores');
   const [employeeSubTab, setEmployeeSubTab] = useState<'employees' | 'contracts' | 'attendance' | 'advances' | 'severance' | 'certificates'>('employees');
   const [payrollTab, setPayrollTab] = useState<'NOMINA' | 'LIQUIDACION_INDIVIDUAL' | 'LRD_DT' | 'PREVIRED' | 'PARAMETROS' | 'CONCEPTOS' | 'RELIQUIDACIONES'>('NOMINA');
@@ -6268,7 +6269,7 @@ export default function CompanyAccountingDashboard({
         <div className="space-y-4">
           <MaestroRutPanel studyId={studyId} companyId={company.id} companyRut={company.rut} auxiliares={auxiliaries} empleados={employees} rcv={rcvDocuments} onActualizado={() => fetchData()} />
           <EstadoCuentaRutPanel vouchers={vouchers} accounts={accounts} auxiliares={auxiliaries} />
-          <RelacionadasPanel studyId={studyId} companyId={company.id} companyRut={company.rut} auxiliares={auxiliaries} vouchers={vouchers} accounts={accounts} rcv={rcvDocuments} onActualizado={() => fetchData()} />
+          <RelacionadasPanel studyId={studyId} companyId={company.id} companyRut={company.rut} companyName={company.name} auxiliares={auxiliaries} vouchers={vouchers} accounts={accounts} rcv={rcvDocuments} onActualizado={() => fetchData()} />
           <AuxiliariesGrid
             studyId={studyId}
             companyId={company.id}
@@ -10041,6 +10042,9 @@ export default function CompanyAccountingDashboard({
       {/* TAB: LIQUIDACIONES Y PREVIRED */}
       {pestanaViva('alertas') && <PestanaViva visible={activeTab === 'alertas'}>{(
         <AlertasView alertas={alertasEmpresa} onOpenModule={(id) => handleOpenModuleInTab(id as any)} />
+      )}</PestanaViva>}
+      {pestanaViva('consolidacion') && <PestanaViva visible={activeTab === 'consolidacion'}>{(
+        <ConsolidacionView studyId={studyId} company={company} auxiliares={auxiliaries} />
       )}</PestanaViva>}
       {pestanaViva('presupuesto') && <PestanaViva visible={activeTab === 'presupuesto'}>{(
         <PresupuestoView studyId={studyId} companyId={company.id} vouchers={vouchers} accounts={accounts} />

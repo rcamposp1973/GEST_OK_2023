@@ -523,6 +523,15 @@ export const COCKPIT_MODULE_CATALOG: CockpitModuleItem[] = [
     description: 'Estructura contable, codificación y atributos de cuentas'
   },
   {
+    id: 'consolidacion',
+    label: 'Consolidación del Grupo',
+    shortLabel: 'Consolidación',
+    category: 'FINANZAS',
+    icon: Layers,
+    colorScheme: 'indigo',
+    description: 'Suma de las empresas del grupo con eliminación de saldos y operaciones entre ellas (NIIF 10)'
+  },
+  {
     id: 'presupuesto',
     label: 'Presupuesto vs Real',
     shortLabel: 'Presupuesto',

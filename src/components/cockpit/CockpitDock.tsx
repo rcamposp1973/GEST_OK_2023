@@ -4,6 +4,7 @@ import {
   LayoutGrid, ArrowLeftRight, Monitor, EyeOff, MoreHorizontal
 } from 'lucide-react';
 import { CockpitModuleItem, DockPosition, COCKPIT_MODULE_CATALOG, CATEGORY_COLORS } from './cockpitTypes';
+import { areaDeModulo } from './areasV2';
 
 interface CockpitDockProps {
   position: DockPosition;
@@ -76,7 +77,7 @@ export const CockpitDock: React.FC<CockpitDockProps> = ({
               ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 shadow-2xs'
               : 'bg-white hover:bg-slate-50 text-slate-500 hover:text-slate-900 border border-slate-200 shadow-2xs'
           }`}
-          title={`${mod.label} (${mod.category})`}
+          title={`${mod.label} (${areaDeModulo(mod.id)?.titulo || mod.category})`}
         >
           <Icon className={`w-4 h-4 transition-transform group-hover:scale-110 ${
             isActive ? 'text-white' : isOpenInMemory ? 'text-slate-900' : 'text-slate-600'
@@ -102,7 +103,7 @@ export const CockpitDock: React.FC<CockpitDockProps> = ({
           >
             <span className="font-bold text-white">{mod.label}</span>
             <span className={`text-[9px] font-mono uppercase px-1 py-0.2 rounded font-bold ${catColors.bg} ${catColors.text}`}>
-              {mod.category}
+              {areaDeModulo(mod.id)?.titulo || mod.category}
             </span>
             {mod.shortcut && (
               <span className="text-[9px] font-mono text-slate-400 bg-slate-800 px-1 rounded">

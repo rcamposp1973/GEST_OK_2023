@@ -10,6 +10,7 @@ import {
   Timer,
 } from 'lucide-react';
 import { WorkspaceTab, DockPosition, CATEGORY_COLORS, COCKPIT_MODULE_CATALOG } from './cockpitTypes';
+import { areaDeModulo } from './areasV2';
 import { Company, FiscalPeriodYear, UserRole } from '../../types';
 import { syncOnlineChileanIndicators, DailyIndicator } from '../../utils/chileanEconomicIndicators';
 import { INDICATOR_LABELS } from '../ExecutiveHeader';
@@ -466,7 +467,7 @@ export const CockpitTabBar: React.FC<CockpitTabBarProps> = ({
                       ? 'bg-white text-slate-950 border-slate-300 shadow-xs font-bold ring-1 ring-slate-900/5'
                       : 'bg-white/80 text-slate-600 hover:text-slate-900 hover:bg-white border-slate-200 shadow-2xs'
                   }`}
-                  title={`${tab.title} (${tab.category})`}
+                  title={`${tab.title} (${areaDeModulo(tab.moduleId)?.titulo || tab.category})`}
                 >
                   {/* Borde superior en pestaña activa */}
                   {isActive && (

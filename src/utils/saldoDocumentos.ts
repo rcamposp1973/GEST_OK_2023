@@ -9,7 +9,7 @@
  * - Desde la última apertura vigente (lo anterior viene en ella). Los abonos parciales dejan el resto pendiente.
  */
 import type { AccountMatch, ChartOfAccount, Voucher } from '../types';
-import { comprobantesVigentes } from './analisisCuenta';
+import { comprobantesVigentes, claveDocumentoLinea } from './analisisCuenta';
 import { pareadoPorLinea } from './pareoParcial';
 import { normRut, numeroDoc } from './compensacionGlobal';
 
@@ -58,16 +58,13 @@ export function saldosDocumentos(d: {
   for (const v of comprobantesVigentes(d.vouchers, d.corte)) {
     (v.lines || []).forEach((l, i) => {
       if (!cuentas.has(l.accountId) && !cuentas.has('code:' + l.accountCode)) return;
-      const num = numeroDoc(l.documentRef);
-      const rut = normRut(l.auxiliaryRut);
-      if (!num || !rut) return;
+      const k = claveDocumentoLinea(l);
+      if (!k) return;
+      const [rut, num, tipoNota] = k.split('|');
       const p = pareado.get(`${v.id}_${i}`);
       const deb = Math.max(0, (Number(l.debit) || 0) - (p?.debit || 0));
       const cre = Math.max(0, (Number(l.credit) || 0) - (p?.credit || 0));
-      // Una nota de crédito con el mismo folio que una factura es otro documento
-      const esNC = /^(61|NC|N\.C)/i.test(String(l.documentType || '')) || /^\s*N\.?\s?C\b|nota de cr[eé]dito/i.test(String(l.documentRef || ''));
-      const k = `${rut}|${num}${esNC ? '|NC' : ''}`;
-      const s = out.get(k) || { rut, numero: esNC ? `NC ${num}` : num, documentado: 0, aplicado: 0, saldo: 0, vencimiento: '' };
+      const s = out.get(k) || { rut, numero: tipoNota ? `${tipoNota} ${num}` : num, documentado: 0, aplicado: 0, saldo: 0, vencimiento: '' };
       // Lado "documento": cargo en clientes / abono en proveedores
       const aumento = signo > 0 ? (Number(l.debit) || 0) : (Number(l.credit) || 0);
       const rebaja = signo > 0 ? (Number(l.credit) || 0) : (Number(l.debit) || 0);

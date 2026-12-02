@@ -7,7 +7,8 @@ import { getNaturaleza } from '../utils/ifrsClassification';
 import { getAllOpenPeriods } from '../utils/periodUtils';
 import { repartoParcial, pareadoPorLinea } from '../utils/pareoParcial';
 import { proponerCompensaciones } from '../utils/compensacionGlobal';
-import { componerCuenta, comprobantesVigentes } from '../utils/analisisCuenta';
+import { componerCuenta, comprobantesVigentes, PREFIJO_AUTO, claveDocumentoLinea } from '../utils/analisisCuenta';
+import { CierreMensual, EstadoMes, armarCierre, estadoMes, finDeMes, idCierre, resumenCuentas } from '../utils/analisisMensual';
 import * as XLSX from 'xlsx';
 import {
   Company,
@@ -138,6 +139,7 @@ export default function AnalisisCuentasView({
 
   // --- ESTADOS DE MATCHES Y FIRESTORE ---
   const [matches, setMatches] = useState<AccountMatch[]>([]);
+  const [cierres, setCierres] = useState<CierreMensual[]>([]);
   const [loadingMatches, setLoadingMatches] = useState<boolean>(true);
   const [saveStatus, setSaveStatus] = useState<'SAVED' | 'SAVING' | 'ERROR' | 'IDLE'>('SAVED');
 
@@ -175,6 +177,8 @@ export default function AnalisisCuentasView({
         }
       });
       setMatches(loaded);
+      const snapC = await getDocs(collection(db, 'studies', studyId, 'companies', company.id, 'analisisMensual'));
+      setCierres(snapC.docs.map(d => ({ ...(d.data() as CierreMensual), id: d.id })));
     } catch (err) {
       console.error('Error cargando calces de cuentas:', err);
     } finally {
@@ -227,6 +231,64 @@ export default function AnalisisCuentasView({
     });
   }, [selectedAccountId, selectedAccount, vouchers, matches, fechaCorte]);
   const accountLines: ExtVoucherLine[] = useMemo(() => (composicion?.lineas || []) as ExtVoucherLine[], [composicion]);
+
+  // --- TRABAJO MES A MES: estado de cada mes de la cuenta y marca de "mes compuesto" ---
+  const [anioAnalisis, setAnioAnalisis] = useState<number>(new Date().getFullYear());
+  const [verPanel, setVerPanel] = useState<boolean>(false);
+  const mesesCuenta = useMemo(() => {
+    if (!selectedAccount) return [] as { periodo: string; estado: EstadoMes; cierre?: CierreMensual }[];
+    const hoyStr = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+    return Array.from({ length: 12 }, (_, i) => {
+      const periodo = `${anioAnalisis}-${String(i + 1).padStart(2, '0')}`;
+      if (`${periodo}-01` > hoyStr) return { periodo, estado: 'SIN_MOVIMIENTO' as EstadoMes };
+      const cierre = cierres.find(c => c.id === idCierre(selectedAccount.id, periodo));
+      const c = componerCuenta({ vouchers, matches, accountId: selectedAccount.id, accountCode: selectedAccount.code, accountName: selectedAccount.name, corte: finDeMes(periodo) });
+      return { periodo, estado: estadoMes(c, cierre), cierre };
+    });
+  }, [selectedAccount, anioAnalisis, cierres, vouchers, matches]);
+  const mesElegido = mesesCuenta.find(m => fechaCorte && finDeMes(m.periodo) === fechaCorte);
+  const [guardandoMes, setGuardandoMes] = useState(false);
+  const nombreMes = (periodo: string) => new Date(Number(periodo.slice(0, 4)), Number(periodo.slice(5, 7)) - 1, 1).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' });
+
+  const marcarMesCompuesto = async () => {
+    if (!selectedAccount || !composicion || !mesElegido) return;
+    const previosPendientes = mesesCuenta.filter(m => m.periodo < mesElegido.periodo && (m.estado === 'PENDIENTE' || m.estado === 'REVISAR'));
+    const aviso = previosPendientes.length ? `\n\nOjo: ${previosPendientes.length} mes(es) anterior(es) siguen sin componer o para revisar.` : '';
+    if (!window.confirm(`Marcar ${nombreMes(mesElegido.periodo)} como compuesto en ${selectedAccount.code} ${selectedAccount.name}.\n\nSaldo $${composicion.saldo.toLocaleString('es-CL')} = ${composicion.lineas.filter(l => !l.matchId).length} partida(s) abierta(s).${aviso}\n\n¿Continuar?`)) return;
+    try {
+      setGuardandoMes(true);
+      const cierre = armarCierre(composicion, selectedAccount, mesElegido.periodo, auth.currentUser?.email || '', new Date().toISOString());
+      await setDoc(doc(db, 'studies', studyId, 'companies', company.id, 'analisisMensual', cierre.id), cierre);
+      setCierres(prev => [...prev.filter(c => c.id !== cierre.id), cierre]);
+      logAuditEvent({ userId: auth.currentUser?.uid || 'user', userEmail: auth.currentUser?.email || '', studyId, companyId: company.id, action: 'MODIFICAR', module: 'ANALISIS_CUENTAS', details: `Mes ${cierre.periodo} compuesto en ${selectedAccount.code}: saldo $${cierre.saldo.toLocaleString('es-CL')} en ${cierre.partidas} partidas` } as any);
+    } catch (err: any) {
+      alert('No se marcó el mes: ' + (err?.message || err));
+    } finally {
+      setGuardandoMes(false);
+    }
+  };
+
+  const reabrirMes = async () => {
+    if (!selectedAccount || !mesElegido?.cierre) return;
+    if (!window.confirm(`Reabrir ${nombreMes(mesElegido.periodo)} en ${selectedAccount.code}? Se quita la marca de mes compuesto (los pareos no se tocan).`)) return;
+    try {
+      setGuardandoMes(true);
+      await deleteDoc(doc(db, 'studies', studyId, 'companies', company.id, 'analisisMensual', mesElegido.cierre.id));
+      setCierres(prev => prev.filter(c => c.id !== mesElegido.cierre!.id));
+      logAuditEvent({ userId: auth.currentUser?.uid || 'user', userEmail: auth.currentUser?.email || '', studyId, companyId: company.id, action: 'MODIFICAR', module: 'ANALISIS_CUENTAS', details: `Mes ${mesElegido.periodo} reabierto en ${selectedAccount.code}` } as any);
+    } catch (err: any) {
+      alert('No se reabrió el mes: ' + (err?.message || err));
+    } finally {
+      setGuardandoMes(false);
+    }
+  };
+
+  const panelCuentas = useMemo(() => {
+    if (!verPanel) return [];
+    const hoy = new Date();
+    const hastaMes = anioAnalisis < hoy.getFullYear() ? 12 : hoy.getMonth() + 1;
+    return resumenCuentas({ vouchers, matches, accounts, cierres, anio: anioAnalisis, hastaMes });
+  }, [verPanel, vouchers, matches, accounts, cierres, anioAnalisis]);
 
   // Cuánto de cada partida ya está pareado (incluye pareos posteriores a la fecha de corte): evita parear dos veces lo mismo
   const pareadoTotales = useMemo(() => pareadoPorLinea(matches), [matches]);
@@ -898,6 +960,10 @@ export default function AnalisisCuentasView({
 
   // --- DESCALZAR / DESHACER UN CALCE ---
   const handleUnmatchGroup = async (matchId: string) => {
+    if (matchId.startsWith(PREFIJO_AUTO)) {
+      alert('Este calce es automático: el cargo y el abono tienen el mismo RUT y número de documento. Para separarlos hay que corregir el documento en el comprobante.');
+      return;
+    }
     if (!window.confirm('¿Está seguro de deshacer esta compensación? Las partidas volverán a quedar pendientes en el análisis.')) return;
 
     setSaveStatus('SAVING');
@@ -926,7 +992,12 @@ export default function AnalisisCuentasView({
   // --- COMPENSACIÓN DE TODAS LAS CUENTAS DE ACTIVO Y PASIVO (pagos, cobros, notas de crédito/débito) ---
   const handleRunGlobalCompensation = () => {
     // Solo movimientos vigentes: lo anterior a la apertura ya viene arrastrado en ella
-    const props = proponerCompensaciones(comprobantesVigentes(vouchers), accounts, matches);
+    // Lo que tiene el mismo RUT y documento ya se compensa solo: no se propone
+    const mismoDoc = (p: { debitLines: any[]; creditLines: any[] }) => {
+      const ks = new Set([...p.debitLines, ...p.creditLines].map(l => claveDocumentoLinea(l)));
+      return ks.size === 1 && !ks.has('');
+    };
+    const props = proponerCompensaciones(comprobantesVigentes(vouchers), accounts, matches).filter(p => !mismoDoc(p));
     setSuggestedMatches(props.map(p => ({
       id: p.id,
       debitLines: p.debitLines as unknown as ExtVoucherLine[],
@@ -1323,6 +1394,15 @@ export default function AnalisisCuentasView({
           </button>
 
           <button
+            onClick={() => setVerPanel(v => !v)}
+            className={`px-3.5 py-1.5 ${verPanel ? 'bg-white text-slate-900' : 'bg-slate-700 hover:bg-slate-600 text-white'} rounded-lg font-bold text-xs flex items-center gap-1.5 transition-colors shadow-sm`}
+            title="Estado mes a mes de todas las cuentas: último mes compuesto, meses por revisar y pendientes"
+          >
+            <Layers className="w-4 h-4" />
+            <span>{verPanel ? 'Cerrar panel' : 'Panel de cuentas'}</span>
+          </button>
+
+          <button
             onClick={handleRunSmartAutoMatch}
             disabled={!selectedAccount || accountLines.length === 0}
             className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-bold text-xs flex items-center gap-1.5 transition-colors disabled:opacity-50 shadow-sm"
@@ -1507,6 +1587,43 @@ export default function AnalisisCuentasView({
         </div>
       )}
 
+      {/* --- PANEL: TODAS LAS CUENTAS MES A MES --- */}
+      {verPanel && (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+          <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-slate-800">Cuentas con movimiento en {anioAnalisis}: mes a mes</span>
+            <span className="text-[11px] text-slate-500">Toca una cuenta para trabajarla</span>
+          </div>
+          <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-100 text-[10px] font-black uppercase text-slate-600 sticky top-0">
+                <tr>
+                  <th className="p-2">Cuenta</th>
+                  <th className="p-2 text-right">Saldo</th>
+                  <th className="p-2 text-right">Partidas abiertas</th>
+                  <th className="p-2">Último mes compuesto</th>
+                  <th className="p-2">Por revisar</th>
+                  <th className="p-2">Sin componer</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {panelCuentas.map(r => (
+                  <tr key={r.accountId} className="hover:bg-indigo-50 cursor-pointer" onClick={() => { setSelectedAccountId(r.accountId); setSelectedDebitKeys([]); setSelectedCreditKeys([]); setVerPanel(false); }}>
+                    <td className="p-2"><span className="font-mono text-slate-500 mr-1.5">{r.code}</span><span className="font-semibold text-slate-900">{r.name}</span></td>
+                    <td className="p-2 text-right font-mono">${r.saldo.toLocaleString('es-CL')}</td>
+                    <td className="p-2 text-right font-mono">{r.abiertas.toLocaleString('es-CL')}</td>
+                    <td className="p-2 capitalize">{r.ultimoCompuesto ? nombreMes(r.ultimoCompuesto) : <span className="text-slate-400">Ninguno</span>}</td>
+                    <td className="p-2 text-rose-800 font-semibold capitalize">{r.revisar.map(nombreMes).join(', ')}</td>
+                    <td className="p-2 text-amber-900">{r.pendientes.length ? `${r.pendientes.length} mes(es)` : <span className="text-emerald-700 font-semibold">Al día</span>}</td>
+                  </tr>
+                ))}
+                {panelCuentas.length === 0 && <tr><td colSpan={6} className="p-4 text-center text-slate-400">Sin cuentas con movimiento.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* --- COMPOSICIÓN DEL SALDO A LA FECHA --- */}
       {selectedAccount && composicion && (
         <div className="bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-2xs space-y-2">
@@ -1542,6 +1659,47 @@ export default function AnalisisCuentasView({
               {composicion.diferencia === 0 ? 'Cuadra ✓' : `Diferencia $${composicion.diferencia.toLocaleString('es-CL')} (pareos descuadrados)`}
             </span>
           </div>
+          {/* Meses de la cuenta: cada mes queda compuesto cuando se revisan sus partidas abiertas */}
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+            <select value={anioAnalisis} onChange={e => setAnioAnalisis(Number(e.target.value))} className="bg-slate-50 border border-slate-300 rounded px-1.5 py-0.5 text-[11px] font-bold" aria-label="Año del análisis">
+              {[0, 1, 2, 3].map(k => new Date().getFullYear() - k).map(a => <option key={a} value={a}>{a}</option>)}
+            </select>
+            {mesesCuenta.map(m => {
+              const activo = fechaCorte === finDeMes(m.periodo);
+              const estilo = m.estado === 'COMPUESTO' ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                : m.estado === 'REVISAR' ? 'bg-rose-50 text-rose-800 border-rose-300'
+                : m.estado === 'PENDIENTE' ? 'bg-amber-50 text-amber-900 border-amber-300'
+                : 'bg-white text-slate-400 border-slate-200';
+              const marca = m.estado === 'COMPUESTO' ? ' ✓' : m.estado === 'REVISAR' ? ' !' : '';
+              const titulo = m.estado === 'COMPUESTO' ? `Compuesto por ${m.cierre?.cerradoPor || ''} el ${m.cierre ? new Date(m.cierre.cerradoEn).toLocaleDateString('es-CL') : ''}`
+                : m.estado === 'REVISAR' ? 'Cambió algo después de componerlo: revisar' : m.estado === 'PENDIENTE' ? 'Sin componer' : 'Sin movimientos';
+              return (
+                <button key={m.periodo} type="button" title={titulo}
+                  onClick={() => setFechaCorte(activo ? '' : finDeMes(m.periodo))}
+                  className={`px-2 py-0.5 rounded-md border text-[11px] font-bold capitalize ${estilo} ${activo ? 'ring-2 ring-indigo-500' : ''}`}>
+                  {new Date(anioAnalisis, Number(m.periodo.slice(5, 7)) - 1, 1).toLocaleDateString('es-CL', { month: 'short' }).replace('.', '')}{marca}
+                </button>
+              );
+            })}
+            {mesElegido && mesElegido.estado !== 'COMPUESTO' && mesElegido.estado !== 'SIN_MOVIMIENTO' && (
+              <button type="button" onClick={marcarMesCompuesto} disabled={guardandoMes || composicion.diferencia !== 0}
+                className="ml-1 px-2.5 py-1 rounded-md bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold disabled:opacity-50"
+                title={composicion.diferencia !== 0 ? 'Primero deben cuadrar las partidas abiertas con el saldo' : 'Guardar la composición del saldo de este mes'}>
+                {mesElegido.estado === 'REVISAR' ? 'Volver a marcar compuesto' : 'Marcar mes compuesto'}
+              </button>
+            )}
+            {mesElegido?.cierre && (
+              <button type="button" onClick={reabrirMes} disabled={guardandoMes} className="px-2.5 py-1 rounded-md border border-slate-300 bg-white text-[11px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Reabrir mes</button>
+            )}
+            {mesElegido?.estado === 'REVISAR' && mesElegido.cierre && (
+              <span className="text-[11px] text-rose-800 font-semibold">Al componerlo el saldo era ${mesElegido.cierre.saldo.toLocaleString('es-CL')} en {mesElegido.cierre.partidas} partidas; hoy es ${composicion.saldo.toLocaleString('es-CL')}.</span>
+            )}
+          </div>
+          {composicion.automaticos.length > 0 && (
+            <div className="text-[11px] text-emerald-800">
+              {composicion.automaticos.length} documento(s) compensado(s) solos: el pago, cobro o nota trae el mismo RUT y número de documento.
+            </div>
+          )}
           {(composicion.inicio || composicion.pareosAntesDeApertura.length > 0) && (
             <div className="text-[11px] text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
               {composicion.inicio && (
@@ -1924,20 +2082,20 @@ export default function AnalisisCuentasView({
           </div>
 
           <div className="divide-y divide-slate-200 max-h-[550px] overflow-y-auto">
-            {matches.filter(m => m.accountId === selectedAccountId || m.accountCode === selectedAccount?.code).length === 0 ? (
+            {[...matches.filter(m => m.accountId === selectedAccountId || m.accountCode === selectedAccount?.code), ...(composicion?.automaticos || [])].length === 0 ? (
               <div className="p-8 text-center text-slate-400 text-xs">
                 No hay compensaciones registradas para esta cuenta contable aún.
               </div>
             ) : (
-              matches.filter(m => m.accountId === selectedAccountId || m.accountCode === selectedAccount?.code).map((m) => (
+              [...(composicion?.automaticos || []), ...matches.filter(m => m.accountId === selectedAccountId || m.accountCode === selectedAccount?.code)].map((m) => (
                 <div key={m.id} className="p-3.5 hover:bg-slate-50/80 transition-colors">
                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-2">
                     <div className="flex items-center gap-2">
                       <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-mono font-bold text-[11px] rounded border border-emerald-300">
-                        Match ID: {m.id.substr(0, 14)}
+                        {m.id.startsWith(PREFIJO_AUTO) ? `Documento ${m.matchedLines[0]?.documentRef || ''}` : `Match ID: ${m.id.substr(0, 14)}`}
                       </span>
                       <span className="text-xs text-slate-500 font-medium">
-                        Fecha: {new Date(m.matchDate).toLocaleDateString('es-CL')} | Por: {m.matchedBy}
+                        {m.id.startsWith(PREFIJO_AUTO) ? `Al ${(m.fechaPareo || '').split('-').reverse().join('-')} · automático por documento` : `Fecha: ${new Date(m.matchDate).toLocaleDateString('es-CL')} | Por: ${m.matchedBy}`}
                       </span>
                       {m.creationMode === 'AUTOMATICO' && (
                         <span className="px-1.5 py-0.2 bg-indigo-100 text-indigo-700 text-[10px] font-bold rounded">
@@ -1950,6 +2108,7 @@ export default function AnalisisCuentasView({
                       <span className="font-mono font-bold text-slate-900 text-sm">
                         Monto: ${m.totalAmount.toLocaleString('es-CL')}
                       </span>
+                      {!m.id.startsWith(PREFIJO_AUTO) && (
                       <button
                         onClick={() => handleUnmatchGroup(m.id)}
                         className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded font-semibold text-[11px] flex items-center gap-1 transition-colors"
@@ -1957,6 +2116,7 @@ export default function AnalisisCuentasView({
                         <Unlink className="w-3.5 h-3.5" />
                         <span>Descompensar Partidas</span>
                       </button>
+                      )}
                     </div>
                   </div>
 

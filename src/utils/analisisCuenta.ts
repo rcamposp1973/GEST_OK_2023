@@ -10,8 +10,27 @@
  * - Un pareo parcial deja abierta la diferencia de cada partida.
  * Suma de partidas abiertas = saldo del mayor a la fecha, siempre que los pareos estén cuadrados.
  */
-import type { AccountMatch, MatchedLineRef, Voucher } from '../types';
+import type { AccountMatch, MatchedLineRef, Voucher, VoucherLine } from '../types';
 import { ORIGEN_APERTURA } from './cierreAnio';
+import { normRut, numeroDoc } from './compensacionGlobal';
+
+/**
+ * Documento de una línea: RUT + número (una nota de crédito o de débito con el mismo folio es otro documento).
+ * '' si la línea no trae RUT o número.
+ */
+export function claveDocumentoLinea(l: Pick<VoucherLine, 'auxiliaryRut' | 'documentRef' | 'documentType'>): string {
+  const rut = normRut(l.auxiliaryRut);
+  const num = numeroDoc(l.documentRef);
+  if (!rut || !num) return '';
+  const tipo = String(l.documentType || ''), ref = String(l.documentRef || '');
+  // El tipo puede venir en el campo tipo o al inicio de la referencia: "61 #17", "61 N° 17", "NC 17", "Nota de crédito 17"
+  if (/^(61|NC|N\.C)/i.test(tipo) || /^\s*61\s*(#|N[°º]|-)?\s*\d/i.test(ref) || /^\s*N\.?\s?C\b|nota de cr[eé]dito/i.test(ref)) return `${rut}|${num}|NC`;
+  if (/^(56|ND|N\.D)/i.test(tipo) || /^\s*56\s*(#|N[°º]|-)?\s*\d/i.test(ref) || /^\s*N\.?\s?D\b|nota de d[eé]bito/i.test(ref)) return `${rut}|${num}|ND`;
+  return `${rut}|${num}`;
+}
+
+/** Prefijo de los calces automáticos por documento (no se guardan: se recalculan siempre). */
+export const PREFIJO_AUTO = 'auto:';
 
 /** Fecha de la última apertura de ejercicio vigente a la fecha de corte ('' si no hay). */
 export function inicioDesdeApertura(vouchers: Voucher[], corte?: string): string {
@@ -66,6 +85,8 @@ export interface ComposicionCuenta {
   inicio: string;
   /** Pareos ignorados porque incluyen movimientos anteriores a la apertura. */
   pareosAntesDeApertura: AccountMatch[];
+  /** Calces automáticos por documento (mismo RUT y número) */
+  automaticos: AccountMatch[];
   saldo: number;
   abierto: number;
   compensado: number;
@@ -100,6 +121,59 @@ export function componerCuenta(d: {
       arr.push({ match: m, ref: l });
       cubre.set(k, arr);
     }
+  }
+
+  // Calce automático por documento: en la misma cuenta, lo cargado y lo abonado con el mismo RUT y número de
+  // documento se compensa solo (p. ej. la factura y su pago). Primero los pareos manuales; luego, por fecha.
+  const autos: AccountMatch[] = [];
+  {
+    const grupos = new Map<string, { d: { v: Voucher; i: number; monto: number }[]; c: { v: Voucher; i: number; monto: number }[] }>();
+    for (const v of vigentes) {
+      (v.lines || []).forEach((line, i) => {
+        if (line.accountId !== d.accountId && !(d.accountCode && line.accountCode === d.accountCode)) return;
+        const k = claveDocumentoLinea(line);
+        if (!k) return;
+        const ya = (cubre.get(`${v.id}_${i}`) || []).reduce((a, r) => ({ d: a.d + (r.ref.debit || 0), c: a.c + (r.ref.credit || 0) }), { d: 0, c: 0 });
+        const libreD = Math.max(0, (line.debit || 0) - ya.d), libreC = Math.max(0, (line.credit || 0) - ya.c);
+        const g = grupos.get(k) || { d: [], c: [] };
+        if (libreD > 0.5) g.d.push({ v, i, monto: libreD });
+        if (libreC > 0.5) g.c.push({ v, i, monto: libreC });
+        grupos.set(k, g);
+      });
+    }
+    const porFecha = (a: { v: Voucher }, b: { v: Voucher }) => (a.v.date || '').localeCompare(b.v.date || '') || Number(a.v.voucherNumber || 0) - Number(b.v.voucherNumber || 0);
+    grupos.forEach((g, k) => {
+      if (!g.d.length || !g.c.length) return;
+      g.d.sort(porFecha); g.c.sort(porFecha);
+      let porAplicar = Math.min(g.d.reduce((t, x) => t + x.monto, 0), g.c.reduce((t, x) => t + x.monto, 0));
+      if (porAplicar < 0.5) return;
+      const total = Math.round(porAplicar);
+      const refs: MatchedLineRef[] = [];
+      const tomar = (lista: typeof g.d, lado: 'debit' | 'credit') => {
+        let resto = porAplicar;
+        for (const x of lista) {
+          if (resto < 0.5) break;
+          const t = Math.min(resto, x.monto);
+          resto -= t;
+          const line = x.v.lines[x.i];
+          refs.push({
+            voucherId: x.v.id, voucherNumber: Number(x.v.voucherNumber || 0), voucherDate: x.v.date, voucherPeriod: x.v.period || (x.v.date || '').slice(0, 7),
+            lineIndex: x.i, accountId: line.accountId, accountCode: line.accountCode,
+            debit: lado === 'debit' ? t : 0, credit: lado === 'credit' ? t : 0,
+            gloss: line.gloss, documentRef: line.documentRef, auxiliaryRut: line.auxiliaryRut, auxiliaryName: line.auxiliaryName,
+          } as MatchedLineRef);
+        }
+      };
+      tomar(g.d, 'debit'); tomar(g.c, 'credit');
+      const m: AccountMatch = {
+        id: PREFIJO_AUTO + k, accountId: d.accountId, accountCode: d.accountCode || '', accountName: d.accountName || '',
+        matchedLines: refs, totalAmount: total, matchDate: '', fechaPareo: refs.reduce((mx, r) => (r.voucherDate > mx ? r.voucherDate : mx), ''),
+        matchedBy: 'Automático', notes: 'Mismo RUT y documento: se compensa solo', creationMode: 'AUTOMATICO', status: 'CALZADO',
+      };
+      autos.push(m);
+      refs.forEach(r => { const kk = `${r.voucherId}_${r.lineIndex}`; const arr = cubre.get(kk) || []; arr.push({ match: m, ref: r }); cubre.set(kk, arr); });
+      porAplicar = 0;
+    });
   }
 
   const lineas: LineaAnalisis[] = [];
@@ -155,5 +229,5 @@ export function componerCuenta(d: {
   }
   saldo = Math.round(saldo);
   abierto = Math.round(abierto);
-  return { lineas, inicio, pareosAntesDeApertura, saldo, abierto, compensado: Math.round(compensadoD), diferencia: saldo - abierto };
+  return { lineas, inicio, pareosAntesDeApertura, automaticos: autos, saldo, abierto, compensado: Math.round(compensadoD), diferencia: saldo - abierto };
 }

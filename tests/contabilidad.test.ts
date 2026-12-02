@@ -987,4 +987,45 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok('Presupuesto: acumulado al mes, sin anulados ni cierre; variación favorable según ingreso o gasto', v.presupuesto === 2000 && v.real === 1300 && v.favorable === false && a.presupuesto === 200 && a.real === 250 && a.favorable === false && v.variacionPct === -35);
   ok('Presupuesto: resultado presupuestado y real', inf.resultado.presupuesto === 1800 && inf.resultado.real === 1050);
 }
+{ // Análisis de cuentas: calce automático por documento y cierre mes a mes
+  const A = await import('../src/utils/analisisCuenta');
+  const M = await import('../src/utils/analisisMensual');
+  const R = '76.123.456-7';
+  const L = (accountId: string, debit: number, credit: number, extra: any = {}) => ({ accountId, accountCode: accountId, accountName: accountId, debit, credit, ...extra });
+  const base: any[] = [
+    { id: 'f15', voucherNumber: 1, date: '2026-03-02', status: 'Valido', type: 'Traspaso', lines: [L('cli', 1190, 0, { auxiliaryRut: R, documentRef: '33 #15', dueDate: '2026-04-01' }), L('vta', 0, 1190)] },
+    { id: 'f16', voucherNumber: 2, date: '2026-03-03', status: 'Valido', type: 'Traspaso', lines: [L('cli', 500, 0, { auxiliaryRut: R, documentRef: '33 #16' }), L('vta', 0, 500)] },
+    { id: 'nc16', voucherNumber: 3, date: '2026-03-04', status: 'Valido', type: 'Traspaso', lines: [L('vta', 500, 0), L('cli', 0, 500, { auxiliaryRut: R, documentRef: '61 #16' })] },
+    { id: 'c15', voucherNumber: 4, date: '2026-03-20', status: 'Valido', type: 'Ingreso', lines: [L('bco', 1190, 0), L('cli', 0, 1190, { auxiliaryRut: R, documentRef: '33 N° 15' })] },
+    { id: 'f17', voucherNumber: 5, date: '2026-04-02', status: 'Valido', type: 'Traspaso', lines: [L('cli', 800, 0, { auxiliaryRut: R, documentRef: '33 #17' }), L('vta', 0, 800)] },
+    { id: 'c17', voucherNumber: 6, date: '2026-04-10', status: 'Valido', type: 'Ingreso', lines: [L('bco', 300, 0), L('cli', 0, 300, { auxiliaryRut: R, documentRef: '33 N° 17' })] },
+  ];
+  const c = A.componerCuenta({ vouchers: base, matches: [], accountId: 'cli' });
+  const abiertas = c.lineas.filter(l => !l.matchId);
+  ok('Calce automático: el cobro con el mismo RUT y documento compensa la factura sin ir al calce', c.lineas.filter(l => l.voucherId === 'f15' || l.voucherId === 'c15').every(l => !!l.matchId && l.matchId.startsWith(A.PREFIJO_AUTO)));
+  ok('Calce automático: la nota de crédito no compensa sola la factura del mismo folio (otro documento)', abiertas.some(l => l.voucherId === 'f16') && abiertas.some(l => l.voucherId === 'nc16'));
+  ok('Calce automático: abono parcial deja abierto el resto de la factura', abiertas.length === 3 && abiertas.find(l => l.voucherId === 'f17')!.debit === 500 && c.saldo === 500 && c.abierto === 500 && c.diferencia === 0);
+  const aplicaNC = { id: 'ap', voucherNumber: 7, date: '2026-04-15', status: 'Valido', type: 'Traspaso', lines: [L('cli', 500, 0, { auxiliaryRut: R, documentRef: '61 #16' }), L('cli', 0, 500, { auxiliaryRut: R, documentRef: '33 #16' })] };
+  const c2 = A.componerCuenta({ vouchers: [...base, aplicaNC], matches: [], accountId: 'cli' });
+  ok('Calce automático: aplicar la nota de crédito a la factura compensa ambas', c2.lineas.filter(l => !l.matchId).length === 1 && c2.abierto === 500);
+  const manual: any = { id: 'mm', accountId: 'cli', status: 'CALZADO', matchedLines: [{ voucherId: 'f16', lineIndex: 0, debit: 500, credit: 0, voucherDate: '2026-03-03' }, { voucherId: 'nc16', lineIndex: 1, debit: 0, credit: 500, voucherDate: '2026-03-04' }] };
+  const c3 = A.componerCuenta({ vouchers: base, matches: [manual], accountId: 'cli' });
+  ok('Calce automático: respeta los pareos manuales y no compensa dos veces', c3.lineas.filter(l => !l.matchId).length === 1 && c3.abierto === 500 && c3.diferencia === 0);
+  ok('Calce automático: nota de débito es otro documento', A.claveDocumentoLinea({ auxiliaryRut: R, documentRef: '56 #9' }) === '761234567|9|ND' && A.claveDocumentoLinea({ auxiliaryRut: R, documentRef: '61' }) === '761234567|61');
+
+  ok('Mes a mes: fin de mes por texto (bisiesto incluido)', M.finDeMes('2028-02') === '2028-02-29' && M.finDeMes('2026-11') === '2026-11-30');
+  const marzo = A.componerCuenta({ vouchers: base, matches: [], accountId: 'cli', corte: M.finDeMes('2026-03') });
+  const cierre = M.armarCierre(marzo, { id: 'cli', code: '110301', name: 'Clientes' }, '2026-03', 'ramon@x.cl', '2026-04-05T10:00:00Z');
+  ok('Mes a mes: el cierre guarda saldo, partidas abiertas y quién lo compuso', cierre.saldo === 0 && cierre.partidas === 2 && cierre.cerradoPor === 'ramon@x.cl' && M.estadoMes(marzo, cierre) === 'COMPUESTO');
+  const cambiado = base.map(v => v.id === 'f16' ? { ...v, lines: [L('cli', 550, 0, { auxiliaryRut: R, documentRef: '33 #16' }), L('vta', 0, 550)] } : v);
+  const marzo2 = A.componerCuenta({ vouchers: cambiado, matches: [], accountId: 'cli', corte: M.finDeMes('2026-03') });
+  ok('Mes a mes: si cambia un comprobante del mes compuesto, queda para revisar', M.estadoMes(marzo2, cierre) === 'REVISAR');
+  const abril = A.componerCuenta({ vouchers: [...base, { id: 'x', voucherNumber: 8, date: '2026-05-01', status: 'Valido', type: 'Ingreso', lines: [L('bco', 1, 0)] }], matches: [], accountId: 'cli', corte: M.finDeMes('2026-03') });
+  ok('Mes a mes: lo de meses posteriores no altera un mes ya compuesto', M.estadoMes(abril, cierre) === 'COMPUESTO');
+  let rechaza = false; try { M.armarCierre({ ...marzo, diferencia: 10 }, { id: 'cli', code: '1', name: 'x' }, '2026-03', 'u', 'n'); } catch { rechaza = true; }
+  ok('Mes a mes: no se marca compuesto si las partidas no suman el saldo', rechaza);
+  const panel = M.resumenCuentas({ vouchers: base, matches: [], accounts: [{ id: 'cli', code: '110301', name: 'Clientes', type: 'Activo' }, { id: 'vta', code: '410101', name: 'Ventas', type: 'Ingreso' }] as any, cierres: [cierre], anio: 2026, hastaMes: 4 });
+  const pc = panel.find(r => r.accountId === 'cli')!;
+  ok('Panel de cuentas: último mes compuesto, pendientes y todas las cuentas (también resultado)', pc.ultimoCompuesto === '2026-03' && pc.pendientes.join(',') === '2026-04' && pc.saldo === 500 && panel.some(r => r.accountId === 'vta'));
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

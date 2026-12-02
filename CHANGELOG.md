@@ -9,6 +9,11 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 ---
 
+## 1.39.12 — 2026-12-02
+- Descontabilizar desde el RCV una factura ya pagada: el pago y su conciliación bancaria no se tocan (como antes), y ahora se deshacen los pareos del análisis de cuentas que usaban la factura eliminada. El pago queda libre para parearse con la factura cuando se vuelva a contabilizar (antes seguía "calzado" con una factura inexistente y la nueva quedaba como impaga).
+- El análisis de cuentas ignora los pareos que apuntan a comprobantes eliminados o anulados, incluidos los que ya existían.
+- Ficha del auxiliar: la glosa predeterminada y las cuentas de personal, deudores varios y acreedores varios ahora se guardan (se ingresaban pero se perdían al grabar).
+
 ## 1.39.11 — 2026-12-02
 - Manda el RCV: "Cargar XML de facturador" ya no crea documentos en el RCV. Cada XML se asocia a su documento del RCV por RUT, tipo y folio, en el mes del RCV aunque la fecha de emisión sea de otro mes. Un XML sin documento en el RCV queda guardado y se informa. Volver a cargar el mismo XML no duplica: solo actualiza su registro, y el aviso lo dice.
 - Botón "Ver": aparece solo en los documentos que tienen su XML guardado (cargado o descargado del SII).

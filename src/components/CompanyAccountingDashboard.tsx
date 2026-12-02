@@ -5651,6 +5651,11 @@ export default function CompanyAccountingDashboard({
       defaultProject: auxData.defaultProject || '',
       defaultProduct: auxData.defaultProduct || '',
       defaultCustomAnalyses: auxData.defaultCustomAnalyses || {},
+      // Estos campos venían del formulario pero no se guardaban
+      defaultPersonalAccountId: auxData.defaultPersonalAccountId || '',
+      defaultOtherDebtorAccountId: auxData.defaultOtherDebtorAccountId || '',
+      defaultOtherCreditorAccountId: auxData.defaultOtherCreditorAccountId || '',
+      defaultGloss: (auxData.defaultGloss || '').trim(),
       estado: editingAuxiliary ? editingAuxiliary.estado : 'Activo',
       lastModifiedBy: userUid,
       lastModifiedAt: nowIso

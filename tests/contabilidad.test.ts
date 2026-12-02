@@ -614,4 +614,8 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok('Descontabilizar: deshace los pareos de los comprobantes eliminados y no toca pagos ni conciliación', /pareosQuitados\+\+/.test(dash) && /Los pagos y su conciliación bancaria no se tocaron/.test(dash));
   ok('Análisis de cuentas: ignora pareos con comprobantes eliminados o anulados', /if \(m\.matchedLines\.some\(l => !vivos\.has\(l\.voucherId\)\)\) return;/.test(ana));
 }
+{ // Ficha del auxiliar: se guardan todos sus campos
+  const dash = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
+  ok('Ficha del auxiliar: se guardan la glosa predeterminada y las cuentas de personal y varios', /defaultGloss: \(auxData\.defaultGloss/.test(dash) && /defaultPersonalAccountId: auxData\.defaultPersonalAccountId/.test(dash) && /defaultOtherCreditorAccountId: auxData\.defaultOtherCreditorAccountId/.test(dash));
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

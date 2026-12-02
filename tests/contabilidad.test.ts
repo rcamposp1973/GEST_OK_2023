@@ -887,4 +887,31 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const x = r.filas.find(f => f.codigo === 'X-99')!;
   ok('Rentabilidad: proyecto que no está en el maestro se muestra marcado, sin margen %', !!x && !x.enMaestro && x.margen === -30000 && x.margenPct === null);
 }
+{ // Análisis de cuentas: composición del saldo a una fecha
+  const A = await import('../src/utils/analisisCuenta');
+  const L = (accountId: string, debit: number, credit: number, extra: any = {}) => ({ accountId, accountCode: accountId, accountName: accountId, debit, credit, ...extra });
+  const vs: any[] = [
+    { id: 'f1', voucherNumber: 1, date: '2025-03-10', status: 'Valido', type: 'Traspaso', lines: [L('cli', 1000, 0, { documentRef: 'F1' }), L('vta', 0, 1000)] },
+    { id: 'f2', voucherNumber: 2, date: '2025-11-05', status: 'Valido', type: 'Traspaso', lines: [L('cli', 500, 0, { documentRef: 'F2' }), L('vta', 0, 500)] },
+    { id: 'p1', voucherNumber: 3, date: '2025-04-01', status: 'Valido', type: 'Ingreso', lines: [L('bco', 1000, 0), L('cli', 0, 1000)] },
+    { id: 'ap', voucherNumber: 1, date: '2026-01-01', status: 'Valido', type: 'Traspaso', origin: 'APERTURA_ANIO', lines: [L('cli', 500, 0, { documentRef: 'F2' }), L('cap', 0, 500)] },
+    { id: 'p2', voucherNumber: 4, date: '2026-02-10', status: 'Valido', type: 'Ingreso', lines: [L('bco', 300, 0), L('cli', 0, 300)] },
+    { id: 'x', voucherNumber: 5, date: '2026-02-11', status: 'Anulado', type: 'Ingreso', lines: [L('bco', 999, 0), L('cli', 0, 999)] },
+  ];
+  const mk = (id: string, lines: [string, number, number, number, string][]) => ({ id, accountId: 'cli', status: 'CALZADO', matchedLines: lines.map(([voucherId, lineIndex, debit, credit, voucherDate]) => ({ voucherId, lineIndex, debit, credit, voucherDate })) }) as any;
+  const pareoViejo = mk('m1', [['f1', 0, 1000, 0, '2025-03-10'], ['p1', 1, 0, 1000, '2025-04-01']]);
+  const pareoParcial = mk('m2', [['ap', 0, 300, 0, '2026-01-01'], ['p2', 1, 0, 300, '2026-02-10']]);
+  const c25 = A.componerCuenta({ vouchers: vs, matches: [pareoViejo], accountId: 'cli', corte: '2025-12-31' });
+  ok('Análisis de cuentas: al 31-12 compone el saldo con la factura abierta (sin apertura futura)', c25.inicio === '' && c25.saldo === 500 && c25.abierto === 500 && c25.diferencia === 0);
+  const c25b = A.componerCuenta({ vouchers: vs, matches: [pareoViejo], accountId: 'cli', corte: '2025-03-31' });
+  ok('Análisis de cuentas: un pareo posterior al corte no compensa a esa fecha', c25b.saldo === 1000 && c25b.abierto === 1000);
+  const c26 = A.componerCuenta({ vouchers: vs, matches: [pareoViejo, pareoParcial], accountId: 'cli' });
+  ok('Análisis de cuentas: después de la apertura no se duplica el saldo; parcial deja la diferencia abierta', c26.inicio === '2026-01-01' && c26.saldo === 200 && c26.abierto === 200 && c26.diferencia === 0 && c26.lineas.filter(l => !l.matchId).length === 1);
+  const cruzado = mk('m3', [['f2', 0, 500, 0, '2025-11-05'], ['p2', 1, 0, 300, '2026-02-10']]);
+  const c26b = A.componerCuenta({ vouchers: vs, matches: [cruzado], accountId: 'cli' });
+  ok('Análisis de cuentas: pareo con movimientos anteriores a la apertura se informa y no se aplica', c26b.pareosAntesDeApertura.length === 1 && c26b.abierto === 200 && c26b.lineas.every(l => !l.matchId));
+  ok('Análisis de cuentas: comprobantes vigentes desde la apertura y sin anulados', A.comprobantesVigentes(vs).map(v => v.id).join(',') === 'ap,p2' && A.comprobantesVigentes(vs, '2025-12-31').length === 3);
+  const vista = readFileSync('src/components/AnalisisCuentasView.tsx', 'utf8');
+  ok('Análisis de cuentas: la pantalla usa la composición y la compensación global solo lo vigente', /componerCuenta\(/.test(vista) && /proponerCompensaciones\(comprobantesVigentes\(vouchers\)/.test(vista) && !/periodFilter/.test(vista));
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

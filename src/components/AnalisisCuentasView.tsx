@@ -7,6 +7,8 @@ import { getNaturaleza } from '../utils/ifrsClassification';
 import { getAllOpenPeriods } from '../utils/periodUtils';
 import { repartoParcial, pareadoPorLinea } from '../utils/pareoParcial';
 import { proponerCompensaciones } from '../utils/compensacionGlobal';
+import { componerCuenta, comprobantesVigentes } from '../utils/analisisCuenta';
+import * as XLSX from 'xlsx';
 import {
   Company,
   ChartOfAccount,
@@ -105,7 +107,6 @@ export default function AnalisisCuentasView({
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [accountTypeFilter, setAccountTypeFilter] = useState<'TODAS' | 'Activo' | 'Pasivo' | 'Patrimonio' | 'Ingreso' | 'Gasto'>('TODAS');
   const [searchTerm, setSearchTerm] = useState<string>('');
-  const [periodFilter, setPeriodFilter] = useState<string>('TODOS');
   // Análisis a una fecha de corte ('' = sin corte): una partida cuenta como compensada solo si su pareo ya existía a esa fecha
   const [fechaCorte, setFechaCorte] = useState<string>('');
   const [viewMode, setViewMode] = useState<'PENDIENTES' | 'CALZADAS' | 'TODAS'>('PENDIENTES');
@@ -216,89 +217,16 @@ export default function AnalisisCuentasView({
     return accounts.find(a => a.id === selectedAccountId);
   }, [accounts, selectedAccountId]);
 
-  // --- MAPEAR LÍNEAS DE COMPROBANTES DE LA CUENTA SELECCIONADA ---
-  const accountLines = useMemo(() => {
-    if (!selectedAccountId) return [];
-    
-    // Mapa rápido de lineKeys calzadas -> pareos que la cubren (una partida puede estar pareada en partes)
-    const matchedMap = new Map<string, { match: AccountMatch; ref: MatchedLineRef }[]>();
-    matches.forEach(m => {
-      if (m.status !== 'DESCALZADO') {
-        // Fecha de pareo = fecha del movimiento más nuevo del grupo (sin importar cuándo se hizo el pareo)
-        const fechaPareo = m.matchedLines.reduce((mx, l) => ((l.voucherDate || '') > mx ? (l.voucherDate || '') : mx), '');
-        if (fechaCorte && fechaPareo > fechaCorte) return; // a la fecha de corte aún estaba abierta
-        m.matchedLines.forEach(l => {
-          const key = `${l.voucherId}_${l.lineIndex}`;
-          const arr = matchedMap.get(key) || [];
-          arr.push({ match: m, ref: l });
-          matchedMap.set(key, arr);
-        });
-      }
+  // --- COMPOSICIÓN DE LA CUENTA A LA FECHA (desde la última apertura; pareos vigentes al corte) ---
+  const composicion = useMemo(() => {
+    if (!selectedAccountId) return null;
+    return componerCuenta({
+      vouchers, matches, accountId: selectedAccountId,
+      accountCode: selectedAccount?.code, accountName: selectedAccount?.name,
+      corte: fechaCorte || undefined,
     });
-
-    const lines: ExtVoucherLine[] = [];
-
-    vouchers.forEach(voucher => {
-      if (voucher.status === 'Anulado') return;
-      if (periodFilter !== 'TODOS' && voucher.period !== periodFilter) return;
-      if (fechaCorte && (voucher.date || '') > fechaCorte) return; // movimientos posteriores al corte no existen aún
-
-      voucher.lines.forEach((line, index) => {
-        if (line.accountId === selectedAccountId || line.accountCode === selectedAccount?.code) {
-          const lineKey = `${voucher.id}_${index}`;
-          const refs = matchedMap.get(lineKey) || [];
-          const base = {
-            voucherId: voucher.id,
-            voucherNumber: Number(voucher.voucherNumber || (voucher as any).number || 0),
-            voucherDate: voucher.date,
-            voucherPeriod: voucher.period || voucher.date?.slice(0, 7) || '',
-            voucherType: voucher.type,
-            lineIndex: index,
-            accountId: line.accountId || selectedAccountId,
-            accountCode: line.accountCode || selectedAccount?.code || '',
-            accountName: line.accountName || selectedAccount?.name || '',
-            gloss: line.gloss || voucher.gloss || '',
-            documentRef: line.documentRef,
-            auxiliaryRut: line.auxiliaryRut,
-            auxiliaryName: line.auxiliaryName,
-            origDebit: line.debit || 0,
-            origCredit: line.credit || 0,
-          };
-          const pareadoD = refs.reduce((a, r) => a + (r.ref.debit || 0), 0);
-          const pareadoC = refs.reduce((a, r) => a + (r.ref.credit || 0), 0);
-          const restoD = Math.max(0, (line.debit || 0) - pareadoD);
-          const restoC = Math.max(0, (line.credit || 0) - pareadoC);
-          const quedaAbierto = restoD > 0.5 || restoC > 0.5;
-
-          if (refs.length === 0) {
-            lines.push({ ...base, key: lineKey, debit: line.debit || 0, credit: line.credit || 0, matchId: null, matchGroup: null });
-          } else {
-            // Partida pareada completa por un solo pareo: igual que siempre (misma clave). Si está pareada en partes,
-            // se muestra un fragmento por cada pareo y, aparte, lo que sigue abierto.
-            const fragmentada = quedaAbierto || refs.length > 1;
-            refs.forEach(r => {
-              lines.push({
-                ...base,
-                key: fragmentada ? `${lineKey}#${r.match.id}` : lineKey,
-                debit: r.ref.debit || 0, credit: r.ref.credit || 0,
-                matchId: r.match.id, matchGroup: r.match, parcial: fragmentada,
-              });
-            });
-            if (quedaAbierto) {
-              lines.push({ ...base, key: lineKey, debit: restoD, credit: restoC, matchId: null, matchGroup: null, parcial: true });
-            }
-          }
-        }
-      });
-    });
-
-    // Ordenar inicialmente por fecha y número
-    return lines.sort((a, b) => {
-      const dateComp = (a.voucherDate || '').localeCompare(b.voucherDate || '');
-      if (dateComp !== 0) return dateComp;
-      return a.voucherNumber - b.voucherNumber;
-    });
-  }, [selectedAccountId, selectedAccount, vouchers, periodFilter, matches, fechaCorte]);
+  }, [selectedAccountId, selectedAccount, vouchers, matches, fechaCorte]);
+  const accountLines: ExtVoucherLine[] = useMemo(() => (composicion?.lineas || []) as ExtVoucherLine[], [composicion]);
 
   // Cuánto de cada partida ya está pareado (incluye pareos posteriores a la fecha de corte): evita parear dos veces lo mismo
   const pareadoTotales = useMemo(() => pareadoPorLinea(matches), [matches]);
@@ -997,7 +925,8 @@ export default function AnalisisCuentasView({
 
   // --- COMPENSACIÓN DE TODAS LAS CUENTAS DE ACTIVO Y PASIVO (pagos, cobros, notas de crédito/débito) ---
   const handleRunGlobalCompensation = () => {
-    const props = proponerCompensaciones(vouchers, accounts, matches);
+    // Solo movimientos vigentes: lo anterior a la apertura ya viene arrastrado en ella
+    const props = proponerCompensaciones(comprobantesVigentes(vouchers), accounts, matches);
     setSuggestedMatches(props.map(p => ({
       id: p.id,
       debitLines: p.debitLines as unknown as ExtVoucherLine[],
@@ -1258,7 +1187,7 @@ export default function AnalisisCuentasView({
 
       <div style="display: flex; gap: 15px; margin-bottom: 20px;">
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px 14px; border-radius: 6px; flex: 1;">
-          <div style="font-size: 10px; font-weight: bold; color: #64748b; text-transform: uppercase;">Saldo Libro Mayor</div>
+          <div style="font-size: 10px; font-weight: bold; color: #64748b; text-transform: uppercase;">Saldo Libro Mayor al ${fechaCorte ? fechaCorte.split('-').reverse().join('-') : dateStr}</div>
           <div style="font-size: 16px; font-weight: bold; color: #0f172a; margin-top: 4px;">$${accountStats.netLedgerBalance.toLocaleString('es-CL')}</div>
         </div>
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px 14px; border-radius: 6px; flex: 1;">
@@ -1310,6 +1239,32 @@ export default function AnalisisCuentasView({
       title: `Análisis de Cuenta - ${selectedAccount.code} ${selectedAccount.name}`,
       htmlContent
     });
+  };
+
+  const handleExportExcel = () => {
+    if (!selectedAccount || !composicion) return;
+    const abiertas = accountLines.filter(l => !l.matchId);
+    const filas: (string | number)[][] = [
+      [`Análisis de cuenta ${selectedAccount.code} ${selectedAccount.name}`],
+      [`${company.name} · RUT ${formatearRut(company.rut)}`],
+      [`Saldo al ${fechaCorte ? fechaCorte.split('-').reverse().join('-') : 'día de hoy'}${composicion.inicio ? ` (desde la apertura del ${composicion.inicio.split('-').reverse().join('-')})` : ''}`],
+      [],
+      ['Fecha', 'Comprobante', 'Tipo', 'RUT', 'Nombre', 'Documento', 'Glosa', 'Debe', 'Haber', 'Saldo'],
+    ];
+    let acumulado = 0;
+    abiertas.forEach(l => {
+      acumulado += l.debit - l.credit;
+      filas.push([l.voucherDate, l.voucherNumber, l.voucherType, l.auxiliaryRut ? formatearRut(l.auxiliaryRut) : '', l.auxiliaryName || '', l.documentRef || '', l.gloss, Math.round(l.debit), Math.round(l.credit), Math.round(acumulado)]);
+    });
+    filas.push([]);
+    filas.push(['', '', '', '', '', '', 'Total partidas abiertas', '', '', composicion.abierto]);
+    filas.push(['', '', '', '', '', '', 'Saldo según libro mayor', '', '', composicion.saldo]);
+    if (composicion.diferencia !== 0) filas.push(['', '', '', '', '', '', 'Diferencia (pareos descuadrados)', '', '', composicion.diferencia]);
+    const ws = XLSX.utils.aoa_to_sheet(filas);
+    ws['!cols'] = [{ wch: 11 }, { wch: 11 }, { wch: 9 }, { wch: 13 }, { wch: 28 }, { wch: 14 }, { wch: 40 }, { wch: 14 }, { wch: 14 }, { wch: 14 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Composición');
+    XLSX.writeFile(wb, `Analisis_${selectedAccount.code}_${fechaCorte || new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
   const monthsList = [
@@ -1394,6 +1349,16 @@ export default function AnalisisCuentasView({
           >
             <Printer className="w-4 h-4 text-slate-300" />
             <span>Informe Saldo</span>
+          </button>
+
+          <button
+            onClick={handleExportExcel}
+            disabled={!selectedAccount || accountLines.length === 0}
+            className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white rounded-lg font-semibold text-xs flex items-center gap-1.5 transition-colors disabled:opacity-50"
+            title="Bajar a Excel las partidas abiertas que componen el saldo, con saldo acumulado"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-slate-300" />
+            <span>Excel</span>
           </button>
 
           <button
@@ -1542,86 +1507,53 @@ export default function AnalisisCuentasView({
         </div>
       )}
 
-      {/* --- TARJETAS KPI DE SALDOS Y CONCILIACIÓN --- */}
-      {selectedAccount && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-          
-          {/* Card 1: Saldo Mayor Total */}
-          <div className="bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-2xs">
-            <div className="flex justify-between items-start">
-              <div>
-                <span className="text-[10px] font-bold text-slate-500">Saldo Libro Mayor</span>
-                <div className="text-lg font-bold text-slate-900 mt-0.5 font-mono">
-                  ${accountStats.netLedgerBalance.toLocaleString('es-CL')}
-                </div>
-              </div>
-              <div className="hidden">
-                <Scale className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="text-[11px] text-slate-500 mt-0.5 flex justify-between">
-              <span>Debes: ${accountStats.totalDebit.toLocaleString('es-CL')}</span>
-              <span>Haberes: ${accountStats.totalCredit.toLocaleString('es-CL')}</span>
-            </div>
-          </div>
-
-          {/* Card 2: Saldo Pendiente de Compensar */}
-          <div className="bg-white px-3 py-1.5 rounded-xl border border-amber-200 bg-amber-50/20 shadow-2xs">
-            <div className="flex justify-between items-start">
-              <div>
-                <span className="text-[10px] font-bold text-amber-800">Saldo Partidas Abiertas</span>
-                <div className="text-lg font-bold text-amber-900 mt-0.5 font-mono">
-                  ${accountStats.netPendingBalance.toLocaleString('es-CL')}
-                </div>
-              </div>
-              <div className="hidden">
-                <AlertCircle className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="text-[11px] text-amber-800 font-medium mt-0.5">
-              {accountStats.pendingCount} de {accountStats.totalLinesCount} movimientos sin compensar
-            </div>
-          </div>
-
-          {/* Card 3: Monto Total Compensado */}
-          <div className="bg-white px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50/20 shadow-2xs">
-            <div className="flex justify-between items-start">
-              <div>
-                <span className="text-[10px] font-bold text-emerald-800">Monto Compensado (Pareado)</span>
-                <div className="text-lg font-bold text-emerald-900 mt-0.5 font-mono">
-                  ${accountStats.totalMatchedAmount.toLocaleString('es-CL')}
-                </div>
-              </div>
-              <div className="hidden">
-                <ShieldCheck className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="text-[11px] text-emerald-800 font-medium mt-0.5">
-              {accountStats.matchedCount} partidas regularizadas
-            </div>
-          </div>
-
-          {/* Card 4: % de Conciliación */}
-          <div className="bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-2xs">
-            <div className="flex justify-between items-start">
-              <div>
-                <span className="text-[10px] font-bold text-slate-500">Nivel de Compensación</span>
-                <div className="text-lg font-bold text-indigo-700 mt-0.5 font-mono">
-                  {accountStats.matchPercentage}%
-                </div>
-              </div>
-              <div className="hidden">
-                <CheckCircle2 className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="w-full bg-slate-100 h-1 rounded-full mt-1 overflow-hidden">
-              <div
-                className="bg-indigo-600 h-full rounded-full transition-all duration-500"
-                style={{ width: `${accountStats.matchPercentage}%` }}
+      {/* --- COMPOSICIÓN DEL SALDO A LA FECHA --- */}
+      {selectedAccount && composicion && (
+        <div className="bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-2xs space-y-2">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
+              Saldo al
+              <input
+                type="date"
+                value={fechaCorte}
+                onChange={(e) => setFechaCorte(e.target.value)}
+                className="bg-slate-50 border border-slate-300 rounded px-1.5 py-0.5 text-[11px] font-semibold"
               />
+              {fechaCorte
+                ? <button onClick={() => setFechaCorte('')} className="text-indigo-700 hover:underline font-semibold" title="Ver el saldo de hoy">hoy</button>
+                : <span className="font-semibold text-slate-500">(hoy)</span>}
+            </label>
+            <div className="text-xs">
+              <span className="text-slate-500 font-semibold">Saldo libro mayor </span>
+              <span className="font-mono font-bold text-slate-900">${composicion.saldo.toLocaleString('es-CL')}</span>
             </div>
+            <div className="text-xs">
+              <span className="text-amber-800 font-semibold">= Partidas abiertas ({accountStats.pendingCount}) </span>
+              <span className="font-mono font-bold text-amber-900">${composicion.abierto.toLocaleString('es-CL')}</span>
+            </div>
+            <div className="text-xs">
+              <span className="text-emerald-800 font-semibold">Compensado ({accountStats.matchedCount}) </span>
+              <span className="font-mono font-bold text-emerald-900">${composicion.compensado.toLocaleString('es-CL')}</span>
+            </div>
+            <span
+              className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${composicion.diferencia === 0 ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'}`}
+              title="Las partidas abiertas deben sumar el saldo de la cuenta a la fecha"
+            >
+              {composicion.diferencia === 0 ? 'Cuadra ✓' : `Diferencia $${composicion.diferencia.toLocaleString('es-CL')} (pareos descuadrados)`}
+            </span>
           </div>
-
+          {(composicion.inicio || composicion.pareosAntesDeApertura.length > 0) && (
+            <div className="text-[11px] text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
+              {composicion.inicio && (
+                <span>Se cuenta desde la apertura del {composicion.inicio.split('-').reverse().join('-')}: las partidas abiertas del año anterior vienen en ella.</span>
+              )}
+              {composicion.pareosAntesDeApertura.length > 0 && (
+                <span className="text-amber-800 font-semibold">
+                  {composicion.pareosAntesDeApertura.length} pareo(s) usan movimientos anteriores a la apertura y no se aplican: vuelve a parearlos contra la línea de apertura.
+                </span>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1752,27 +1684,6 @@ export default function AnalisisCuentasView({
 
           {/* Acciones de Selección y Reset */}
           <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto justify-end">
-            <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 bg-indigo-50 border border-indigo-200 rounded-md px-2 py-1">
-              Analizar a la fecha
-              <input
-                type="date"
-                value={fechaCorte}
-                onChange={(e) => setFechaCorte(e.target.value)}
-                className="bg-white border border-slate-300 rounded px-1.5 py-0.5 text-[11px] font-semibold"
-              />
-              {fechaCorte && (
-                <button onClick={() => setFechaCorte('')} className="text-rose-600 hover:text-rose-800" title="Quitar fecha de corte">✕</button>
-              )}
-            </label>
-            {fechaCorte && (
-              <span
-                className={`text-[11px] font-bold px-2 py-1 rounded-md border ${Math.round(accountStats.netPendingBalance) === Math.round(accountStats.netLedgerBalance) ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'}`}
-                title="Las partidas abiertas deben sumar el saldo de la cuenta a la fecha"
-              >
-                Saldo a la fecha ${Math.round(accountStats.netLedgerBalance).toLocaleString('es-CL')} · Partidas abiertas ${Math.round(accountStats.netPendingBalance).toLocaleString('es-CL')}
-                {Math.round(accountStats.netPendingBalance) === Math.round(accountStats.netLedgerBalance) ? ' ✓' : ` · Dif. ${Math.round(accountStats.netLedgerBalance - accountStats.netPendingBalance).toLocaleString('es-CL')}`}
-              </span>
-            )}
             {activeFiltersCount > 0 && (
               <button
                 onClick={resetAllFilters}

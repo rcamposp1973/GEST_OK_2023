@@ -35,9 +35,11 @@ const f29: Habilidad = {
 
 // 2 · DJ de renta: cuadratura del año hasta el mes ---------------------------------------------------------------
 const ddjj: Habilidad = {
-  id: 'ddjj.anual', version: 1, agente: 'tributario', nombre: 'DJ 1887 y 1879: año hasta el mes',
-  descripcion: 'Meses del año, hasta el revisado, en que las retenciones no cuadran entre su origen, el F29 y la contabilidad. Es lo que el SII cruza en marzo.',
+  id: 'ddjj.anual', version: 2, agente: 'tributario', nombre: 'DJ 1887 y 1879 del año',
+  descripcion: 'Al cierre (se revisa en diciembre): meses del año en que las retenciones no cuadran entre su origen, el F29 y la contabilidad. Es lo que el SII cruza en marzo.',
   ejecutar(c) {
+    // Las DJ son anuales: se revisan al cierre del año, no mes a mes.
+    if (c.periodo.slice(5, 7) !== '12') return [];
     const anio = Number(c.periodo.slice(0, 4));
     const p = c.parametrosF29 || {};
     const out: Hallazgo[] = [];
@@ -51,8 +53,8 @@ const ddjj: Habilidad = {
       const malos = filas.filter(f => !f.cuadra);
       const origen = filas.reduce((s, f) => s + f.origen, 0);
       out.push(malos.length
-        ? { ...base(ddjj, tipo, c), estado: 'OBSERVACION', titulo: `DJ ${tipo}: ${malos.length} mes(es) sin cuadrar en ${anio}`, detalle: `Corrige antes de marzo: la DJ ${tipo} se cruza con los F29 del año.${cta ? '' : ' Falta definir la cuenta en los parámetros del F29, por eso no se comparó con la contabilidad.'}`, cifras: [{ etiqueta: 'Retenido en el año según origen', valor: origen, fuente: tipo === '1887' ? 'Liquidaciones aprobadas' : 'Boletas del RCV' }, { cantidad: true, etiqueta: 'Meses sin cuadrar', valor: malos.length, fuente: `Cuadratura DJ ${tipo}` }], evidencia: malos.slice(0, 12).map(f => ({ tipo: 'F29' as const, ref: `${nombreMes(f.periodo)}: origen ${f.origen.toLocaleString('es-CL')}, F29 ${f.f29 === null ? 'sin F29' : f.f29.toLocaleString('es-CL')}${f.contabilidad === null ? '' : `, contabilidad ${f.contabilidad.toLocaleString('es-CL')}`}`, modulo: 'ddjj' })), devolverA: 'tributario', modulo: 'ddjj' }
-        : { ...base(ddjj, tipo, c), estado: 'OK', titulo: `DJ ${tipo}: el año cuadra hasta ${nombreMes(c.periodo)}`, detalle: 'Origen, F29 y contabilidad coinciden en todos los meses.', cifras: [{ etiqueta: 'Retenido en el año según origen', valor: origen, fuente: tipo === '1887' ? 'Liquidaciones aprobadas' : 'Boletas del RCV' }], evidencia: [], devolverA: 'tributario', modulo: 'ddjj' });
+        ? { ...base(ddjj, tipo, c), estado: 'OBSERVACION', titulo: `DJ ${tipo} ${anio}: ${malos.length} mes(es) sin cuadrar`, detalle: `Corrige antes de marzo: la DJ ${tipo} se cruza con los F29 del año.${cta ? '' : ' Falta definir la cuenta en los parámetros del F29, por eso no se comparó con la contabilidad.'}`, cifras: [{ etiqueta: 'Retenido en el año según origen', valor: origen, fuente: tipo === '1887' ? 'Liquidaciones aprobadas' : 'Boletas del RCV' }, { cantidad: true, etiqueta: 'Meses sin cuadrar', valor: malos.length, fuente: `Cuadratura DJ ${tipo}` }], evidencia: malos.slice(0, 12).map(f => ({ tipo: 'F29' as const, ref: `${nombreMes(f.periodo)}: origen ${f.origen.toLocaleString('es-CL')}, F29 ${f.f29 === null ? 'sin F29' : f.f29.toLocaleString('es-CL')}${f.contabilidad === null ? '' : `, contabilidad ${f.contabilidad.toLocaleString('es-CL')}`}`, modulo: 'ddjj' })), devolverA: 'tributario', modulo: 'ddjj' }
+        : { ...base(ddjj, tipo, c), estado: 'OK', titulo: `DJ ${tipo} ${anio}: el año cuadra`, detalle: 'Origen, F29 y contabilidad coinciden en todos los meses.', cifras: [{ etiqueta: 'Retenido en el año según origen', valor: origen, fuente: tipo === '1887' ? 'Liquidaciones aprobadas' : 'Boletas del RCV' }], evidencia: [], devolverA: 'tributario', modulo: 'ddjj' });
     };
     tramo('1887'); tramo('1879');
     return out;

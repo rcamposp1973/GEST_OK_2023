@@ -19,7 +19,7 @@ export const EQUIPO: DefinicionAgente[] = [
   },
   {
     id: 'tributario', nombre: 'Tributario y cierre', cargo: 'Contador tributario', estado: 'ACTIVO', nivelMaximo: 1,
-    responsabilidades: ['Prepara el borrador del F29', 'Cuadra sueldos contra Previred y LRE', 'Propone ajustes de cierre', 'Prepara DDJJ y estados financieros'],
+    responsabilidades: ['Prepara el borrador del F29', 'Cuadra sueldos contra Previred y LRE', 'Propone ajustes de cierre', 'Prepara DDJJ (al cierre del año) y estados financieros'],
     nuncaHace: ['Presentar al SII o a Previred', 'Cambiar tasas o tablas oficiales', 'Ajustar sin documento'],
   },
   {

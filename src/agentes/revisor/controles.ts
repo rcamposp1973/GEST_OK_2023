@@ -211,13 +211,13 @@ function retencion(h: Habilidad, c: ContextoRevision, tipo: '1887' | '1879'): Ha
   return [{
     ...base(h, 'mes', c), estado,
     titulo: fila.faltaF29 ? `${nombre}: no hay F29 guardado` : fila.cuadra ? `${nombre}: cuadra` : `${nombre}: no cuadra`,
-    detalle: (fila.cuadra ? `Origen, F29 y contabilidad coinciden.` : `Una diferencia aquí la observa después el SII al cruzar la DJ ${tipo} con el F29.`) + sinCuenta,
-    cifras, evidencia: [{ tipo: 'F29', ref: `Cuadratura DJ ${tipo} de ${nombreMes(c.periodo)}`, modulo: 'ddjj' }],
+    detalle: (fila.cuadra ? `Origen, F29 y contabilidad coinciden.` : `Corrígelo en el mes: a fin de año esta diferencia aparece al cruzar la DJ ${tipo} con el F29.`) + sinCuenta,
+    cifras, evidencia: [{ tipo: 'F29', ref: `F29 de ${nombreMes(c.periodo)}, código ${codigo}`, modulo: 'formulario29' }],
     devolverA: 'tributario', modulo: 'ddjj',
   }];
 }
-const ret1887: Habilidad = { id: 'retenciones.1887', version: 1, agente: 'revisor', nombre: 'Impuesto único (DJ 1887)', descripcion: 'El impuesto único de las liquidaciones es igual al código 48 del F29 y a lo contabilizado.', ejecutar: c => retencion(ret1887, c, '1887') };
-const ret1879: Habilidad = { id: 'retenciones.1879', version: 1, agente: 'revisor', nombre: 'Retención de honorarios (DJ 1879)', descripcion: 'La retención de las boletas del RCV es igual al código 151 del F29 y a lo contabilizado.', ejecutar: c => retencion(ret1879, c, '1879') };
+const ret1887: Habilidad = { id: 'retenciones.1887', version: 2, agente: 'revisor', nombre: 'Impuesto único: liquidaciones contra F29 (código 48)', descripcion: 'El impuesto único de las liquidaciones es igual al código 48 del F29 y a lo contabilizado.', ejecutar: c => retencion(ret1887, c, '1887') };
+const ret1879: Habilidad = { id: 'retenciones.1879', version: 2, agente: 'revisor', nombre: 'Retención de honorarios: boletas contra F29 (código 151)', descripcion: 'La retención de las boletas del RCV es igual al código 151 del F29 y a lo contabilizado.', ejecutar: c => retencion(ret1879, c, '1879') };
 
 // 8 · Rubro IFRS de las cuentas usadas ------------------------------------------------------------------------
 const rubros: Habilidad = {

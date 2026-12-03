@@ -1482,6 +1482,8 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     const dic: any = { ...ctxF, periodo: '2026-12', activosFijos: [{ id: 'x' }] };
     ok('Tributario: depreciación de diciembre sin contabilizar', Rev.ejecutarAgente('tributario', dic).controles.flatMap(c => c.hallazgos).some(h => h.clave === 'cierre.depreciacion|2026-12|anio' && h.estado === 'OBSERVACION'));
     ok('Tributario: depreciación no aplica fuera de diciembre', !hs.some(h => h.habilidadId === 'cierre.depreciacion'));
+    const conRet: any = { ...ctxF, rcv: [{ period: '2026-03', tipoRegistro: 'Honorario', montoRetencion: 1000, montoTotal: 10000 }], f29: [] };
+    ok('Tributario: DJ anuales no se revisan en un mes normal', !Rev.ejecutarAgente('tributario', conRet).controles.flatMap(c => c.hallazgos).some(h => h.habilidadId === 'ddjj.anual'));
   }
   ok('Agentes: sin nada revisado no hay verde', Rev.semaforo([]) === 'AMARILLO');
   {

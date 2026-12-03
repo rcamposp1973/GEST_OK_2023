@@ -44,7 +44,7 @@ interface ParsedPreviredRow {
   status: 'CUADRADO' | 'DIFERENCIA' | 'NO_REGISTRADO';
 }
 
-export const PreviredReceptorModal: React.FC<PreviredReceptorModalProps> = ({
+const PreviredReceptorModalAbierto: React.FC<PreviredReceptorModalProps> = ({
   isOpen,
   onClose,
   periodStr,
@@ -58,7 +58,6 @@ export const PreviredReceptorModal: React.FC<PreviredReceptorModalProps> = ({
   const [filterMode, setFilterMode] = useState<'TODOS' | 'CUADRADO' | 'DIFERENCIAS' | 'NO_REGISTRADO'>('TODOS');
   const [appliedNotice, setAppliedNotice] = useState<string | null>(null);
 
-  if (!isOpen) return null;
 
   // RUT helper
   const cleanRut = (r: string) => r.replace(/[^0-9Kk]/g, '').toUpperCase();
@@ -605,3 +604,7 @@ export const PreviredReceptorModal: React.FC<PreviredReceptorModalProps> = ({
     </div>
   );
 };
+
+/** Se monta solo cuando está abierto: sus hooks no pueden ir después de un return. */
+export const PreviredReceptorModal: React.FC<PreviredReceptorModalProps> = (props) =>
+  props.isOpen ? <PreviredReceptorModalAbierto {...props} /> : null;

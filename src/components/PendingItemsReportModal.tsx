@@ -52,7 +52,7 @@ interface PendingItemsReportModalProps {
   onOpenVoucher?: (voucherRef: any) => void;
 }
 
-export default function PendingItemsReportModal({
+function PendingItemsReportModalAbierto({
   isOpen,
   onClose,
   company,
@@ -66,7 +66,6 @@ export default function PendingItemsReportModal({
   depositsInTransit,
   onOpenVoucher
 }: PendingItemsReportModalProps) {
-  if (!isOpen) return null;
 
   const totalUnmatchedCharges = unmatchedCharges.reduce((s, l) => s + (l.charge || 0), 0);
   const totalUnmatchedDeposits = unmatchedDeposits.reduce((s, l) => s + (l.deposit || 0), 0);
@@ -390,4 +389,9 @@ export default function PendingItemsReportModal({
       </div>
     </div>
   );
+}
+
+/** Se monta solo cuando está abierto: sus hooks no pueden ir después de un return. */
+export default function PendingItemsReportModal(props: PendingItemsReportModalProps) {
+  return props.isOpen ? <PendingItemsReportModalAbierto {...props} /> : null;
 }

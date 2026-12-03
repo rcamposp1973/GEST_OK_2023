@@ -27,7 +27,7 @@ interface ParsedEntry {
   error?: string;
 }
 
-export const ExcelBulkImportModal: React.FC<ExcelBulkImportModalProps> = ({
+const ExcelBulkImportModalAbierto: React.FC<ExcelBulkImportModalProps> = ({
   periodStr,
   employees,
   concepts,
@@ -38,7 +38,6 @@ export const ExcelBulkImportModal: React.FC<ExcelBulkImportModalProps> = ({
   const [inputText, setInputText] = useState('');
   const [notification, setNotification] = useState('');
 
-  if (!isOpen) return null;
 
   // Normalizador de RUT para matching exacto
   const cleanRut = (rut: string) => rut.replace(/[^0-9Kk]/g, '').toUpperCase();
@@ -422,3 +421,7 @@ export const ExcelBulkImportModal: React.FC<ExcelBulkImportModalProps> = ({
     </div>
   );
 };
+
+/** Se monta solo cuando está abierto: sus hooks no pueden ir después de un return. */
+export const ExcelBulkImportModal: React.FC<ExcelBulkImportModalProps> = (props) =>
+  props.isOpen ? <ExcelBulkImportModalAbierto {...props} /> : null;

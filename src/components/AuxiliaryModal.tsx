@@ -1,5 +1,6 @@
 import { ReglaContable, palabrasClave } from '../utils/aprendizajeCompras';
 import React, { useState, useEffect, useMemo } from 'react';
+import { REGIONES_LRE } from '../utils/lre';
 import { 
   Auxiliary, 
   ChartOfAccount, 
@@ -64,6 +65,7 @@ export default function AuxiliaryModal({
   const [role, setRole] = useState<'Deudor' | 'Acreedor' | 'Personal' | 'Deudores Varios' | 'Acreedores Varios' | 'Ambos'>('Deudor');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [region, setRegion] = useState<number | ''>('');
   const [banco, setBanco] = useState('');
   const [tipoCuenta, setTipoCuenta] = useState<'Corriente' | 'Vista' | 'Ahorro' | 'RUT' | ''>('');
   const [numeroCuenta, setNumeroCuenta] = useState('');
@@ -114,6 +116,7 @@ export default function AuxiliaryModal({
         setRole((editingAuxiliary.role as any) || 'Deudor');
         setEmail(editingAuxiliary.email || '');
         setPhone(editingAuxiliary.phone || '');
+        setRegion(editingAuxiliary.region || '');
         setBanco(editingAuxiliary.banco || '');
         setTipoCuenta(editingAuxiliary.tipoCuenta || '');
         setNumeroCuenta(editingAuxiliary.numeroCuenta || '');
@@ -136,6 +139,7 @@ export default function AuxiliaryModal({
         setRole('Deudor');
         setEmail('');
         setPhone('');
+        setRegion('');
         setBanco('');
         setTipoCuenta('');
         setNumeroCuenta('');
@@ -203,6 +207,7 @@ export default function AuxiliaryModal({
         role,
         email: email.trim().toLowerCase(),
         phone: phone.trim().toUpperCase(),
+        region: region ? Number(region) : null as any,
         banco: banco.trim().toUpperCase(),
         tipoCuenta: tipoCuenta || undefined,
         numeroCuenta: numeroCuenta.trim().toUpperCase(),
@@ -367,6 +372,18 @@ export default function AuxiliaryModal({
                   disabled={isReadOnly}
                   className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1" title="Se usa en los informes de ventas por región">Región</label>
+                <select
+                  value={region}
+                  onChange={(e) => setRegion(e.target.value ? Number(e.target.value) : '')}
+                  disabled={isReadOnly}
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
+                >
+                  <option value="">Sin región</option>
+                  {REGIONES_LRE.map(r => <option key={r.codigo} value={r.codigo}>{r.nombre}</option>)}
+                </select>
               </div>
             </div>
           </div>

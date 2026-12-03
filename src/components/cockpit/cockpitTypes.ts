@@ -4,7 +4,7 @@ import {
   BarChart3, Settings, Calendar, Download, FileSpreadsheet, 
   ShieldCheck, Boxes, Package, Briefcase, Wallet, Calculator, Building2, 
   Sparkles, Search, Table as TableIcon, Warehouse as WarehouseIcon, Activity, Clock
-  , CalendarCheck, Camera
+  , CalendarCheck, Camera, LayoutGrid
 } from 'lucide-react';
 
 export type DockPosition = 'left' | 'right' | 'bottom' | 'hidden';
@@ -530,6 +530,15 @@ export const COCKPIT_MODULE_CATALOG: CockpitModuleItem[] = [
     icon: Layers,
     colorScheme: 'indigo',
     description: 'Suma de las empresas del grupo con eliminación de saldos y operaciones entre ellas (NIIF 10)'
+  },
+  {
+    id: 'vitrinaInformes',
+    label: 'Vitrina de Informes',
+    shortLabel: 'Vitrina',
+    category: 'FINANZAS',
+    icon: LayoutGrid,
+    colorScheme: 'indigo',
+    description: 'Catálogo de informes e indicadores (números, gráficos, tablas y mapas): eliges cuáles usa la empresa y los ve el observador'
   },
   {
     id: 'presupuesto',

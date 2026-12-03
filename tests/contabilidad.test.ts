@@ -1257,4 +1257,36 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok('EEFF: suma de líneas = ganancia', fe.filter(x => x.tipo === 'rubro').reduce((s, x) => s + (x.monto || 0), 0) === 250 && fe[fe.length - 1].monto === 250);
 }
 
+// ── Vitrina de informes ──
+{
+  const V = await import('../src/utils/vitrinaInformes');
+  const K = await import('../src/utils/kpiEngine');
+  ok('Vitrina: ids únicos', new Set(V.CATALOGO_VITRINA.map(i => i.id)).size === V.CATALOGO_VITRINA.length);
+  ok('Vitrina: incluye todos los KPI', K.KPI_CATALOGO.every(k => V.VITRINA_POR_ID.has('kpi:' + k.id)));
+  ok('Vitrina: hay números, gráficos, tablas y mapa', ['Número', 'Gráfico', 'Tabla', 'Mapa'].every(f => V.CATALOGO_VITRINA.some(i => i.formato === f)));
+  const accs: any[] = [
+    { id: 'v', code: '3101001', name: 'VENTAS', type: 'Ingreso', isImputable: true },
+    { id: 'c', code: '1101001', name: 'CAJA', type: 'Activo', isImputable: true },
+  ];
+  const vch = (id: string, date: string, monto: number, extra: any = {}) => ({ id, date, status: 'Contabilizado', lines: [{ accountId: 'c', debit: monto, credit: 0 }, { accountId: 'v', debit: 0, credit: monto }], ...extra });
+  const vs: any[] = [vch('1', '2026-01-10', 1000), vch('2', '2026-02-10', 500), vch('3', '2026-02-11', 999, { status: 'Anulado' }),
+    { id: '4', date: '2026-12-31', status: 'Contabilizado', origin: 'CIERRE_ANIO', lines: [{ accountId: 'v', debit: 1500, credit: 0 }] }];
+  const m = V.mensualPorRubroER(vs, accs, 2026);
+  ok('Vitrina: ventas mensuales sin anulados ni cierre', m.INGRESOS_ORD[0] === 1000 && m.INGRESOS_ORD[1] === 500 && m.INGRESOS_ORD[11] === 0);
+  const rcv: any[] = [
+    { tipoRegistro: 'Venta', period: '2026-01', tipoDoc: '33', rutEmisor: '76.111.111-1', rutReceptor: '77.222.222-2', razonSocialReceptor: 'CLIENTE A', montoNeto: 1000, montoExento: 0, montoTotal: 1190, montoIva: 190 },
+    { tipoRegistro: 'Venta', period: '2026-01', tipoDoc: '61', rutEmisor: '76.111.111-1', rutReceptor: '77.222.222-2', razonSocialReceptor: 'CLIENTE A', montoNeto: 200, montoExento: 0, montoTotal: 238, montoIva: 38 },
+  ];
+  const ctx = V.prepararContexto({ company: { rut: '76.111.111-1' }, vouchers: vs, accounts: accs, rcv, auxiliaries: [], year: 2026, mes: 3 });
+  const top = V.calcularInforme(V.VITRINA_POR_ID.get('ing:top_clientes')!, ctx);
+  ok('Vitrina: ranking de clientes resta NC', top.tipo === 'tabla' && top.filas[0][1] === 800);
+  const mapa0 = V.calcularInforme(V.VITRINA_POR_ID.get('ing:mapa_regiones')!, ctx);
+  ok('Vitrina: mapa sin región no inventa', mapa0.tipo === 'sinDatos');
+  const ctx2 = V.prepararContexto({ company: { rut: '76.111.111-1' }, vouchers: vs, accounts: accs, rcv, auxiliaries: [{ id: 'a', rut: '77222222-2', name: 'CLIENTE A', region: 13 } as any], year: 2026, mes: 3 });
+  const mapa = V.calcularInforme(V.VITRINA_POR_ID.get('ing:mapa_regiones')!, ctx2);
+  ok('Vitrina: mapa por región', mapa.tipo === 'mapa' && mapa.regiones.find(r => r.nombre === 'Metropolitana')?.valor === 800);
+  const ventas = V.calcularInforme(V.VITRINA_POR_ID.get('ing:mensual')!, ctx);
+  ok('Vitrina: gráfico hasta el mes de corte', ventas.tipo === 'serie' && ventas.etiquetas.length === 3);
+}
+
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

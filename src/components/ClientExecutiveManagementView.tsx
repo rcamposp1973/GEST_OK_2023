@@ -14,6 +14,7 @@ import {
 import AuditorEstadosFinancierosView from './AuditorEstadosFinancierosView';
 import CompanyNotebooksView from './CompanyNotebooksView';
 import ObserverAssistantPanel from './ObserverAssistantPanel';
+import VitrinaInformesView from './VitrinaInformesView';
 import LibroBancoColaborativoView from './LibroBancoColaborativoView';
 import {
   Building2,
@@ -33,7 +34,8 @@ import {
   Calendar,
   PieChart as PieChartIcon,
   ShieldCheck,
-  Sparkles
+  Sparkles,
+  LayoutGrid
 } from 'lucide-react';
 
 interface ClientExecutiveManagementViewProps {
@@ -65,7 +67,7 @@ export default function ClientExecutiveManagementView({
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   });
 
-  const [activeTab, setActiveTab] = useState<'RESUMEN' | 'LIBRO_BANCO' | 'VENTAS' | 'GASTOS' | 'CXC' | 'CXP' | 'BANCOS' | 'AUDITORIA' | 'CUADERNOS'>('RESUMEN');
+  const [activeTab, setActiveTab] = useState<'VITRINA' | 'RESUMEN' | 'LIBRO_BANCO' | 'VENTAS' | 'GASTOS' | 'CXC' | 'CXP' | 'BANCOS' | 'AUDITORIA' | 'CUADERNOS'>(company.vitrina?.seleccion?.length ? 'VITRINA' : 'RESUMEN');
 
   // Available periods list derived from vouchers and RCV
   const availablePeriods = useMemo(() => {
@@ -291,6 +293,17 @@ export default function ClientExecutiveManagementView({
       {/* Navigation Sub-Tabs */}
       <div className="bg-white p-1.5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap gap-1">
         <button
+          onClick={() => setActiveTab('VITRINA')}
+          className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+            activeTab === 'VITRINA'
+              ? 'bg-indigo-600 text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+          }`}
+        >
+          <LayoutGrid className="w-3.5 h-3.5" />
+          <span>Mis informes</span>
+        </button>
+        <button
           onClick={() => setActiveTab('RESUMEN')}
           className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
             activeTab === 'RESUMEN'
@@ -405,6 +418,17 @@ export default function ClientExecutiveManagementView({
       </div>
 
       {/* 1. RESUMEN EJECUTIVO (KPIs) */}
+      {activeTab === 'VITRINA' && (
+        <VitrinaInformesView
+          company={company}
+          vouchers={vouchers}
+          accounts={accounts}
+          rcvDocuments={rcvDocuments}
+          auxiliaries={auxiliaries}
+          periodo={selectedPeriod}
+        />
+      )}
+
       {activeTab === 'RESUMEN' && (
         <div className="space-y-6">
           <ResumenVentasMensual company={{ name: company.name, rut: company.rut }} rcvDocuments={rcvDocuments} year={parseInt(String(selectedPeriod || '').slice(0, 4), 10) || undefined} />

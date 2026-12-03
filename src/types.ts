@@ -245,6 +245,8 @@ export interface Company {
   bankReconConfig?: { tolerancia?: number; autoAprobar?: boolean };
   /** KPIs que ve esta empresa (configurados por el contador) */
   kpiConfig?: { pack: string; enabled: string[] };
+  /** Vitrina de informes: informes e indicadores elegidos por el contador para esta empresa (los ve el observador). */
+  vitrina?: { seleccion: string[]; actualizado?: string };
   diferenciasPareo?: Record<string, string>; // cuenta analizada -> cuenta donde se registra la diferencia al parear (ej: fondos mutuos -> ingresos financieros)
   importReglas?: { centros: Record<string, string>; cuentaPorPrefijo: Record<string, { codigo: string; nombre: string }>; items: Record<string, string> };
   /** Datos de negocio para KPIs de clientes, por año (churn, CAC, LTV) */
@@ -361,6 +363,8 @@ export interface Auxiliary {
   banco?: string;
   tipoCuenta?: 'Corriente' | 'Vista' | 'Ahorro' | 'RUT';
   numeroCuenta?: string;
+  /** Región del cliente o proveedor (código oficial 1..16), para informes por región. */
+  region?: number;
   /** Parte relacionada (NIC 24): tipo de relación con la empresa. Sin este campo, no es relacionada. */
   relacionada?: { tipo: 'MATRIZ' | 'FILIAL' | 'COLIGADA' | 'MISMA_CONTROLADORA' | 'SOCIO' | 'DIRECTOR' | 'FAMILIAR' | 'OTRA'; desde?: string; nota?: string } | null;
   estado: 'Activo' | 'Inactivo';

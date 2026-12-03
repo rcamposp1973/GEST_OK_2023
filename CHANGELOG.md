@@ -9,6 +9,14 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 ---
 
+## 1.41.0 — 2026-12-03
+- **Comprobantes a Excel**: botón "Exportar Excel" en la lista de comprobantes (exporta los filtrados) y botón "Excel" en cada comprobante. Mismo formato de la Carga Masiva, con todos los análisis (auxiliar, documento, vencimiento, centro de costo, ítem, proyecto, producto, referencia bancaria, divisas y columnas propias) y la columna IdSistema.
+- **Volver a cargar el Excel modificado**: en Carga Masiva, las filas con IdSistema reemplazan el mismo comprobante (mismo número, validado por Finanzas, período abierto). Las líneas que siguen en la misma posición y cuenta conservan sus calces y conciliación. Sin IdSistema, el archivo sirve de modelo para comprobantes nuevos. Los montos exportados no se reconvierten de divisas.
+- **Duplicar comprobante**: botón "Duplicar" con fecha nueva (propone el mismo día del mes siguiente) y glosa editable; copia cuentas, montos y análisis, sin calces ni conciliación.
+- Corregido en la Carga Masiva: la columna FolioDocumento se tomaba como número de comprobante y TipoCambio como tipo de comprobante.
+
+---
+
 ## 1.40.1 — 2026-12-03
 - Panel Súper Admin > Datos: "Reglas de seguridad de la base de Producción". Muestra si Producción tiene las reglas al día y las publica con confirmación (incluye la protección que impide guardar claves SII sin cifrar). Guarda las reglas anteriores y permite volver a ellas con un botón.
 

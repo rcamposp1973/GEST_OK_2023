@@ -169,6 +169,8 @@ interface ExcelImportCenterModalProps {
   initialTab?: ImportType;
   onDataImported: () => void;
   onNavigateToVouchers?: (period?: string, year?: string, month?: string) => void;
+  /** Abre la Carga Masiva de Comprobantes (la que reemplaza comprobantes exportados desde Gest_OK). */
+  onAbrirCargaMasiva?: () => void;
 }
 
 type ImportType = 'cuentas' | 'clientes' | 'proveedores' | 'comprobantes';
@@ -184,7 +186,8 @@ export default function ExcelImportCenterModal({
   fiscalYears = [],
   initialTab = 'cuentas',
   onDataImported,
-  onNavigateToVouchers
+  onNavigateToVouchers,
+  onAbrirCargaMasiva
 }: ExcelImportCenterModalProps) {
   const { withProcess } = useProcess();
   const [activeTab, setActiveTab] = useState<ImportType>(initialTab);
@@ -467,6 +470,14 @@ export default function ExcelImportCenterModal({
         const header = lines[0].toLowerCase();
         const firstRow = lines.length > 1 ? parseCsvLine(lines[1], delimiter) : [];
         const fLower = fName.toLowerCase();
+
+        // 0. Comprobantes exportados desde Gest_OK (columna IdSistema): van a la Carga Masiva, que reemplaza el mismo comprobante
+        if (header.includes('idsistema') && onAbrirCargaMasiva) {
+          alert('Este archivo son comprobantes exportados desde Gest_OK. Se cargan en "Carga Masiva de Comprobantes", que reemplaza cada comprobante por su versión modificada (o crea nuevos si borraste la columna IdSistema). Te llevo allá: vuelve a elegir el archivo.');
+          onClose();
+          onAbrirCargaMasiva();
+          return;
+        }
 
         // 1. Detect Comprobantes
         const isComprobanteFile = 

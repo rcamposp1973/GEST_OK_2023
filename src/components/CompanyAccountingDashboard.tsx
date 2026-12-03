@@ -102,6 +102,7 @@ import { useSystemFormat } from '../context/SystemFormatContext';
 import AgenticStudyHub2040 from './AgenticStudyHub2040';
 import AgenticPymeHub2040 from './AgenticPymeHub2040';
 import * as XLSX from 'xlsx';
+import { filasComprobantes, lineasParaCopiar, mismaFechaEnMes } from '../utils/comprobantesExcel';
 import { useProcess } from '../context/ProcessContext';
 import { validateVoucherLine, isCustomAnalysisRequired, sanitizeVoucherLine, sanitizeVoucherLines } from '../utils/voucherValidation';
 import { getLatestOpenPeriod, getCurrentPeriodStr, checkIsPeriodClosed as checkIsPeriodClosedUtil, getNextOpenPeriodAndDate } from '../utils/periodUtils';
@@ -4770,6 +4771,45 @@ export default function CompanyAccountingDashboard({
     });
   };
 
+  // ── Comprobantes a Excel (formato de la Carga Masiva) y duplicar ──
+  const exportarComprobantesExcel = (lista: Voucher[], nombre: string) => {
+    const validos = lista.filter(v => v.status !== 'Anulado');
+    if (!validos.length) { alert('No hay comprobantes válidos para exportar.'); return; }
+    const ws = XLSX.utils.aoa_to_sheet(filasComprobantes(validos, company.customAccountColumns || []));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Comprobantes');
+    XLSX.writeFile(wb, `${nombre}_${(company.rut || '').replace(/[^0-9kK]/g, '')}.xlsx`);
+  };
+  const [duplicando, setDuplicando] = useState<{ v: Voucher; fecha: string; glosa: string; guardando?: boolean; error?: string } | null>(null);
+  const abrirDuplicar = (v: Voucher) => {
+    const p = String(v.period || v.date).slice(0, 7);
+    const [a, m] = p.split('-').map(Number);
+    const siguiente = m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}`;
+    setDuplicando({ v, fecha: mismaFechaEnMes(String(v.date).slice(0, 10), siguiente), glosa: v.gloss || '' });
+  };
+  const confirmarDuplicar = async () => {
+    if (!duplicando) return;
+    const { v, fecha, glosa } = duplicando;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) { setDuplicando({ ...duplicando, error: 'Indica una fecha válida.' }); return; }
+    setDuplicando({ ...duplicando, guardando: true, error: '' });
+    try {
+      const lines = lineasParaCopiar(v.lines || []);
+      const r = await registrarAsiento({ studyId, companyId: company.id, maxNumeroLocal: vouchers.reduce((mx, x) => Math.max(mx, x.voucherNumber || 0), 0) }, {
+        comprobante: {
+          date: fecha, period: fecha.slice(0, 7), type: v.type, gloss: glosa.trim() || v.gloss, lines,
+          totalDebit: lines.reduce((t, l) => t + (Number(l.debit) || 0), 0), totalCredit: lines.reduce((t, l) => t + (Number(l.credit) || 0), 0),
+          status: 'Valido', creationMode: 'DUPLICADO', duplicadoDe: v.id,
+          createdBy: auth.currentUser?.uid || 'sistema', createdByUserEmail: auth.currentUser?.email || '', createdAt: new Date().toISOString(),
+        } as any,
+      });
+      setDuplicando(null);
+      await fetchData();
+      alert(`Se creó el comprobante N° ${r.voucherNumber} con fecha ${fecha.split('-').reverse().join('-')}, copia del N° ${v.voucherNumber}.`);
+    } catch (e: any) {
+      setDuplicando(d => d ? { ...d, guardando: false, error: e?.problemas ? e.problemas.join(' ') : (e?.message || String(e)) } : d);
+    }
+  };
+
   const handleDeleteVoucher = (v: Voucher) => {
     if (isReadOnly) {
       alert('Modo Solo Lectura: El perfil Observador no tiene permisos para eliminar comprobantes contables.');
@@ -8168,6 +8208,15 @@ export default function CompanyAccountingDashboard({
               </button>
 
               <button
+                onClick={() => exportarComprobantesExcel(filteredVouchers, 'Comprobantes')}
+                className="bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
+                title="Exporta los comprobantes de la lista (con los filtros aplicados) en el formato de la Carga Masiva, con todos sus análisis. Modificado en Excel, se vuelve a cargar en Carga Masiva y reemplaza el mismo comprobante; sin la columna IdSistema sirve como modelo para comprobantes nuevos."
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Exportar Excel ({filteredVouchers.filter(v => v.status !== 'Anulado').length})</span>
+              </button>
+
+              <button
                 onClick={() => setShowForeignCurrencyCorrectorModal(true)}
                 className="bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer relative"
                 title="Reexpresar asientos en Dólares / UF a Pesos (CLP) con Tipo de Cambio Oficial"
@@ -8501,6 +8550,20 @@ export default function CompanyAccountingDashboard({
                               Modificar
                             </button>
                             <button
+                              onClick={() => abrirDuplicar(v)}
+                              className="text-sky-700 hover:text-sky-900 bg-sky-50 hover:bg-sky-100 px-2 py-1 rounded transition-colors text-[11px] font-medium"
+                              title="Crear una copia de este comprobante con otra fecha (por ejemplo, el ajuste de enero en febrero)"
+                            >
+                              Duplicar
+                            </button>
+                            <button
+                              onClick={() => exportarComprobantesExcel([v], `Comprobante_${v.voucherNumber}`)}
+                              className="text-emerald-700 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 px-2 py-1 rounded transition-colors text-[11px] font-medium"
+                              title="Exportar este comprobante a Excel con todos sus análisis (formato de la Carga Masiva)"
+                            >
+                              Excel
+                            </button>
+                            <button
                               onClick={() => handleToggleAnularVoucher(v)}
                               className={`${isAnulado ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100' : 'text-purple-700 bg-purple-50 hover:bg-purple-100'} px-2 py-1 rounded transition-colors text-[11px] font-medium`}
                               title={isAnulado ? 'Reactivar comprobante' : 'Anular comprobante'}
@@ -8745,6 +8808,28 @@ export default function CompanyAccountingDashboard({
                   >
                     Cerrar
                   </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Duplicar comprobante con otra fecha */}
+          {duplicando && (
+            <div className="fixed inset-0 z-[80] bg-slate-900/50 flex items-center justify-center p-4" onClick={() => !duplicando.guardando && setDuplicando(null)}>
+              <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-5 space-y-3" onClick={e => e.stopPropagation()}>
+                <h3 className="text-sm font-bold text-slate-900">Duplicar comprobante N° {duplicando.v.voucherNumber}</h3>
+                <p className="text-xs text-slate-600">Se crea un comprobante nuevo con las mismas cuentas, montos y análisis. No copia calces ni conciliación. Finanzas lo valida y le da el número siguiente.</p>
+                <label className="block text-xs font-semibold text-slate-700">Fecha del nuevo comprobante
+                  <input type="date" value={duplicando.fecha} onChange={e => setDuplicando({ ...duplicando, fecha: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm" />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">Glosa
+                  <input value={duplicando.glosa} onChange={e => setDuplicando({ ...duplicando, glosa: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm" />
+                </label>
+                <p className="text-[11px] text-slate-500">{(duplicando.v.lines || []).length} línea(s) · Debe ${Math.round(duplicando.v.totalDebit || 0).toLocaleString('es-CL')} · Haber ${Math.round(duplicando.v.totalCredit || 0).toLocaleString('es-CL')}</p>
+                {duplicando.error && <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1.5">{duplicando.error}</p>}
+                <div className="flex justify-end gap-2">
+                  <button type="button" disabled={duplicando.guardando} onClick={() => setDuplicando(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-bold">Cancelar</button>
+                  <button type="button" disabled={duplicando.guardando} onClick={confirmarDuplicar} className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold disabled:opacity-50">{duplicando.guardando ? 'Creando…' : 'Crear copia'}</button>
                 </div>
               </div>
             </div>
@@ -10729,6 +10814,7 @@ export default function CompanyAccountingDashboard({
         onDataImported={async () => {
           await fetchData();
         }}
+        onAbrirCargaMasiva={() => setActiveTab('cargaMasiva')}
         onNavigateToVouchers={(period, year, month) => {
           setActiveTab('vouchers');
           if (year) setVoucherFilterYear(year);

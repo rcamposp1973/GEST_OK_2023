@@ -1373,6 +1373,27 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok('Fase 2: factura desde el cuerpo normaliza datos', f.formaPago === '1' && f.items[0].precio === 11 && f.receptor.giro === '');
 }
 
+// ── Comprobantes a Excel (formato de la Carga Masiva) y duplicar ──
+{
+  const E = await import('../src/utils/comprobantesExcel');
+  const v: any = { id: 'abc', voucherNumber: 7, date: '2026-01-31', period: '2026-01', type: 'Traspaso', gloss: 'AJUSTE', status: 'Valido', lines: [
+    { id: 'l1', accountId: 'a1', accountCode: '1101', accountName: 'CAJA', debit: 1000, credit: 0, gloss: 'X', auxiliaryRut: '1-9', auxiliaryName: 'ANA', documentRef: 'FACTURA 10', costCenter: 'ADM', customAnalyses: { SUCURSAL: 'NORTE' }, matchId: 'm1' },
+    { id: 'l2', accountId: 'a2', accountCode: '2101', accountName: 'PROV', debit: 0, credit: 1000 },
+  ] };
+  const f = E.filasComprobantes([v], ['SUCURSAL']);
+  const h = f[0] as string[];
+  ok('Excel de comprobantes: mismas columnas que la Carga Masiva + análisis propios + IdSistema', h[0] === 'NumeroComprobante' && h.includes('CentroCosto') && h.includes('SUCURSAL') && h[h.length - 1] === 'IdSistema');
+  ok('Excel de comprobantes: una fila por línea con sus análisis', f.length === 3 && f[1][h.indexOf('FolioDocumento')] === 'FACTURA 10' && f[1][h.indexOf('SUCURSAL')] === 'NORTE' && f[1][h.length - 1] === 'abc');
+  ok('Excel de comprobantes: dos comprobantes separados por fila vacía', E.filasComprobantes([v, { ...v, id: 'b', voucherNumber: 8 }]).some(x => x.length === 0));
+  const copia = E.lineasParaCopiar(v.lines);
+  ok('Duplicar: copia cuentas, montos y análisis, sin calces', copia[0].costCenter === 'ADM' && !(copia[0] as any).matchId && copia[1].credit === 1000);
+  ok('Duplicar: mismo día en el mes siguiente (31-01 → 28-02)', E.mismaFechaEnMes('2026-01-31', '2026-02') === '2026-02-28' && E.mismaFechaEnMes('2026-01-15', '2026-02') === '2026-02-15');
+  const unidas = E.unirLineasConOriginal([{ accountId: 'a1', debit: 1500, credit: 0 } as any, { accountId: 'a9', debit: 0, credit: 1500 } as any], v.lines);
+  ok('Reemplazo desde Excel: la línea en la misma posición y cuenta conserva su id y su calce; si cambió la cuenta es nueva', unidas[0].id === 'l1' && (unidas[0] as any).matchId === 'm1' && unidas[0].debit === 1500 && unidas[1].id === undefined);
+  const carga = readFileSync('src/components/CargaMasivaComprobantesView.tsx', 'utf8');
+  ok('Carga Masiva: reconoce IdSistema, no confunde FolioDocumento con el número ni TipoCambio con el tipo', /head === 'idsistema'/.test(carga) && /head\.includes\('folio'\) && !head\.includes\('doc'\)/.test(carga) && /!head\.includes\('cambio'\)/.test(carga));
+}
+
 // ── Factores de actualización oficiales del SII ──
 {
   const F = await import('../src/utils/factoresActualizacionSii');

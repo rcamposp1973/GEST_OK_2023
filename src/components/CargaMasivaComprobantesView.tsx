@@ -1,5 +1,6 @@
 import { formatearRut } from '../utils/rutFormato';
-import { registrarAsientos, type PedidoAsiento } from '../servicios/finanzas';
+import { registrarAsientos, actualizarAsiento, type PedidoAsiento } from '../servicios/finanzas';
+import { unirLineasConOriginal } from '../utils/comprobantesExcel';
 import React, { useState, useEffect, useCallback } from 'react';
 import { db, auth } from '../lib/firebase';
 import { collection, doc, writeBatch } from 'firebase/firestore';
@@ -33,6 +34,8 @@ interface ParsedVoucherDraft {
   totalCredit: number;
   isValid: boolean;
   errors: string[];
+  /** Si el archivo salió de Gest_OK (columna IdSistema) y ese comprobante existe: se reemplaza en vez de crear uno nuevo. */
+  actualizaId?: string;
 }
 
 // Helper: Normalize account code (remove dots, dashes, spaces)
@@ -183,6 +186,7 @@ export default function CargaMasivaComprobantesView({
 
     let startIdx = 0;
     const colIdxMap: { [key: string]: number } = {
+      idSistema: -1,
       vNum: 0,
       vDate: 1,
       vPeriod: -1,
@@ -223,6 +227,11 @@ export default function CargaMasivaComprobantesView({
       const headerRow = (rows[0] || []).map(cell => String(cell).toLowerCase().trim());
       
       headerRow.forEach((head, idx) => {
+        // 0. Id del comprobante en Gest_OK (archivo exportado desde el sistema)
+        if (head === 'idsistema') {
+          colIdxMap.idSistema = idx;
+          return;
+        }
         // 1. Account Code
         if (
           head === 'codigocuenta' ||
@@ -246,7 +255,7 @@ export default function CargaMasivaComprobantesView({
           head === 'n° comprobante' ||
           head === 'nro' ||
           head === 'n°' ||
-          head.includes('folio') ||
+          (head.includes('folio') && !head.includes('doc')) ||
           head.includes('asiento')
         ) {
           colIdxMap.vNum = idx;
@@ -288,7 +297,7 @@ export default function CargaMasivaComprobantesView({
           head.includes('tipo_comprobante') ||
           head.includes('tipo comprobante') ||
           head.includes('tipo asiento') ||
-          (head.includes('tipo') && !head.includes('doc'))
+          (head.includes('tipo') && !head.includes('doc') && !head.includes('cambio'))
         ) {
           colIdxMap.vType = idx;
         }
@@ -423,7 +432,10 @@ export default function CargaMasivaComprobantesView({
       });
     }
 
+    // Archivo exportado desde Gest_OK: los montos ya están en pesos y la referencia bancaria es la que trae.
+    const esExportGestOk = colIdxMap.idSistema >= 0;
     const groupedByNumber = new Map<string, {
+      idSistema?: string;
       fileNum: number;
       date: string;
       period: string;
@@ -531,7 +543,7 @@ export default function CargaMasivaComprobantesView({
 
       const costCenter = getSafeCellString(row, colIdxMap.costCenter).toUpperCase();
       let bankDocRef = bankDocRefVal;
-      if (!bankDocRef && (docNumVal || refDte)) {
+      if (!esExportGestOk && !bankDocRef && (docNumVal || refDte)) {
         bankDocRef = docNumVal || refDte;
       }
       
@@ -581,7 +593,7 @@ export default function CargaMasivaComprobantesView({
         lineForeignAmt = rawAmt;
 
         // Auto-convert to CLP if enabled and amount was entered in foreign currency
-        if (autoConvertForeignCurrency && lineRate > 1 && rawAmt > 0) {
+        if (!esExportGestOk && autoConvertForeignCurrency && lineRate > 1 && rawAmt > 0) {
           if (debit > 0) finalDebit = Math.round(rawAmt * lineRate);
           if (credit > 0) finalCredit = Math.round(rawAmt * lineRate);
         }
@@ -629,6 +641,8 @@ export default function CargaMasivaComprobantesView({
         });
       }
 
+      const idFila = colIdxMap.idSistema >= 0 ? getSafeCellString(row, colIdxMap.idSistema) : '';
+      if (idFila && !groupedByNumber.get(vNumKey)!.idSistema) groupedByNumber.get(vNumKey)!.idSistema = idFila;
       groupedByNumber.get(vNumKey)!.lines.push(voucherLine);
     }
 
@@ -639,12 +653,19 @@ export default function CargaMasivaComprobantesView({
     let autoSequence = maxExistingNum;
     const drafts: ParsedVoucherDraft[] = [];
 
+    const porId = new Map(vouchers.map(v => [v.id, v]));
     groupedByNumber.forEach((val, key) => {
-      autoSequence++;
-      
-      let assignedVoucherNumber = autoSequence;
-      if (currentRenumberMode === 'keep') {
-        assignedVoucherNumber = val.fileNum > 0 ? val.fileNum : autoSequence;
+      const existente = val.idSistema ? porId.get(val.idSistema) : undefined;
+      let assignedVoucherNumber: number;
+      if (existente) {
+        // Reemplaza el mismo comprobante: conserva su número
+        assignedVoucherNumber = existente.voucherNumber;
+      } else {
+        autoSequence++;
+        assignedVoucherNumber = autoSequence;
+        if (currentRenumberMode === 'keep') {
+          assignedVoucherNumber = val.fileNum > 0 ? val.fileNum : autoSequence;
+        }
       }
 
       const totalDebit = val.lines.reduce((s, l) => s + (l.debit || 0), 0);
@@ -653,7 +674,10 @@ export default function CargaMasivaComprobantesView({
       const errors: string[] = [];
 
       // Check collision with existing voucher numbers if user chooses 'keep'
-      if (currentRenumberMode === 'keep' && val.fileNum > 0 && existingVoucherNumbers.has(val.fileNum)) {
+      if (existente && existente.status === 'Anulado') {
+        errors.push(`El comprobante N° ${existente.voucherNumber} está anulado: no se puede reemplazar. Borra su IdSistema para cargarlo como nuevo.`);
+      }
+      if (!existente && currentRenumberMode === 'keep' && val.fileNum > 0 && existingVoucherNumbers.has(val.fileNum)) {
         errors.push(`El N° de comprobante ${val.fileNum} ya existe en el sistema para esta empresa. Use "Auto-numerar" para asignar folios nuevos sin conflicto.`);
       }
 
@@ -702,7 +726,8 @@ export default function CargaMasivaComprobantesView({
         totalDebit,
         totalCredit,
         isValid,
-        errors
+        errors,
+        actualizaId: existente?.id
       });
     });
 
@@ -965,8 +990,10 @@ export default function CargaMasivaComprobantesView({
         `Guardando ${validDrafts.length} comprobantes en la empresa...`,
         async (updateProgress) => {
           const chunkSize = 400; // Batch chunks below 500 limit
-          for (let i = 0; i < validDrafts.length; i += chunkSize) {
-            const chunk = validDrafts.slice(i, i + chunkSize);
+          const nuevos = validDrafts.filter(d => !d.actualizaId);
+          const reemplazos = validDrafts.filter(d => d.actualizaId);
+          for (let i = 0; i < nuevos.length; i += chunkSize) {
+            const chunk = nuevos.slice(i, i + chunkSize);
             const pedidos: PedidoAsiento[] = [];
 
             chunk.forEach((draft, idx) => {
@@ -1027,7 +1054,28 @@ export default function CargaMasivaComprobantesView({
             });
 
             // Finanzas valida todo el bloque y lo graba junto (o nada), con los números que trae el archivo
-            await registrarAsientos({ studyId, companyId: company.id }, pedidos);
+            if (pedidos.length) await registrarAsientos({ studyId, companyId: company.id }, pedidos);
+          }
+          // Comprobantes exportados desde Gest_OK y modificados en Excel: Finanzas reemplaza el mismo comprobante (mismo número).
+          // Cada línea conserva sus vínculos (calces, conciliación) si sigue en la misma posición y cuenta.
+          for (let k = 0; k < reemplazos.length; k++) {
+            const draft = reemplazos[k];
+            const original = vouchers.find(v => v.id === draft.actualizaId);
+            updateProgress({ current: k + 1, total: reemplazos.length, message: `Reemplazando comprobante N° ${draft.voucherNumber}`, stage: draft.gloss });
+            const nuevasLineas = sanitizeVoucherLines(draft.lines.map((l, lIndex) => ({
+              id: `line_${lIndex + 1}_${Date.now()}`,
+              accountId: String(l.accountId || '').trim(), accountCode: String(l.accountCode || '').trim(), accountName: String(l.accountName || '').trim(),
+              debit: Number(l.debit) || 0, credit: Number(l.credit) || 0,
+              auxiliaryRut: String(l.auxiliaryRut || '').trim(), auxiliaryName: String(l.auxiliaryName || '').trim(),
+              documentRef: String(l.documentRef || '').trim(), costCenter: String(l.costCenter || '').trim(), bankDocRef: String(l.bankDocRef || '').trim(),
+              dueDate: String(l.dueDate || '').trim(), expenseItem: String(l.expenseItem || '').trim(), project: String(l.project || '').trim(),
+              product: String(l.product || '').trim(), customAnalyses: l.customAnalyses || {}, gloss: String(l.gloss || draft.gloss || '').trim(),
+              ...(l.moneda ? { moneda: l.moneda, tipoCambio: l.tipoCambio, montoMonedaOriginal: l.montoMonedaOriginal } : {}),
+            })), accounts);
+            await actualizarAsiento({ studyId, companyId: company.id }, draft.actualizaId!, {
+              date: draft.date, period: draft.period, type: draft.type, gloss: draft.gloss,
+              lines: unirLineasConOriginal(nuevasLineas, original?.lines || []),
+            } as any);
           }
         }
       );
@@ -1406,6 +1454,11 @@ export default function CargaMasivaComprobantesView({
                     <span className="font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
                       Asiento N° {v.voucherNumber}
                     </span>
+                    {v.actualizaId && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200">
+                        Reemplaza al comprobante N° {v.voucherNumber}
+                      </span>
+                    )}
                     {renumberMode === 'auto' && v.originalFileNumber > 0 && (
                       <span className="text-[10px] text-slate-400 font-mono">
                         (Original archivo: #{v.originalFileNumber})

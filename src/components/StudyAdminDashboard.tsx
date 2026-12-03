@@ -13,6 +13,7 @@ import ClientExecutiveManagementView from './ClientExecutiveManagementView';
 import { ShieldAlert, Users, Building2, UserCheck, Shield, Key, LogOut, Trash2, RefreshCw, AlertTriangle, CheckCircle2, Lock, Eye, EyeOff, FileText, Upload, Sparkles, Server, Check, ArrowRight, Activity, X, Timer } from 'lucide-react';
 import ChangePasswordModal from './ChangePasswordModal';
 import ClientesGrid from './ClientesGrid';
+import TableroCartera from './agentes/TableroCartera';
 import { isTestStudy, executeTestStudyDataPurge, TestStudyPurgeStats } from '../utils/testStudyPurgeUtils';
 import DemoFerreteriaManagerModal from './DemoFerreteriaManagerModal';
 import { DEMO_COMPANY_NAME, DEMO_COMPANY_RUT, isDemoFerreteriaCompany } from '../utils/demoFerreteriaGenerator';
@@ -1117,6 +1118,9 @@ export default function StudyAdminDashboard({
       )}
 
       {/* Si es contador o analista, mostrar únicamente sus empresas asignadas */}
+      {!isObserver && (isRestrictedWorker ? visibleCompanies : companies).length > 0 && (
+        <TableroCartera studyId={studyId} companies={isRestrictedWorker ? visibleCompanies : companies} onAbrir={(c) => handleSelectCompany(c)} />
+      )}
       {isRestrictedWorker ? (
         <ClientesGrid
           title="Empresas asignadas a tu cuenta"

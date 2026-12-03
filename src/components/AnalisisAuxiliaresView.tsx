@@ -632,6 +632,7 @@ export default function AnalisisAuxiliaresView({
    */
   const accountGroups = useMemo(() => {
     interface TempMovementItem {
+      lineIndex?: number;
       rut: string;
       cleanRut: string;
       name: string;
@@ -911,6 +912,7 @@ export default function AnalisisAuxiliaresView({
    */
   const auxiliaryGroups = useMemo(() => {
     interface TempAuxMovement {
+      lineIndex?: number;
       rut: string;
       cleanRut: string;
       name: string;

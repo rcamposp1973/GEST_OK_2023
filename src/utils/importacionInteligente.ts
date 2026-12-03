@@ -135,7 +135,7 @@ export function leerLibroRemuneraciones(rows: any[][]): { libro?: Libro; error?:
   const cCod = find('centro costo (cod)'), cCcN = find('centro costo');
   const cCC = find('c_costo');
   const faltan = [['Remuneración Total', cRem], ['Descuentos Legales', cLeg], ['Otros Descuentos', cOtr], ['Impuestos', cImp],
-    ['Sueldo Líquido A Pago', cLiqP], ['Centro Costo', cCcN]].filter(x => x[1] < 0).map(x => x[0]);
+    ['Sueldo Líquido A Pago', cLiqP], ['Centro Costo', cCcN]].filter(x => Number(x[1]) < 0).map(x => x[0]);
   if (faltan.length) return { error: 'Faltan columnas esperadas en el libro: ' + faltan.join(', ') + '.' };
 
   // 2) primera columna de conceptos: después de las columnas fijas del libro

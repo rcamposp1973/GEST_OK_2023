@@ -965,7 +965,14 @@ app.post("/api/sii/test-connection", siiRateLimiter, verifyFirebaseAuth, async (
 // ==========================================
 // API CUADERNOS INTELIGENTES CON IA (GEMINI)
 // ==========================================
+// AGENTES CONGELADOS (fuera de operación) por decisión del dueño mientras se rediseña el equipo de agentes.
+// Mismo interruptor que src/utils/agentesCongelados.ts. Para reactivar: false aquí y allá.
+const AGENTES_CONGELADOS_SRV = true;
+const rechazarAgenteCongelado = (res: express.Response) =>
+  res.status(403).json({ success: false, error: 'Los agentes de IA están congelados (fuera de operación) mientras se rediseñan.' });
+
 app.post("/api/notebook-ai", aiRateLimiter, verifyFirebaseAuth, async (req: AuthenticatedRequest, res) => {
+  if (AGENTES_CONGELADOS_SRV) return rechazarAgenteCongelado(res);
   try {
     const { prompt, companyContext, notesContext } = req.body;
     const apiKey = process.env.GEMINI_API_KEY;
@@ -1006,6 +1013,7 @@ const AGENTE_FASE_PILOTO = true;
 const AGENTE_PILOTO_EMAILS = ['campos.ramon@gmail.com'];
 
 app.post("/api/agents/reclasificador/interpretar", aiRateLimiter, verifyFirebaseAuth, async (req: AuthenticatedRequest, res) => {
+  if (AGENTES_CONGELADOS_SRV) return rechazarAgenteCongelado(res);
   try {
     const { studyId, instruccion, cuentas } = req.body || {};
     const email = String(req.user?.email || '').trim().toLowerCase();
@@ -1066,6 +1074,7 @@ INSTRUCCIÓN: ${instruccion.trim()}`;
 // AGENTE 1: CONCILIADOR BANCARIO AUTÓNOMO (GEMINI 3.8 FLASH)
 // ==============================================================
 app.post("/api/agents/conciliador", aiRateLimiter, verifyFirebaseAuth, async (req: AuthenticatedRequest, res) => {
+  if (AGENTES_CONGELADOS_SRV) return rechazarAgenteCongelado(res);
   try {
     const {
       securityEnvelope,

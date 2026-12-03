@@ -2,6 +2,7 @@ import DteEmitidosView, { pdfDeDte } from './DteEmitidosView';
 import { esExportacion, conversionExportacion, datosMonedaDesdeXml } from '../utils/exportacionFx';
 import SiiDirectoPrueba from './SiiDirectoPrueba';
 import { formatearRut } from '../utils/rutFormato';
+import { AGENTES_CONGELADOS, MODULOS_AGENTE, MENSAJE_AGENTES_CONGELADOS } from '../utils/agentesCongelados';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { InputNumeroEvento } from './ui/NumeroCL';
 import HomeModulesView from './HomeModulesView';
@@ -108,7 +109,7 @@ import {
   , CalendarCheck
 } from 'lucide-react';
 
-const QUICK_ACCESS_ITEMS = [
+const QUICK_ACCESS_TODOS = [
   { id: 'calculator', label: 'Calculadora Táctica & Cinta', group: 'FINANZAS', icon: Calculator, tab: 'calculator' },
   { id: 'centralizaciones', label: 'Motor Centralizaciones & Parametrización', group: 'FINANZAS', icon: Layers, tab: 'centralizaciones' },
   { id: 'vouchers', label: 'Vouchers / Asientos', group: 'FINANZAS', icon: FileText, tab: 'vouchers' },
@@ -164,6 +165,7 @@ const QUICK_ACCESS_ITEMS = [
   { id: 'agenticPyme2040', label: 'Hub Agéntico Pyme 2040', group: 'FINANZAS', icon: Sparkles, tab: 'agenticPyme2040' }
   // { id: 'juniorAI', label: 'Copilot Contable IA', group: 'FINANZAS', icon: Sparkles, tab: 'smartNotebooks' }
 ] as const;
+const QUICK_ACCESS_ITEMS = QUICK_ACCESS_TODOS.filter(it => !(AGENTES_CONGELADOS && MODULOS_AGENTE.has(it.id)));
 
 interface CompanyAccountingDashboardProps {
   studyId: string;
@@ -309,6 +311,7 @@ export default function CompanyAccountingDashboard({
   const [activeTabId, setActiveTabId] = useState<string>('tab_home');
 
   const handleOpenModuleInTab = (moduleId: string) => {
+    if (AGENTES_CONGELADOS && MODULOS_AGENTE.has(moduleId)) { alert(MENSAJE_AGENTES_CONGELADOS); return; }
     if (moduleId === 'calculator') {
       setShowCalculator(prev => !prev);
       return;
@@ -370,7 +373,7 @@ export default function CompanyAccountingDashboard({
 
   // Pestañas "vivas" (como las hojas de Excel): un módulo abierto en una pestaña se mantiene montado mientras la pestaña
   // exista, así conserva su período, filtros y lo que se estaba trabajando al ir y volver. Se descarta al cerrar la pestaña.
-  const pestanaViva = (moduleId: string) => activeTab === moduleId || openTabs.some(t => t.moduleId === moduleId);
+  const pestanaViva = (moduleId: string) => !(AGENTES_CONGELADOS && MODULOS_AGENTE.has(moduleId)) && (activeTab === moduleId || openTabs.some(t => t.moduleId === moduleId));
 
   // Keep openTabs in sync if activeTab is changed from child component handlers
   useEffect(() => {

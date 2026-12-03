@@ -111,6 +111,7 @@ import CertificadosOficialesSiiModal from './CertificadosOficialesSiiModal';
 import { isDemoFerreteriaCompany, DEMO_COMPANY_NAME } from '../utils/demoFerreteriaGenerator';
 import { WorkspaceTab, DockPosition, COCKPIT_MODULE_CATALOG } from './cockpit/cockpitTypes';
 import { CockpitTabBar } from './cockpit/CockpitTabBar';
+import { areaDeModulo, AREAS as AREAS_V2 } from './cockpit/areasV2';
 import { CockpitDock } from './cockpit/CockpitDock';
 import { FloatingAccountingCalculator } from './cockpit/FloatingAccountingCalculator';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
@@ -10728,12 +10729,25 @@ export default function CompanyAccountingDashboard({
               </p>
 
               <div className="space-y-1.5 pt-1">
-                {QUICK_ACCESS_ITEMS.filter(it => ((it.id !== 'gestRta' && it.id !== 'rentaAnual') || gestRtaActivoEmpresa) && (it.id !== 'compras' || comprasActivo) && (it.id !== 'ventas' || ventasActivo) && (it.id !== 'agente' || agenteActivo)).map((item) => {
+                {(() => {
+                  // Ordenado por las áreas acordadas de V2 (mismo orden del inicio); módulos nuevos se toman del catálogo.
+                  const base = QUICK_ACCESS_ITEMS.map(it => ({ ...it, area: areaDeModulo(it.id)?.titulo || 'Otros' }));
+                  const extra = AREAS_V2.flatMap(a => a.modulos)
+                    .filter(id => !base.some(b => b.id === id))
+                    .map(id => COCKPIT_MODULE_CATALOG.find(m => m.id === id))
+                    .filter(Boolean)
+                    .map(m => ({ id: m!.id, label: m!.label, group: m!.category, icon: m!.icon, tab: m!.id, area: areaDeModulo(m!.id)?.titulo || 'Otros' }));
+                  const orden = (id: string) => { const i = AREAS_V2.findIndex(a => a.modulos.includes(id)); return i < 0 ? 99 : i; };
+                  const pos = (id: string) => { const a = areaDeModulo(id); return a ? a.modulos.indexOf(id) : 99; };
+                  return [...base, ...extra].sort((x, y) => orden(x.id) - orden(y.id) || pos(x.id) - pos(y.id));
+                })().filter(it => ((it.id !== 'gestRta' && it.id !== 'rentaAnual') || gestRtaActivoEmpresa) && (it.id !== 'compras' || comprasActivo) && (it.id !== 'ventas' || ventasActivo) && (it.id !== 'agente' || agenteActivo)).map((item, idx, lista) => {
                   const IconComp = item.icon;
+                  const nuevaArea = idx === 0 || lista[idx - 1].area !== item.area;
                   const isPinned = pinnedQuickAccessIds.includes(item.id);
                   return (
+                    <React.Fragment key={item.id}>
+                    {nuevaArea && <p className="pt-2 text-[11px] font-bold text-slate-500">{item.area}</p>}
                     <button
-                      key={item.id}
                       onClick={() => togglePinQuickAccess(item.id)}
                       className={`w-full p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${
                         isPinned
@@ -10747,7 +10761,7 @@ export default function CompanyAccountingDashboard({
                         </div>
                         <div className="text-left">
                           <p className="font-bold">{item.label}</p>
-                          <p className="text-[10px] text-slate-500 font-mono">{item.group}</p>
+                          <p className="text-[10px] text-slate-500">{item.area}</p>
                         </div>
                       </div>
 
@@ -10757,6 +10771,7 @@ export default function CompanyAccountingDashboard({
                         {isPinned && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                       </div>
                     </button>
+                    </React.Fragment>
                   );
                 })}
               </div>

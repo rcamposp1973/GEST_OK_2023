@@ -4,7 +4,7 @@ import {
   LayoutGrid, ArrowLeftRight, Monitor, EyeOff, MoreHorizontal
 } from 'lucide-react';
 import { CockpitModuleItem, DockPosition, COCKPIT_MODULE_CATALOG, CATEGORY_COLORS } from './cockpitTypes';
-import { areaDeModulo } from './areasV2';
+import { areaDeModulo, AREAS } from './areasV2';
 
 interface CockpitDockProps {
   position: DockPosition;
@@ -55,7 +55,11 @@ export const CockpitDock: React.FC<CockpitDockProps> = ({
 
   const dockModules: CockpitModuleItem[] = (pinnedModuleIds.length > 0 ? pinnedModuleIds : DEFAULT_DOCK_MODULE_IDS)
     .map(id => COCKPIT_MODULE_CATALOG.find(m => m.id === id))
-    .filter((m): m is CockpitModuleItem => Boolean(m));
+    .filter((m): m is CockpitModuleItem => Boolean(m))
+    // Mismo orden que las áreas del inicio (Base común, Finanzas, Comercial…)
+    .map((m, i) => ({ m, i, a: AREAS.findIndex(x => x.modulos.includes(m.id)) }))
+    .sort((x, y) => ((x.a < 0 ? 99 : x.a) - (y.a < 0 ? 99 : y.a)) || (x.a >= 0 && y.a >= 0 && x.a === y.a ? AREAS[x.a].modulos.indexOf(x.m.id) - AREAS[y.a].modulos.indexOf(y.m.id) : x.i - y.i))
+    .map(x => x.m);
 
   const renderDockButton = (mod: CockpitModuleItem) => {
     const Icon = mod.icon;

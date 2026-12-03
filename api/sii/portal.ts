@@ -97,6 +97,9 @@ export function porCifrar(e: ReturnType<typeof secretosEnClaroEmpresa>, sec: any
   };
 }
 
+/** Borrar de la ficha las claves en claro después de cifrarlas (se activa cuando se decida; hoy no). */
+const BORRAR_CLAVES_EN_CLARO = false;
+
 async function pasarABoveda(compRef: any, companyId: string, studyId: string, c: any, sec: any): Promise<any> {
   if (!fichaTieneCamposEnClaro(c)) return sec;
   const f = porCifrar(secretosEnClaroEmpresa(c), sec);
@@ -115,6 +118,9 @@ async function pasarABoveda(compRef: any, companyId: string, studyId: string, c:
     await adminDb.collection('companySecrets').doc(companyId).set({ ...enc, companyId, studyId, updatedAt: new Date().toISOString() }, { merge: true });
   }
   const boveda = { ...sec, ...enc };
+  // Primera etapa en producción: las claves se copian cifradas a la bóveda, pero NO se borran de la ficha.
+  // Así, si hay que volver a la versión anterior, la conexión al SII sigue funcionando. El borrado se activa aparte.
+  if (!BORRAR_CLAVES_EN_CLARO) return boveda;
   const upd: any = {};
   for (const k of CLARO_EMPRESA) upd[k] = FieldValue.delete();
   for (const k of CLARO_DTE) upd[`dteConfig.${k}`] = FieldValue.delete();

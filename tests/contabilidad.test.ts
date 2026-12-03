@@ -1029,6 +1029,19 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const pc = panel.find(r => r.accountId === 'cli')!;
   ok('Panel de cuentas: último mes compuesto, pendientes y todas las cuentas (también resultado)', pc.ultimoCompuesto === '2026-03' && pc.pendientes.join(',') === '2026-04' && pc.saldo === 500 && panel.some(r => r.accountId === 'vta'));
 }
+{ // Análisis de cuentas: después de la apertura el saldo no se duplica
+  const A = await import('../src/utils/analisisCuenta');
+  const vs: any[] = [
+    { id: 'f', date: '2025-06-01', status: 'Valido', lines: [] },
+    { id: 'ap', date: '2026-01-01', status: 'Valido', origin: 'APERTURA_ANIO', lines: [] },
+    { id: 'p', date: '2026-02-10', status: 'Valido', lines: [] },
+    { id: 'x', date: '2026-02-11', status: 'Anulado', lines: [] },
+  ];
+  ok('Análisis de cuentas: se cuenta desde la última apertura vigente al corte', A.inicioDesdeApertura(vs) === '2026-01-01' && A.inicioDesdeApertura(vs, '2025-12-31') === '');
+  ok('Análisis de cuentas: comprobantes vigentes desde la apertura y sin anulados', A.comprobantesVigentes(vs).map(v => v.id).join(',') === 'ap,p' && A.comprobantesVigentes(vs, '2025-12-31').length === 1);
+  const vista = readFileSync('src/components/AnalisisCuentasView.tsx', 'utf8');
+  ok('Análisis de cuentas: la pantalla y la compensación global parten desde la apertura', /componerCuenta\(/.test(vista) && /proponerCompensaciones\(comprobantesVigentes\(vouchers\)/.test(vista));
+}
 { // Libro mayor entre fechas que cruzan el cierre y la apertura (ej.: 01-01-2025 al 31-03-2026)
   const A = await import('../src/utils/analisisCuenta');
   const vs: any[] = [
@@ -1053,6 +1066,10 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok('Mayor de todo el historial: omite las aperturas que repiten movimientos ya listados', r4.aperturasOmitidas.length === 2 && suma(r4.movimientos) === 400);
   const vista = readFileSync('src/components/LibroMayorView.tsx', 'utf8');
   ok('Libro mayor: usa saldo inicial y el rango sin duplicar aperturas', /separarPorRango\(/.test(vista) && /ledger\.initialBalance \+ ledger\.totalDebit/.test(vista));
+}
+{ // fin de mes
+  const A = await import('../src/utils/analisisCuenta');
+  ok('Libro mayor: fin de mes por texto (bisiesto incluido)', A.finDeMes('2028-02') === '2028-02-29' && A.finDeMes('2026-11') === '2026-11-30');
 }
 { // XML de facturador externo: manda el RCV
   const X = await import('../src/utils/dteXmlImport');
@@ -1493,4 +1510,14 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok('Revisor: control con error no detiene la revisión', Rev.ejecutarRevisor({ periodo: '2026-11', hoy: '2026-12-03', vouchers, accounts, rcv, liquidaciones: [], f29: [], parametrosRcv: null, parametrosF29: null }, [{ id: 'roto', version: 1, agente: 'revisor', nombre: 'Roto', descripcion: '', ejecutar: () => { throw new Error('x'); } }]).controles[0].hallazgos[0].estado === 'SIN_DATOS');
 }
 
+{ // Descontabilizar una factura pagada
+  const dash = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
+  const ana = readFileSync('src/utils/analisisCuenta.ts', 'utf8');
+  ok('Descontabilizar: deshace los pareos de los comprobantes eliminados y no toca pagos ni conciliación', /pareosQuitados\+\+/.test(dash) && /Los pagos y su conciliación bancaria no se tocaron/.test(dash));
+  ok('Análisis de cuentas: ignora pareos con comprobantes eliminados o anulados', /if \(m\.matchedLines\.some\(l => !vivos\.has\(l\.voucherId\)\)\) continue;/.test(ana));
+}
+{ // Ficha del auxiliar: se guardan todos sus campos
+  const dash = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
+  ok('Ficha del auxiliar: se guardan la glosa predeterminada y las cuentas de personal y varios', /defaultGloss: \(auxData\.defaultGloss/.test(dash) && /defaultPersonalAccountId: auxData\.defaultPersonalAccountId/.test(dash) && /defaultOtherCreditorAccountId: auxData\.defaultOtherCreditorAccountId/.test(dash));
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

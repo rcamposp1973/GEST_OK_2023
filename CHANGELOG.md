@@ -9,6 +9,55 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 ---
 
+## 1.40.0 — 2026-12-03
+Paso a producción de V2 (a pedido de Ramón, sin pruebas adicionales; mejoras y cambios se piden en producción).
+- **Base común**: solicitud de asiento (todo comprobante pasa por Finanzas), maestro de RUT, conector SII único con SimpleAPI de respaldo, Previred e indicadores como servicio común, alertas con PDF, inicio ordenado por áreas.
+- **Claves SII**: se copian cifradas a la bóveda del servidor la primera vez que se usan; en esta etapa no se borran de la ficha (la vuelta atrás sigue funcionando).
+- **Finanzas**: análisis de cuentas con calce automático y meses compuestos; Balance IFRS con rubro por cuenta y estados para imprimir.
+- **Comercial**: contabilización de compras aprendida desde el XML, XML y ZIP del software del cliente (tildes corregidas), acuse de recibo y estado de ventas (solo lectura), factura MIPYME fase 1 y fase 2 (la emisión real sigue apagada por empresa).
+- **Personas**: Previred 105, centralización, LRE, cuenta corriente del personal.
+- **Tributario**: F29 con ILA, Gest_Rta 14 D3 / 14 A, DDJJ 1887/1879 (letras C/P), certificados N° 6 y N° 2 con factores oficiales del SII 2024 y 2025.
+- **Otros**: depreciación financiera y tributaria, cobros y pagos unidos, costo de ventas, rentabilidad por proyecto, presupuesto contra real, Vitrina de informes.
+- **Equipo de agentes** (solo leen y proponen): Registro, Tesorería, Tributario y cierre, Revisor; tablero de cartera del estudio. Los agentes antiguos siguen congelados.
+- Corregido: pantallas que se caían al abrir (certificados N° 6 y N° 2, informe de partidas pendientes).
+
+---
+
+## 1.39.13 — 2026-12-03
+- Agentes de IA congelados (fuera de operación) por decisión del dueño: agente de reclasificación, Agente 1 conciliador IA, centros agénticos 2040 y copiloto IA de los cuadernos; el formato agéntico 2040 se comporta como el normal. No se ven, no se abren y el servidor rechaza sus llamadas. Interruptor único: `src/utils/agentesCongelados.ts` y `AGENTES_CONGELADOS_SRV` en `api/index.ts`.
+
+---
+
+## 1.39.12 — 2026-12-02
+- Descontabilizar desde el RCV una factura ya pagada: el pago y su conciliación bancaria no se tocan (como antes), y ahora se deshacen los pareos del análisis de cuentas que usaban la factura eliminada. El pago queda libre para parearse con la factura cuando se vuelva a contabilizar (antes seguía "calzado" con una factura inexistente y la nueva quedaba como impaga).
+- El análisis de cuentas ignora los pareos que apuntan a comprobantes eliminados o anulados, incluidos los que ya existían.
+- Ficha del auxiliar: la glosa predeterminada y las cuentas de personal, deudores varios y acreedores varios ahora se guardan (se ingresaban pero se perdían al grabar).
+
+## 1.39.11 — 2026-12-02
+- Manda el RCV: "Cargar XML de facturador" ya no crea documentos en el RCV. Cada XML se asocia a su documento del RCV por RUT, tipo y folio, en el mes del RCV aunque la fecha de emisión sea de otro mes. Un XML sin documento en el RCV queda guardado y se informa. Volver a cargar el mismo XML no duplica: solo actualiza su registro, y el aviso lo dice.
+- Botón "Ver": aparece solo en los documentos que tienen su XML guardado (cargado o descargado del SII).
+- Pendientes en ambos sentidos: un XML cargado cuyo documento aún no está en el RCV queda esperando (aviso "XML esperan su documento en el RCV") y se asocia solo cuando el documento aparece; los documentos del mes sin su XML se muestran con un clic.
+- Filtros en la grilla del RCV: buscar por RUT, razón social, folio o monto; por tipo de documento; pendientes o contabilizados; con o sin XML.
+- Duplicados entre meses: la misma factura en dos meses se reconoce como duplicada; se conserva la contabilizada o la del RCV del SII. Al cargar XML se ofrece eliminar las copias que dejó una carga anterior en otro mes (solo no contabilizadas). Depurar duplicados pide confirmación y nunca borra si hay más de una contabilizada.
+- Carga manual del RCV: un archivo sin el formato del RCV del SII, o un XML, se rechaza completo; las filas sin RUT válido o sin folio se omiten y se informan (antes se creaban registros con RUT 66.666.666-6, monto $0 y folio inventado). Depurar duplicados ofrece eliminar esos registros de relleno no contabilizados.
+
+## 1.39.10 — 2026-12-02
+- Libro mayor: al pedir un período o un rango de fechas ahora muestra el saldo inicial (antes partía siempre en $0) y el saldo final lo incluye, también en el PDF.
+- Libro mayor: un rango que cruza el cierre de año (ej.: 01-01-2025 al 31-03-2026) ya no duplica los saldos: la apertura que cae dentro del rango no se vuelve a sumar, porque sus partidas ya están en el listado; el cierre sí se muestra.
+- Aparecen también las cuentas con saldo aunque no tengan movimientos en el rango.
+
+## 1.39.9 — 2026-12-02
+- Análisis de cuentas: en empresas con apertura de año, el saldo de la cuenta salía duplicado (se sumaban los movimientos del año anterior y además la apertura, que ya los trae). Ahora se cuenta desde la última apertura vigente a la fecha de análisis. Los pareos que usan movimientos anteriores a la apertura ya no se aplican: esa partida viene en la apertura y se parea contra ella.
+- Compensar todas las cuentas: solo considera los movimientos desde la apertura.
+
+## 1.39.8 — 2026-12-01
+- Exportaciones (110, 111, 112): se contabilizan en pesos con el tipo de cambio del documento (XML), el mismo con que el SII las registró en el RCV. El cliente extranjero guarda la moneda, el monto en moneda extranjera y el tipo de cambio. Si el XML no trae pesos se usan los del RCV; sin ninguno no se contabiliza.
+- RCV: las notas de crédito (61 y 112) restan en los totales del período y la tarjeta de exportaciones muestra su monto.
+
+## 1.39.7 — 2026-12-01
+- SII: Gest_OK cierra la sesión en el SII al terminar cada consulta (RCV, XML, F29, datos de la empresa). El SII limita las sesiones abiertas a la vez por RUT y estaba rechazando el ingreso con "superado el máximo de sesiones autenticadas".
+- Si el SII igual rechaza por ese motivo, el mensaje lo explica en palabras simples.
+
 ## 1.39.6 — 2026-11-30
 - Emisión DTE: la pestaña "Documentos emitidos" muestra los documentos reales del SII por año (descarga mes a mes), incluida la exportación con su moneda y su equivalente en pesos, y el estado contable según el RCV. Antes consultaba sólo enero y decía que no había documentos.
 - Se eliminó el rescate antiguo que completaba datos inventados y el botón que borraba todo el RCV de la empresa.

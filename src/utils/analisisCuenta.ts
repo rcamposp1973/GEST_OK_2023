@@ -265,3 +265,10 @@ export function componerCuenta(d: {
   abierto = Math.round(abierto);
   return { lineas, inicio, pareosAntesDeApertura, automaticos: autos, saldo, abierto, compensado: Math.round(compensadoD), diferencia: saldo - abierto };
 }
+
+/** Último día del mes 'AAAA-MM' en texto, sin zona horaria (misma función que analisisMensual.finDeMes). */
+export function finDeMes(periodo: string): string {
+  const [a, m] = periodo.split('-').map(Number);
+  const dias = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  return `${periodo}-${String(dias).padStart(2, '0')}`;
+}

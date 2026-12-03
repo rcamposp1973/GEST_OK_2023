@@ -1,4 +1,5 @@
 import { formatearRut } from '../utils/rutFormato';
+import { AGENTES_CONGELADOS, MENSAJE_AGENTES_CONGELADOS } from '../utils/agentesCongelados';
 import React, { useState, useEffect } from 'react';
 import { Company, ChartOfAccount, Voucher, RCVDocument, Auxiliary, UserRole } from '../types';
 import { db, auth } from '../lib/firebase';
@@ -219,6 +220,7 @@ export default function CompanyNotebooksView({
   };
 
   const handleAskAI = async () => {
+    if (AGENTES_CONGELADOS) { setAiResponse(MENSAJE_AGENTES_CONGELADOS); return; }
     if (!aiPrompt.trim()) return;
     if (isTrialExpired()) {
       setShowUpgradeModal(true);

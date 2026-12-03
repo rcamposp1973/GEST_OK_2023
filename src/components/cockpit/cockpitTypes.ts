@@ -6,6 +6,7 @@ import {
   Sparkles, Search, Table as TableIcon, Warehouse as WarehouseIcon, Activity, Clock
   , CalendarCheck, Camera
 } from 'lucide-react';
+import { AGENTES_CONGELADOS, MODULOS_AGENTE } from '../../utils/agentesCongelados';
 
 export type DockPosition = 'left' | 'right' | 'bottom' | 'hidden';
 
@@ -40,7 +41,7 @@ export interface WorkspaceTab {
   closable: boolean;
 }
 
-export const COCKPIT_MODULE_CATALOG: CockpitModuleItem[] = [
+const CATALOGO_COMPLETO: CockpitModuleItem[] = [
   // --- FINANZAS ---
   {
     id: 'calculator',
@@ -558,6 +559,8 @@ export const COCKPIT_MODULE_CATALOG: CockpitModuleItem[] = [
     description: 'Centro de control y supervisión agéntica autónoma para empresas Pyme'
   }
 ];
+/** Catálogo visible: sin los agentes mientras estén congelados. */
+export const COCKPIT_MODULE_CATALOG: CockpitModuleItem[] = CATALOGO_COMPLETO.filter(m => !(AGENTES_CONGELADOS && MODULOS_AGENTE.has(m.id)));
 
 export const CATEGORY_COLORS: Record<ModuleCategory, { bg: string; text: string; border: string; glow: string }> = {
   FINANZAS: { bg: 'bg-indigo-500/15', text: 'text-indigo-400', border: 'border-indigo-500/30', glow: 'shadow-indigo-500/20' },

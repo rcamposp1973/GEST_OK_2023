@@ -75,6 +75,7 @@ import BankCartolaSmartImportModal from './BankCartolaSmartImportModal';
 import PendingItemsReportModal from './PendingItemsReportModal';
 import InterbankTransferModal from './InterbankTransferModal';
 import Agent1ConciliadorModal from './Agent1ConciliadorModal';
+import { AGENTES_CONGELADOS } from '../utils/agentesCongelados';
 import { parseChileanNumber } from '../utils/bankCartolaParser';
 
 const MONTH_NAMES: { [key: string]: string } = {
@@ -2699,7 +2700,7 @@ export default function ConciliacionBancariaView({
             <span className="bg-white/20 text-white text-[10px] px-1.5 rounded font-mono">{pendientesBandeja.length}</span>
           </button>
 
-          <button
+          {!AGENTES_CONGELADOS && <button
             type="button"
             onClick={() => setShowAgent1Modal(true)}
             className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg shadow-2xs flex items-center gap-1.5 cursor-pointer transition-all border border-slate-200 group"
@@ -2707,7 +2708,7 @@ export default function ConciliacionBancariaView({
           >
             <Bot className="w-3.5 h-3.5 text-slate-900 group-hover:scale-110 transition-transform" />
             <span>Agente 1: Conciliador IA</span>
-          </button>
+          </button>}
 
           {/* Dedicated Interbank Transfer Button */}
           {bankAccounts.length >= 2 && (
@@ -4438,7 +4439,7 @@ export default function ConciliacionBancariaView({
       />
 
       <Agent1ConciliadorModal
-        isOpen={showAgent1Modal}
+        isOpen={showAgent1Modal && !AGENTES_CONGELADOS}
         onClose={() => setShowAgent1Modal(false)}
         studyId={studyId}
         company={company}

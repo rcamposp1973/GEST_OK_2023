@@ -9,6 +9,11 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 ---
 
+## 1.39.13 — 2026-12-03
+- Agentes de IA congelados (fuera de operación) por decisión del dueño: agente de reclasificación, Agente 1 conciliador IA, centros agénticos 2040 y copiloto IA de los cuadernos. No se ven, no se abren y el servidor rechaza sus llamadas. Interruptor único: `src/utils/agentesCongelados.ts` y `AGENTES_CONGELADOS_SRV` en `api/index.ts`.
+
+---
+
 ## 1.39.12 — 2026-12-02
 - Descontabilizar desde el RCV una factura ya pagada: el pago y su conciliación bancaria no se tocan (como antes), y ahora se deshacen los pareos del análisis de cuentas que usaban la factura eliminada. El pago queda libre para parearse con la factura cuando se vuelva a contabilizar (antes seguía "calzado" con una factura inexistente y la nueva quedaba como impaga).
 - El análisis de cuentas ignora los pareos que apuntan a comprobantes eliminados o anulados, incluidos los que ya existían.

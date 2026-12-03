@@ -1,3 +1,4 @@
+import { AGENTES_CONGELADOS } from './agentesCongelados';
 // Quién puede usar el Agente. Se decide aquí y se vuelve a comprobar en el servidor (api/index.ts).
 // FASE PILOTO: mientras AGENTE_FASE_PILOTO sea true, solo el Super Admin y los correos de AGENTE_PILOTO_EMAILS.
 // Al terminar la prueba basta poner AGENTE_FASE_PILOTO = false para que rijan las asignaciones por estudio y por usuario.
@@ -12,6 +13,7 @@ export interface EntradaAccesoAgente {
 }
 
 export function puedeUsarAgente(e: EntradaAccesoAgente): boolean {
+  if (AGENTES_CONGELADOS) return false;                     // agentes fuera de operación (utils/agentesCongelados)
   const esSuper = e.role === 'SUPER_USER';
   const esPiloto = AGENTE_PILOTO_EMAILS.includes((e.email || '').trim().toLowerCase());
   if (esSuper) return true;
@@ -23,5 +25,6 @@ export function puedeUsarAgente(e: EntradaAccesoAgente): boolean {
 
 /** Puede asignar el agente a otros usuarios de su estudio. */
 export function puedeAsignarAgente(role?: string | null, estudioContrataAgente?: boolean): boolean {
+  if (AGENTES_CONGELADOS) return false;
   return role === 'SUPER_USER' || (role === 'STUDY_ADMIN' && estudioContrataAgente === true && !AGENTE_FASE_PILOTO);
 }

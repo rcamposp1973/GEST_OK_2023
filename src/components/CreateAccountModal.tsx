@@ -8,6 +8,7 @@ import {
   Building, Package, HardHat, FileText, ArrowRight, Info, Plus
 } from 'lucide-react';
 import { compareAccountCodes } from '../utils/sortingUtils';
+import { OPCIONES_RUBRO, opcionRubro, rubroSugerido, TIPO_POR_NATURALEZA } from '../utils/ifrsClassification';
 
 interface CreateAccountModalProps {
   isOpen: boolean;
@@ -35,6 +36,8 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
   const [moneda, setMoneda] = useState('CLP');
   const [blce8Columnas, setBlce8Columnas] = useState<'ACTIVO' | 'PASIVO' | 'PERDIDA' | 'GANANCIA' | 'NO_APLICA'>('ACTIVO');
   const [codigoIFRS, setCodigoIFRS] = useState('');
+  // Rubro IFRS elegido por el contador ('' = aún se muestra el sugerido). Manda sobre el código.
+  const [rubroIFRS, setRubroIFRS] = useState('');
   
   // Atributos de Análisis Contable
   const [requiereAuxiliarRUT, setRequiereAuxiliarRUT] = useState(false);
@@ -63,6 +66,14 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
 
   const normalizedCode = code.trim().toUpperCase();
   const isDuplicateCode = normalizedCode !== '' && existingCodes.some(c => c.trim().toUpperCase() === normalizedCode);
+  const rubroPropuesto = rubroSugerido({ id: '', code: normalizedCode, name: name.toUpperCase(), type, isImputable, codigoIFRS } as ChartOfAccount);
+  const rubroEfectivo = opcionRubro(rubroIFRS) ? rubroIFRS : rubroPropuesto;
+  const BLCE8_POR_NAT = { ACTIVO: 'ACTIVO', PASIVO: 'PASIVO', PATRIMONIO: 'PASIVO', GASTO: 'PERDIDA', INGRESO: 'GANANCIA' } as const;
+  const elegirRubro = (id: string) => {
+    setRubroIFRS(id);
+    const o = opcionRubro(id);
+    if (o) { setType(TIPO_POR_NATURALEZA[o.naturaleza]); setBlce8Columnas(BLCE8_POR_NAT[o.naturaleza]); }
+  };
 
   // Auto-ajustar Tipo y Balance 8 columnas según el código
   const handleCodeChange = (newCode: string) => {
@@ -70,16 +81,23 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
     setCode(val);
     setErrorMessage(null);
 
-    const firstChar = val.trim().charAt(0);
+    // Si el contador ya eligió el rubro IFRS, el rubro manda y el código no cambia el tipo.
+    if (opcionRubro(rubroIFRS)) return;
+    // Convención del sistema: 1 Activo · 2 Pasivo (23 Patrimonio) · 3 Ingresos · 4 Gastos
+    const digitos = val.replace(/\D/g, '');
+    const firstChar = digitos.charAt(0);
     if (firstChar === '1') {
       setType('Activo');
       setBlce8Columnas('ACTIVO');
+    } else if (firstChar === '2' && digitos.startsWith('23')) {
+      setType('Patrimonio');
+      setBlce8Columnas('PASIVO');
     } else if (firstChar === '2') {
       setType('Pasivo');
       setBlce8Columnas('PASIVO');
     } else if (firstChar === '3') {
-      setType('Patrimonio');
-      setBlce8Columnas('PASIVO');
+      setType('Ingreso');
+      setBlce8Columnas('GANANCIA');
     } else if (firstChar === '4' || firstChar === '5') {
       setType('Gasto');
       setBlce8Columnas('PERDIDA');
@@ -216,6 +234,15 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
       setErrorMessage(`El código "${normalizedCode}" ya existe en el plan de cuentas.`);
       return;
     }
+    const rubroFinal = isImputable ? opcionRubro(rubroEfectivo) : null;
+    if (isImputable && !rubroFinal) {
+      setErrorMessage('Debes elegir el rubro IFRS de la cuenta (Estado de Situación o de Resultados).');
+      return;
+    }
+    if (rubroFinal && TIPO_POR_NATURALEZA[rubroFinal.naturaleza] !== type) {
+      setErrorMessage(`El tipo "${type}" no corresponde al rubro "${rubroFinal.name}". Elige el rubro correcto o ajusta el tipo.`);
+      return;
+    }
 
     setIsSubmitting(true);
     setErrorMessage(null);
@@ -230,6 +257,7 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
         moneda: moneda.toUpperCase(),
         blce8Columnas,
         codigoIFRS: codigoIFRS.trim().toUpperCase(),
+        rubroIFRS: isImputable ? rubroEfectivo : '',
         requiereAuxiliarRUT,
         requiereConciliacionBancaria,
         requiereDocumento,
@@ -508,6 +536,29 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
                 <option value="NO_APLICA">NO APLICA</option>
               </select>
             </div>
+
+            {/* Rubro IFRS (regla, obligatorio en imputables) */}
+            {isImputable && (
+              <div className="sm:col-span-12">
+                <label className="block text-[11px] font-bold text-slate-800 mb-1">
+                  Rubro IFRS * <span className="font-normal text-slate-500">— define dónde se presenta en el Estado de Situación o de Resultados</span>
+                </label>
+                <select
+                  value={rubroEfectivo}
+                  onChange={e => elegirRubro(e.target.value)}
+                  className={`w-full px-3 py-2 text-xs font-semibold rounded-lg border bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none ${opcionRubro(rubroIFRS) ? 'border-emerald-300 text-slate-800' : 'border-amber-300 text-amber-900'}`}
+                >
+                  {Array.from(new Set(OPCIONES_RUBRO.map(o => o.grupo))).map(g => (
+                    <optgroup key={g} label={g}>
+                      {OPCIONES_RUBRO.filter(o => o.grupo === g).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                    </optgroup>
+                  ))}
+                </select>
+                {!opcionRubro(rubroIFRS) && (
+                  <p className="mt-1 text-[10px] text-amber-700">Propuesto según código, tipo y nombre. Confírmalo o cámbialo.</p>
+                )}
+              </div>
+            )}
 
             {/* Código IFRS */}
             <div className="sm:col-span-4">

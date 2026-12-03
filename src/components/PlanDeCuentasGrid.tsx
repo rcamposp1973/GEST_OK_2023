@@ -5,6 +5,7 @@ import { ChartOfAccount, Company } from '../types';
 import { compareAccountCodes } from '../utils/sortingUtils';
 import { CreateAccountModal } from './CreateAccountModal';
 import * as XLSX from 'xlsx';
+import { OPCIONES_RUBRO, opcionRubro, rubroSugerido, validarRubroCuenta, TIPO_POR_NATURALEZA } from '../utils/ifrsClassification';
 import {
   FileSpreadsheet,
   Plus,
@@ -48,7 +49,8 @@ export const STANDARD_GRID_COLUMNS = [
   { key: 'requiereCMonetaria', label: 'REQUIERE C. MONETARIA', width: 'w-24', type: 'boolean', default: false, tooltip: 'Aplica Corrección Monetaria tributaria' },
   { key: 'requiereDifCambio', label: 'REQUIERE DIF. CAMBIO', width: 'w-24', type: 'boolean', default: false, tooltip: 'Aplica ajuste por Diferencia de Cambio' },
   { key: 'blce8Columnas', label: 'BLCE 8 COLUM', width: 'w-32', type: 'select', options: ['ACTIVO', 'PASIVO', 'PERDIDA', 'GANANCIA'], default: 'ACTIVO', tooltip: 'Clasificación para Balance Tributario de 8 Columnas' },
-  { key: 'codigoIFRS', label: 'IFRS', width: 'w-24', type: 'text', default: '', tooltip: 'Código de agrupación IFRS / NIIF' }
+  { key: 'codigoIFRS', label: 'IFRS', width: 'w-24', type: 'text', default: '', tooltip: 'Código de agrupación IFRS / NIIF' },
+  { key: 'rubroIFRS', label: 'RUBRO IFRS', width: 'w-48', type: 'text', default: '', tooltip: 'Rubro del Estado de Situación o de Resultados (NIC 1). Manda sobre el código.' }
 ];
 
 export const STANDARD_CHILEAN_ACCOUNTS_PRESET: Partial<ChartOfAccount>[] = [
@@ -82,7 +84,7 @@ export const STANDARD_CHILEAN_ACCOUNTS_PRESET: Partial<ChartOfAccount>[] = [
   { code: '4101001', name: 'COSTO DE VENTAS / MERCADERIAS', type: 'Gasto', isImputable: true, moneda: 'CLP', requiereCentroCosto: true, blce8Columnas: 'PERDIDA', codigoIFRS: '4101' },
   { code: '4201001', name: 'SUELDOS Y SALARIOS', type: 'Gasto', isImputable: true, moneda: 'CLP', requiereAuxiliarRUT: true, requiereCentroCosto: true, blce8Columnas: 'PERDIDA', codigoIFRS: '4201' },
   { code: '4201002', name: 'LEYES SOCIALES', type: 'Gasto', isImputable: true, moneda: 'CLP', requiereCentroCosto: true, blce8Columnas: 'PERDIDA', codigoIFRS: '4201' },
-  { code: '4201003', name: 'HONORARIOS PROFESIONALES', type: 'Gasto', isImputable: true, moneda: 'CLP', requiereAuxiliarRUT: true, requiereDocumento: true, requiereCentroCosto: true, blce8Columnas: 'PERDIDA', codigoIFRS: '4201' },
+  { code: '4201003', name: 'HONORARIOS PROFESIONALES', type: 'Gasto', isImputable: true, moneda: 'CLP', requiereAuxiliarRUT: true, requiereDocumento: true, requiereCentroCosto: true, blce8Columnas: 'PERDIDA', codigoIFRS: '4201', rubroIFRS: 'GASTO_ADM' },
   { code: '4202001', name: 'ARRIENDOS Y GASTOS COMUNES', type: 'Gasto', isImputable: true, moneda: 'CLP', requiereAuxiliarRUT: true, requiereDocumento: true, requiereCentroCosto: true, blce8Columnas: 'PERDIDA', codigoIFRS: '4202' },
   { code: '4202002', name: 'SERVICIOS BASICOS (LUZ, AGUA, INTERNET)', type: 'Gasto', isImputable: true, moneda: 'CLP', requiereAuxiliarRUT: true, requiereDocumento: true, requiereCentroCosto: true, blce8Columnas: 'PERDIDA', codigoIFRS: '4202' },
   { code: '4202003', name: 'GASTOS DE PUBLICIDAD Y MARKETING', type: 'Gasto', isImputable: true, moneda: 'CLP', requiereAuxiliarRUT: true, requiereDocumento: true, requiereCentroCosto: true, blce8Columnas: 'PERDIDA', codigoIFRS: '4202' },
@@ -143,6 +145,26 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
     setTimeout(() => setNotification(null), 5000);
   };
 
+  const BLCE8_POR_NATURALEZA: Record<string, string> = { ACTIVO: 'ACTIVO', PASIVO: 'PASIVO', PATRIMONIO: 'PASIVO', GASTO: 'PERDIDA', INGRESO: 'GANANCIA' };
+
+  // Asigna el rubro sugerido a las cuentas imputables que aún no tienen rubro (quedan marcadas para revisar y guardar).
+  const handleAsignarRubrosSugeridos = () => {
+    const ids: string[] = [];
+    setAccounts(prev => prev.map(acc => {
+      if (acc.isImputable === false || opcionRubro(acc.rubroIFRS)) return acc;
+      const id = rubroSugerido(acc);
+      const o = opcionRubro(id);
+      if (!o) return acc;
+      ids.push(acc.id);
+      return { ...acc, rubroIFRS: id, type: TIPO_POR_NATURALEZA[o.naturaleza], blce8Columnas: BLCE8_POR_NATURALEZA[o.naturaleza] };
+    }));
+    setTimeout(() => {
+      if (ids.length === 0) { showNotice('success', 'Todas las cuentas imputables ya tienen rubro IFRS.'); return; }
+      setDirtyRowIds(prev => { const n = new Set(prev); ids.forEach(i => n.add(i)); return n; });
+      showNotice('success', `Se propuso rubro a ${ids.length} cuenta(s). Revísalas (punto amarillo) y presiona Guardar Todo.`);
+    }, 0);
+  };
+
   // Determinar Tipo Contable automáticamente por dígito o Balance 8 Columnas
   const inferTypeFromBalance = (blce: string, code: string): 'Activo' | 'Pasivo' | 'Patrimonio' | 'Ingreso' | 'Gasto' => {
     // Convención: 1 Activo · 2 Pasivo (23 = Patrimonio) · 3 Ingresos · 4 Gastos
@@ -185,6 +207,14 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
         // Auto-sincronizar type si cambia blce8Columnas
         if (field === 'blce8Columnas') {
           updated.type = inferTypeFromBalance(value, updated.code);
+        }
+        // El rubro IFRS manda: fija el tipo y la columna del balance de 8 columnas.
+        if (field === 'rubroIFRS') {
+          const o = opcionRubro(value);
+          if (o) {
+            updated.type = TIPO_POR_NATURALEZA[o.naturaleza];
+            updated.blce8Columnas = BLCE8_POR_NATURALEZA[o.naturaleza];
+          }
         }
       }
 
@@ -312,6 +342,13 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
         showNotice('error', `La cuenta con código "${acc.code}" no tiene NOMBRE_CTA.`);
         return;
       }
+      // Regla: toda cuenta imputable que se crea o modifica debe tener su rubro IFRS.
+      const tipoFinal = opcionRubro(acc.rubroIFRS) ? TIPO_POR_NATURALEZA[opcionRubro(acc.rubroIFRS)!.naturaleza] : acc.type;
+      const problemaRubro = validarRubroCuenta({ ...acc, type: tipoFinal });
+      if (problemaRubro) {
+        showNotice('error', `${problemaRubro} Elige el rubro en la columna RUBRO IFRS (o usa "Rubros sugeridos").`);
+        return;
+      }
     }
 
     // Verificar duplicados de código
@@ -358,7 +395,7 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
             code: acc.code.trim().toUpperCase(),
             name: acc.name.trim().toUpperCase(),
             // Si el código sigue la convención (1 Activo · 2 Pasivo/23 Patrimonio · 3 Ingresos · 4 Gastos), el tipo se corrige solo.
-            type: /^[1-4]/.test((acc.code || '').replace(/\D/g, '')) ? inferTypeFromBalance(acc.blce8Columnas || 'ACTIVO', acc.code) : (acc.type || inferTypeFromBalance(acc.blce8Columnas || 'ACTIVO', acc.code)),
+            type: opcionRubro(acc.rubroIFRS) ? TIPO_POR_NATURALEZA[opcionRubro(acc.rubroIFRS)!.naturaleza] : /^[1-4]/.test((acc.code || '').replace(/\D/g, '')) ? inferTypeFromBalance(acc.blce8Columnas || 'ACTIVO', acc.code) : (acc.type || inferTypeFromBalance(acc.blce8Columnas || 'ACTIVO', acc.code)),
             isImputable: acc.isImputable ?? true,
             moneda: (acc.moneda || 'CLP').toUpperCase(),
             requiereAuxiliarRUT: !!acc.requiereAuxiliarRUT,
@@ -374,6 +411,7 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
             requiereDifCambio: !!acc.requiereDifCambio,
             blce8Columnas: (acc.blce8Columnas || 'ACTIVO').toUpperCase(),
             codigoIFRS: (acc.codigoIFRS || '').trim().toUpperCase(),
+            rubroIFRS: opcionRubro(acc.rubroIFRS) ? acc.rubroIFRS : '',
             customAttributes: acc.customAttributes || {},
             estado: acc.estado || 'Activo',
             creationMode: acc.creationMode || (isTempId ? (acc.id.startsWith('imported_') ? 'IMPORTACION_MASIVA' : 'MANUAL') : 'MANUAL'),
@@ -438,6 +476,7 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
             requiereDifCambio: !!std.requiereDifCambio,
             blce8Columnas: std.blce8Columnas || 'ACTIVO',
             codigoIFRS: std.codigoIFRS || '',
+            rubroIFRS: (existing && opcionRubro(existing.rubroIFRS)) ? existing.rubroIFRS : (std.rubroIFRS || rubroSugerido(std as ChartOfAccount)),
             customAttributes: {},
             estado: 'Activo',
             creationMode: 'SISTEMA',
@@ -535,7 +574,8 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
           'REQUIERE C. MONETARIA': acc.requiereCMonetaria ? 'SI' : 'NO',
           'REQUIERE DIF. CAMBIO': acc.requiereDifCambio ? 'SI' : 'NO',
           'BLCE 8 COLUM': (acc.blce8Columnas || 'ACTIVO').toUpperCase(),
-          'IFRS': acc.codigoIFRS || ''
+          'IFRS': acc.codigoIFRS || '',
+          'RUBRO IFRS': opcionRubro(acc.rubroIFRS)?.name || ''
         };
 
         // Agregar columnas personalizadas
@@ -579,7 +619,8 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
           'REQUIERE C. MONETARIA': acc.requiereCMonetaria ? 'SI' : 'NO',
           'REQUIERE DIF. CAMBIO': acc.requiereDifCambio ? 'SI' : 'NO',
           'BLCE 8 COLUM': (acc.blce8Columnas || 'ACTIVO').toUpperCase(),
-          'IFRS': acc.codigoIFRS || ''
+          'IFRS': acc.codigoIFRS || '',
+          'RUBRO IFRS': opcionRubro(acc.rubroIFRS)?.name || ''
         };
 
         customColumns.forEach(c => {
@@ -639,6 +680,8 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
           const moneda = String(row['MONEDA'] || 'CLP').trim().toUpperCase();
           const blce8 = String(row['BLCE 8 COLUM'] || row['BALANCE'] || row['TIPO'] || 'ACTIVO').trim().toUpperCase();
           const ifrs = String(row['IFRS'] || row['CODIGO_IFRS'] || '').trim();
+          const rubroTxt = String(row['RUBRO IFRS'] || row['RUBRO_IFRS'] || row['RUBRO'] || '').trim().toUpperCase();
+          const rubroImp = rubroTxt ? OPCIONES_RUBRO.find(o => o.id.toUpperCase() === rubroTxt || o.name.toUpperCase() === rubroTxt) : undefined;
 
           const customAttrs: Record<string, any> = {};
 
@@ -650,7 +693,7 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
                 'IMPUTABLE', 'MONEDA', 'REQUIERE AUXILIAR', 'REQUIERE CONCILIACION', 'REQUIERE DOCUMENTO',
                 'REQUIERE VENCIMIENTO', 'REQUIERE CENTRO_COSTO', 'REQUIERE ITEM_GASTO', 'REQUIERE PROYECTO',
                 'REQUIERE PRODUCTO', 'ES ACTIVO FIJO', 'REQUIERE C. MONETARIA', 'REQUIERE DIF. CAMBIO',
-                'BLCE 8 COLUM', 'BALANCE', 'TIPO', 'IFRS', 'CODIGO_IFRS'].includes(normalizedKey)
+                'BLCE 8 COLUM', 'BALANCE', 'TIPO', 'IFRS', 'CODIGO_IFRS', 'RUBRO IFRS', 'RUBRO_IFRS', 'RUBRO'].includes(normalizedKey)
             ) {
               detectedCustomCols.add(normalizedKey);
               const val = row[key];
@@ -664,7 +707,7 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
             id: 'imported_' + idx + '_' + Date.now(),
             code,
             name,
-            type: inferTypeFromBalance(blce8, code),
+            type: rubroImp ? TIPO_POR_NATURALEZA[rubroImp.naturaleza] : inferTypeFromBalance(blce8, code),
             isImputable,
             moneda,
             requiereAuxiliarRUT: parseBool(row['REQUIERE AUXILIAR'] || row['AUXILIAR']),
@@ -680,6 +723,7 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
             requiereDifCambio: parseBool(row['REQUIERE DIF. CAMBIO'] || row['DIF_CAMBIO']),
             blce8Columnas: blce8,
             codigoIFRS: ifrs,
+            rubroIFRS: rubroImp?.id || '',
             customAttributes: customAttrs,
             estado: 'Activo',
             creationMode: 'IMPORTACION_MASIVA',
@@ -779,6 +823,8 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
         if ((acc.blce8Columnas || '').toUpperCase() !== columnFilters.blce8.toUpperCase()) return false;
       }
       if (columnFilters.ifrs && !acc.codigoIFRS?.toLowerCase().includes(columnFilters.ifrs.toLowerCase())) return false;
+      if (columnFilters.rubro === '__SIN__' && (acc.isImputable === false || opcionRubro(acc.rubroIFRS))) return false;
+      if (columnFilters.rubro && columnFilters.rubro !== '__SIN__' && acc.rubroIFRS !== columnFilters.rubro) return false;
 
       return matchesSearch && matchesType && matchesImputable;
     }).sort((a, b) => {
@@ -921,6 +967,17 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
             <span>Exportar Excel</span>
           </button>
 
+          {/* Rubros IFRS sugeridos */}
+          <button
+            onClick={handleAsignarRubrosSugeridos}
+            disabled={isSaving}
+            title="Propone el rubro IFRS a las cuentas imputables que no lo tienen. Quedan pendientes de guardar para que las revises."
+            className="px-3 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-900 text-xs font-bold rounded-lg border border-sky-300 shadow-2xs flex items-center gap-1.5 transition-colors disabled:opacity-50"
+          >
+            <Layers className="w-3.5 h-3.5 text-sky-700" />
+            <span>Rubros sugeridos{accounts.filter(a => a.isImputable !== false && !opcionRubro(a.rubroIFRS)).length > 0 ? ` (${accounts.filter(a => a.isImputable !== false && !opcionRubro(a.rubroIFRS)).length})` : ''}</span>
+          </button>
+
           {/* Plan Estándar Chileno */}
           <button
             onClick={handleLoadStandardPlan}
@@ -973,6 +1030,7 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
                 <th className="w-24 px-2 py-2 text-center border-r border-slate-700">DIF. CAMBIO</th>
                 <th className="w-28 px-2 py-2 text-center border-r border-slate-700">BLCE 8 COLUM</th>
                 <th className="w-20 px-2 py-2 text-center border-r border-slate-700">IFRS</th>
+                <th className="w-52 px-2 py-2 text-center border-r border-slate-700" title="Rubro del Estado de Situación o de Resultados (NIC 1). Es obligatorio en cuentas imputables y manda sobre el código.">RUBRO IFRS *</th>
                 {/* Columnas Dinámicas */}
                 {customColumns.map(col => (
                   <th key={col} className="w-28 px-2 py-2 text-center border-r border-slate-700 bg-indigo-900 text-indigo-200 relative group">
@@ -1067,6 +1125,17 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
                     className="w-full bg-slate-950 border border-slate-700 text-emerald-400 placeholder-slate-500 px-1 py-0.5 rounded text-[10px] outline-none focus:ring-1 focus:ring-emerald-400"
                   />
                 </th>
+                <th className="p-1 border-r border-slate-800">
+                  <select
+                    value={columnFilters.rubro || ''}
+                    onChange={e => setColumnFilters(prev => ({ ...prev, rubro: e.target.value }))}
+                    className="w-full bg-slate-950 border border-slate-700 text-emerald-400 px-1 py-0.5 rounded text-[10px] outline-none"
+                  >
+                    <option value="">Todos</option>
+                    <option value="__SIN__">Sin rubro</option>
+                    {OPCIONES_RUBRO.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                  </select>
+                </th>
                 {customColumns.map(col => (
                   <th key={col} className="p-1 border-r border-slate-800 bg-indigo-950">
                     <input
@@ -1098,7 +1167,7 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
             <tbody className="divide-y divide-slate-200">
               {loading ? (
                 <tr>
-                  <td colSpan={19 + customColumns.length} className="p-8 text-center text-slate-500 font-medium">
+                  <td colSpan={20 + customColumns.length} className="p-8 text-center text-slate-500 font-medium">
                     <div className="flex items-center justify-center gap-2">
                       <RefreshCw className="w-4 h-4 animate-spin text-emerald-600" />
                       <span>Cargando matriz contable...</span>
@@ -1107,7 +1176,7 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
                 </tr>
               ) : filteredAccounts.length === 0 ? (
                 <tr>
-                  <td colSpan={19 + customColumns.length} className="p-8 text-center text-slate-400">
+                  <td colSpan={20 + customColumns.length} className="p-8 text-center text-slate-400">
                     <p className="font-semibold text-sm text-slate-700 mb-1">No hay cuentas en la grilla</p>
                     <p className="text-xs text-slate-500 mb-3">Puedes agregar filas manualmente, cargar el Plan Estándar Chileno o importar un archivo Excel.</p>
                     <div className="flex justify-center gap-2">
@@ -1385,6 +1454,23 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
                           placeholder="1101"
                           className="w-full px-1.5 py-1 font-mono text-[11px] text-center bg-transparent rounded outline-none focus:bg-white focus:ring-1 focus:ring-emerald-500"
                         />
+                      </td>
+
+                      {/* RUBRO IFRS (regla): obligatorio en imputables; si falta se muestra la sugerencia */}
+                      <td className={`p-1 border-r border-slate-200 ${acc.isImputable !== false && !opcionRubro(acc.rubroIFRS) ? 'bg-amber-50' : ''}`}>
+                        <select
+                          value={opcionRubro(acc.rubroIFRS) ? acc.rubroIFRS : ''}
+                          onChange={e => handleCellChange(acc.id, 'rubroIFRS', e.target.value)}
+                          title={opcionRubro(acc.rubroIFRS) ? `${opcionRubro(acc.rubroIFRS)!.grupo}: ${opcionRubro(acc.rubroIFRS)!.name}` : `Sin rubro. Sugerido: ${opcionRubro(rubroSugerido(acc))?.name || '—'}`}
+                          className={`w-full px-1 py-1 text-[11px] bg-transparent rounded outline-none focus:bg-white focus:ring-1 focus:ring-emerald-500 ${opcionRubro(acc.rubroIFRS) ? 'text-slate-800' : 'text-amber-700 italic'}`}
+                        >
+                          <option value="">{acc.isImputable === false ? '— (título)' : `Sugerido: ${opcionRubro(rubroSugerido(acc))?.name || '—'}`}</option>
+                          {Array.from(new Set(OPCIONES_RUBRO.map(o => o.grupo))).map(g => (
+                            <optgroup key={g} label={g}>
+                              {OPCIONES_RUBRO.filter(o => o.grupo === g).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                            </optgroup>
+                          ))}
+                        </select>
                       </td>
 
                       {/* R, S...: Columnas Dinámicas de Análisis */}

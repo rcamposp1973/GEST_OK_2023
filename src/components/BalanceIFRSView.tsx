@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { BalanceIFRSPrintModal } from './BalanceIFRSPrintModal';
 import { getNaturaleza, getRubroESF, RUBROS_ESF, problemasClasificacion } from '../utils/ifrsClassification';
+import { RubrosPendientesAviso } from './RubrosPendientesAviso';
 
 interface BalanceIFRSViewProps {
   periodoGlobal?: string;
@@ -34,6 +35,8 @@ interface BalanceIFRSViewProps {
   onOpenAuditor?: () => void;
   onOpenVoucher?: (voucherRef: Voucher | string | number) => void;
   onOpenEstadoResultados?: () => void;
+  costCenters?: unknown[];
+  expenseItems?: unknown[];
 }
 
 interface IFRSAccountLine {
@@ -52,6 +55,9 @@ interface IFRSParentRubro {
   total: number;
   accounts: IFRSAccountLine[];
 }
+
+/** Pesos chilenos sin decimales; negativos entre paréntesis. */
+const pesos = (n: number) => { const v = Math.round(Number(n) || 0); const t = '$' + Math.abs(v).toLocaleString('es-CL'); return v < 0 ? `(${t})` : t; };
 
 export default function BalanceIFRSView({
   company,
@@ -387,7 +393,6 @@ export default function BalanceIFRSView({
     const isExpanded = expandedRubros[rubro.id] ?? true;
     const borderCls = colorTheme === 'indigo' ? 'border-indigo-100 hover:border-indigo-200' : colorTheme === 'rose' ? 'border-rose-100 hover:border-rose-200' : 'border-emerald-100 hover:border-emerald-200';
     const bgHeaderCls = colorTheme === 'indigo' ? 'bg-indigo-50/70 text-indigo-950' : colorTheme === 'rose' ? 'bg-rose-50/70 text-rose-950' : 'bg-emerald-50/70 text-emerald-950';
-    const tagCls = colorTheme === 'indigo' ? 'bg-indigo-100 text-indigo-800' : colorTheme === 'rose' ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800';
 
     return (
       <div key={rubro.id} className={`border rounded-lg overflow-hidden transition-all ${borderCls} mb-1 bg-white shadow-2xs`}>
@@ -400,9 +405,6 @@ export default function BalanceIFRSView({
             <button className="text-slate-500 hover:text-slate-800 p-0.5">
               {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
             </button>
-            <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-bold ${tagCls}`}>
-              {rubro.code}
-            </span>
             <span className="font-bold text-xs">
               {rubro.name}
             </span>
@@ -427,7 +429,7 @@ export default function BalanceIFRSView({
               </button>
             )}
             <div className="font-mono font-black text-xs">
-              ${rubro.total.toLocaleString('es-CL')}
+              {pesos(rubro.total)}
             </div>
           </div>
         </div>
@@ -442,7 +444,7 @@ export default function BalanceIFRSView({
                   <span className="font-sans text-slate-800 truncate">{acc.name}</span>
                 </div>
                 <div className="font-bold text-slate-900">
-                  ${acc.balance.toLocaleString('es-CL')}
+                  {pesos(acc.balance)}
                 </div>
               </div>
             ))}
@@ -580,10 +582,12 @@ export default function BalanceIFRSView({
           <Scale className="w-4 h-4" />
           <span>{isBalanced ? 'Ecuación IFRS Cuadrada: Activo = Pasivo + Patrimonio' : 'Descuadre Patrimonial'}</span>
           {!isBalanced && (
-            <span className="font-mono ml-1 bg-rose-200 px-1.5 py-0.5 rounded text-[11px]">Diff: ${diferenciaCuadratura.toLocaleString('es-CL')}</span>
+            <span className="font-mono ml-1 bg-rose-200 px-1.5 py-0.5 rounded text-[11px]">Diff: {pesos(diferenciaCuadratura)}</span>
           )}
         </div>
       </div>
+
+      <RubrosPendientesAviso accounts={accounts} vouchers={vouchers} estado="ESF" />
 
       {/* Revisión de clasificación de cuentas */}
       {hallazgos.length > 0 && (
@@ -634,36 +638,36 @@ export default function BalanceIFRSView({
         <div className="bg-white px-3 py-2 rounded-xl border border-indigo-200 shadow-2xs">
           <div className="flex justify-between items-center text-[11px] font-bold text-indigo-700">
             <span>1. Total Activos</span>
-            <span className="px-1.5 py-0.5 bg-indigo-50 rounded text-indigo-900 font-mono">1000000</span>
+            
           </div>
-          <p className="text-lg font-black leading-tight text-indigo-950 mt-1 font-mono">${totalActivos.toLocaleString('es-CL')}</p>
+          <p className="text-lg font-black leading-tight text-indigo-950 mt-1 font-mono">{pesos(totalActivos)}</p>
           <div className="flex justify-between text-[11px] text-slate-500 mt-2 pt-2 border-t border-slate-100 font-mono">
-            <span>Corr: ${totalActivosCorrientes.toLocaleString('es-CL')}</span>
-            <span>No Corr: ${totalActivosNoCorrientes.toLocaleString('es-CL')}</span>
+            <span>Corr: {pesos(totalActivosCorrientes)}</span>
+            <span>No Corr: {pesos(totalActivosNoCorrientes)}</span>
           </div>
         </div>
 
         <div className="bg-white px-3 py-2 rounded-xl border border-rose-200 shadow-2xs">
           <div className="flex justify-between items-center text-[11px] font-bold text-rose-700">
             <span>2. Total Pasivos</span>
-            <span className="px-1.5 py-0.5 bg-rose-50 rounded text-rose-900 font-mono">2000000</span>
+            
           </div>
-          <p className="text-lg font-black leading-tight text-rose-950 mt-1 font-mono">${totalPasivos.toLocaleString('es-CL')}</p>
+          <p className="text-lg font-black leading-tight text-rose-950 mt-1 font-mono">{pesos(totalPasivos)}</p>
           <div className="flex justify-between text-[11px] text-slate-500 mt-2 pt-2 border-t border-slate-100 font-mono">
-            <span>Corr: ${totalPasivosCorrientes.toLocaleString('es-CL')}</span>
-            <span>No Corr: ${totalPasivosNoCorrientes.toLocaleString('es-CL')}</span>
+            <span>Corr: {pesos(totalPasivosCorrientes)}</span>
+            <span>No Corr: {pesos(totalPasivosNoCorrientes)}</span>
           </div>
         </div>
 
         <div className="bg-white px-3 py-2 rounded-xl border border-emerald-200 shadow-2xs">
           <div className="flex justify-between items-center text-[11px] font-bold text-emerald-700">
             <span>3. Patrimonio Neto</span>
-            <span className="px-1.5 py-0.5 bg-emerald-50 rounded text-emerald-900 font-mono">2300000</span>
+            
           </div>
-          <p className="text-lg font-black leading-tight text-emerald-950 mt-1 font-mono">${totalPatrimonioNeto.toLocaleString('es-CL')}</p>
+          <p className="text-lg font-black leading-tight text-emerald-950 mt-1 font-mono">{pesos(totalPatrimonioNeto)}</p>
           <div className="flex justify-between text-[11px] text-slate-500 mt-2 pt-2 border-t border-slate-100 font-mono">
-            <span>Res. Ejercicio: ${resultadoEjercicio.toLocaleString('es-CL')}</span>
-            <span>Base: ${(totalPatrimonioNeto - resultadoEjercicio).toLocaleString('es-CL')}</span>
+            <span>Res. Ejercicio: {pesos(resultadoEjercicio)}</span>
+            <span>Base: {pesos((totalPatrimonioNeto - resultadoEjercicio))}</span>
           </div>
         </div>
       </div>
@@ -676,16 +680,16 @@ export default function BalanceIFRSView({
             <div className="bg-indigo-900 text-white p-3 font-bold text-xs flex justify-between items-center">
               <span className="flex items-center gap-1.5">
                 <FolderTree className="w-4 h-4 text-indigo-300" />
-                <span>1. ESTRUCTURA DE ACTIVOS (IFRS)</span>
+                <span>ACTIVOS</span>
               </span>
-              <span className="font-mono text-sm font-black">${totalActivos.toLocaleString('es-CL')}</span>
+              <span className="font-mono text-sm font-black">{pesos(totalActivos)}</span>
             </div>
 
             {/* 1.1 Activos Corrientes */}
             <div className="p-2 bg-slate-50/50">
               <div className="flex justify-between items-center font-bold text-slate-900 mb-1 border-b border-indigo-200 pb-1.5">
-                <span className="text-indigo-900 font-black text-xs">1.1. ACTIVOS CORRIENTES (CIRCULANTES)</span>
-                <span className="font-mono text-indigo-900 font-bold text-xs">${totalActivosCorrientes.toLocaleString('es-CL')}</span>
+                <span className="text-indigo-900 font-black text-xs">ACTIVOS CORRIENTES</span>
+                <span className="font-mono text-indigo-900 font-bold text-xs">{pesos(totalActivosCorrientes)}</span>
               </div>
               
               {activosCorrientesRubros.length > 0 ? (
@@ -700,8 +704,8 @@ export default function BalanceIFRSView({
             {/* 1.2 Activos No Corrientes */}
             <div className="p-2 bg-slate-50/50">
               <div className="flex justify-between items-center font-bold text-slate-900 mb-1 border-b border-slate-300 pb-1.5">
-                <span className="text-slate-800 font-black text-xs">1.2. ACTIVOS NO CORRIENTES (FIJOS E INTANGIBLES)</span>
-                <span className="font-mono text-slate-800 font-bold text-xs">${totalActivosNoCorrientes.toLocaleString('es-CL')}</span>
+                <span className="text-slate-800 font-black text-xs">ACTIVOS NO CORRIENTES</span>
+                <span className="font-mono text-slate-800 font-bold text-xs">{pesos(totalActivosNoCorrientes)}</span>
               </div>
               
               {activosNoCorrientesRubros.length > 0 ? (
@@ -715,8 +719,8 @@ export default function BalanceIFRSView({
           </div>
 
           <div className="bg-indigo-950 text-white p-3 font-black text-xs flex justify-between items-center">
-            <span>TOTAL ACTIVOS (1.1 + 1.2)</span>
-            <span className="font-mono text-base text-amber-300">${totalActivos.toLocaleString('es-CL')}</span>
+            <span>TOTAL ACTIVOS</span>
+            <span className="font-mono text-base text-amber-300">{pesos(totalActivos)}</span>
           </div>
         </div>
 
@@ -726,16 +730,16 @@ export default function BalanceIFRSView({
             <div className="bg-slate-900 text-white p-3 font-bold text-xs flex justify-between items-center">
               <span className="flex items-center gap-1.5">
                 <Layers className="w-4 h-4 text-emerald-300" />
-                <span>2. PASIVOS Y PATRIMONIO NETO (IFRS)</span>
+                <span>PATRIMONIO Y PASIVOS</span>
               </span>
-              <span className="font-mono text-sm font-black">${totalPasivoMasPatrimonio.toLocaleString('es-CL')}</span>
+              <span className="font-mono text-sm font-black">{pesos(totalPasivoMasPatrimonio)}</span>
             </div>
 
             {/* 2.1 Pasivos Corrientes */}
             <div className="p-2 bg-slate-50/50">
               <div className="flex justify-between items-center font-bold text-slate-900 mb-1 border-b border-rose-200 pb-1.5">
-                <span className="text-rose-900 font-black text-xs">2.1. PASIVOS CORRIENTES (CORTO PLAZO)</span>
-                <span className="font-mono text-rose-900 font-bold text-xs">${totalPasivosCorrientes.toLocaleString('es-CL')}</span>
+                <span className="text-rose-900 font-black text-xs">PASIVOS CORRIENTES</span>
+                <span className="font-mono text-rose-900 font-bold text-xs">{pesos(totalPasivosCorrientes)}</span>
               </div>
               
               {pasivosCorrientesRubros.length > 0 ? (
@@ -750,8 +754,8 @@ export default function BalanceIFRSView({
             {/* 2.2 Pasivos No Corrientes */}
             <div className="p-2 bg-slate-50/50">
               <div className="flex justify-between items-center font-bold text-slate-900 mb-1 border-b border-slate-300 pb-1.5">
-                <span className="text-slate-800 font-black text-xs">2.2. PASIVOS NO CORRIENTES (LARGO PLAZO)</span>
-                <span className="font-mono text-slate-800 font-bold text-xs">${totalPasivosNoCorrientes.toLocaleString('es-CL')}</span>
+                <span className="text-slate-800 font-black text-xs">PASIVOS NO CORRIENTES</span>
+                <span className="font-mono text-slate-800 font-bold text-xs">{pesos(totalPasivosNoCorrientes)}</span>
               </div>
               
               {pasivosNoCorrientesRubros.length > 0 ? (
@@ -766,8 +770,8 @@ export default function BalanceIFRSView({
             {/* 3. Patrimonio Neto */}
             <div className="p-3 bg-emerald-50/30">
               <div className="flex justify-between items-center font-bold text-slate-900 mb-1 border-b border-emerald-300 pb-1.5">
-                <span className="text-emerald-950 font-black text-xs">3. PATRIMONIO NETO</span>
-                <span className="font-mono text-emerald-950 font-bold text-xs">${totalPatrimonioNeto.toLocaleString('es-CL')}</span>
+                <span className="text-emerald-950 font-black text-xs">PATRIMONIO</span>
+                <span className="font-mono text-emerald-950 font-bold text-xs">{pesos(totalPatrimonioNeto)}</span>
               </div>
               
               {patrimonioRubros.length > 0 && (
@@ -779,19 +783,18 @@ export default function BalanceIFRSView({
               {/* Resultado del Ejercicio */}
               <div className="border border-emerald-200 bg-white rounded-lg p-2.5 flex justify-between items-center mt-2 shadow-2xs">
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-bold">2304000</span>
-                  <span className="font-bold text-xs text-slate-900">Resultado del Ejercicio (Utilidad / Pérdida)</span>
+                                    <span className="font-bold text-xs text-slate-900">{resultadoEjercicio < 0 ? 'Pérdida del ejercicio' : 'Ganancia del ejercicio'}</span>
                 </div>
                 <span className={`font-mono font-black text-xs ${resultadoEjercicio >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
-                  ${resultadoEjercicio.toLocaleString('es-CL')}
+                  {pesos(resultadoEjercicio)}
                 </span>
               </div>
             </div>
           </div>
 
           <div className="bg-slate-950 text-white p-3 font-black text-xs flex justify-between items-center">
-            <span>TOTAL PASIVO + PATRIMONIO (2 + 3)</span>
-            <span className="font-mono text-base text-amber-300">${totalPasivoMasPatrimonio.toLocaleString('es-CL')}</span>
+            <span>TOTAL PATRIMONIO Y PASIVOS</span>
+            <span className="font-mono text-base text-amber-300">{pesos(totalPasivoMasPatrimonio)}</span>
           </div>
         </div>
       </div>

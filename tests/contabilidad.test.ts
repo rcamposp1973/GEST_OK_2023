@@ -1212,4 +1212,49 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok('LRE: término en el mes exige la causal de la DT', r3.errores.some(e => /causal/.test(e)));
   ok('LRE: archivo en ANSI (á = 0xE1)', E.aAnsi('á')[0] === 0xe1);
 }
+// ── Balance IFRS: el rubro asignado manda ──
+{
+  const ifrs = await import('../src/utils/ifrsClassification');
+  const base: any = { id: 'x', code: '1101001', name: 'CAJA', type: 'Activo', isImputable: true };
+  ok('IFRS: sin rubro, se sugiere por código', ifrs.rubroSugerido(base) === '1101');
+  ok('IFRS: sin rubro, la validación lo exige', ifrs.validarRubroCuenta(base) !== null);
+  const conRubro: any = { ...base, code: '5101001', name: 'ARRIENDO OFICINA', type: 'Gasto', rubroIFRS: 'GASTO_ADM' };
+  ok('IFRS: rubro asignado manda en naturaleza', ifrs.getNaturaleza(conRubro) === 'GASTO');
+  ok('IFRS: rubro asignado manda en ER', ifrs.getRubroER(conRubro) === 'GASTO_ADM');
+  ok('IFRS: rubro coherente con tipo pasa', ifrs.validarRubroCuenta(conRubro) === null);
+  ok('IFRS: rubro incoherente con tipo se rechaza', ifrs.validarRubroCuenta({ ...conRubro, type: 'Activo' }) !== null);
+  const codigoEngañoso: any = { id: 'y', code: '1109001', name: 'PRESTAMO BANCARIO LP', type: 'Pasivo', isImputable: true, rubroIFRS: '2201' };
+  ok('IFRS: rubro manda sobre el primer dígito del código', ifrs.getNaturaleza(codigoEngañoso) === 'PASIVO' && ifrs.getRubroESF(codigoEngañoso) === '2201');
+  ok('IFRS: cuenta con rubro no aparece en revisión', ifrs.revisarClasificacion([codigoEngañoso]).length === 0);
+  ok('IFRS: título no exige rubro', ifrs.validarRubroCuenta({ ...base, isImputable: false }) === null);
+  ok('IFRS: cuentasSinRubro', ifrs.cuentasSinRubro([base, conRubro]).length === 1);
+  ok('IFRS: catálogo sin ids repetidos', new Set(ifrs.OPCIONES_RUBRO.map(o => o.id)).size === ifrs.OPCIONES_RUBRO.length);
+  ok('IFRS: impuestos diferidos activo no corriente', ifrs.opcionRubro('1204')?.grupo === 'Activo no corriente');
+}
+
+// ── Formato de estados financieros (NIC 1) ──
+{
+  const F = await import('../src/utils/estadosFinancierosFormato');
+  ok('EEFF: negativo entre paréntesis', F.montoEstado(-1234567) === '(1.234.567)');
+  ok('EEFF: cero como guion y sin decimales', F.montoEstado(0) === '-' && F.montoEstado(1500.6) === '1.501');
+  ok('EEFF: fecha larga', F.fechaLarga('2026-03-31') === '31 de marzo de 2026');
+  const r = (code: string, name: string, total: number) => ({ code, name, total, accounts: [{ code: code + '1', name: name + ' CTA', balance: total }] });
+  const d: any = {
+    activosCorrientes: [r('1101', 'Efectivo', 100), r('1102', 'Deudores', 0)], activosNoCorrientes: [], totalActivosCorrientes: 100, totalActivosNoCorrientes: 0, totalActivos: 100,
+    pasivosCorrientes: [r('2101', 'Proveedores', 30)], pasivosNoCorrientes: [], totalPasivosCorrientes: 30, totalPasivosNoCorrientes: 0, totalPasivos: 30,
+    patrimonioRubros: [r('2301', 'Capital', 50)], resultadoEjercicio: 20, totalPatrimonioNeto: 70, totalPasivoMasPatrimonio: 100,
+  };
+  const f = F.filasESF(d, { detalleCuentas: false, codigos: false });
+  ok('EEFF: rubro sin saldo no se muestra', !f.some(x => x.texto === 'Deudores'));
+  ok('EEFF: orden NIC 1 (activos, luego patrimonio y pasivos)', f.findIndex(x => x.texto === 'TOTAL ACTIVOS') < f.findIndex(x => x.texto === 'PATRIMONIO Y PASIVOS'));
+  ok('EEFF: resultado del ejercicio dentro del patrimonio', f.some(x => x.texto === 'Ganancia del ejercicio' && x.monto === 20));
+  ok('EEFF: detalle por cuenta opcional', F.filasESF(d, { detalleCuentas: true, codigos: false }).some(x => x.tipo === 'cuenta'));
+  const rr = (t: number) => ({ total: t, accounts: [] });
+  const er: any = { rubros: { ingresosOperacionales: rr(1000), costosVentas: rr(600), gastosRemuneraciones: rr(0), gastosAdministracion: rr(100), depreciacionAmort: rr(0), ingresosFinancieros: rr(0), costosFinancieros: rr(50), otrosIngresosOp: rr(0), otrosGastosNoOp: rr(0), impuestoRenta: rr(0) },
+    totals: { grossMargin: 400, operatingResult: 300, profitBeforeTax: 250, netIncome: 250 } };
+  const fe = F.filasER(er, { detalleCuentas: false, codigos: false });
+  ok('EEFF: costos restan (paréntesis)', fe.find(x => x.texto === 'Costo de ventas')?.monto === -600);
+  ok('EEFF: suma de líneas = ganancia', fe.filter(x => x.tipo === 'rubro').reduce((s, x) => s + (x.monto || 0), 0) === 250 && fe[fe.length - 1].monto === 250);
+}
+
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

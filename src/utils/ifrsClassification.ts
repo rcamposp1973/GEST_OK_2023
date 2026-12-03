@@ -13,6 +13,10 @@
 // escrito en la cuenta, o del nombre de la cuenta. Los subcódigos solo se usan como último recurso.
 //
 // El resultado del ejercicio (Ingresos − Gastos) se presenta DENTRO del Patrimonio.
+//
+// REGLA: si la cuenta tiene su rubro IFRS asignado por el contador (campo rubroIFRS), ese rubro MANDA: define la
+// naturaleza y el rubro en ambos estados, sin mirar el código. Todo lo demás (código, tipo, nombre) solo se usa para
+// SUGERIR el rubro mientras no esté asignado.
 
 import type { ChartOfAccount } from '../types';
 
@@ -59,7 +63,9 @@ export function naturalezaPorIFRS(ifrs?: string): Naturaleza | null {
   return naturalezaPorCodigo(d);
 }
 
-export function getNaturaleza(account: Pick<ChartOfAccount, 'code' | 'type' | 'name'> & { blce8Columnas?: string; codigoIFRS?: string }): Naturaleza {
+export function getNaturaleza(account: Pick<ChartOfAccount, 'code' | 'type' | 'name'> & { blce8Columnas?: string; codigoIFRS?: string; rubroIFRS?: string }): Naturaleza {
+  const explicito = opcionRubro(account.rubroIFRS);
+  if (explicito) return explicito.naturaleza;
   const porCodigo = naturalezaPorCodigo(account.code);
   if (porCodigo) return porCodigo;
   // Código propio fuera de la convención (ej: 5101001): manda la clasificación IFRS de la cuenta
@@ -98,6 +104,7 @@ export const RUBROS_ESF: RubroDef[] = [
   { id: '1201', code: '1201000', name: 'Propiedades, Planta y Equipo (neto de depreciación)', seccion: 'ACTIVO_NO_CORRIENTE' },
   { id: '1202', code: '1202000', name: 'Activos Intangibles distintos de la Plusvalía', seccion: 'ACTIVO_NO_CORRIENTE' },
   { id: '1203', code: '1203000', name: 'Inversiones y Otros Activos No Corrientes', seccion: 'ACTIVO_NO_CORRIENTE' },
+  { id: '1204', code: '1204000', name: 'Activos por Impuestos Diferidos', seccion: 'ACTIVO_NO_CORRIENTE' },
   { id: '2101', code: '2101000', name: 'Cuentas Comerciales y Otras Cuentas por Pagar, Corrientes', seccion: 'PASIVO_CORRIENTE' },
   { id: '2102', code: '2102000', name: 'Otros Pasivos Financieros, Corrientes (Préstamos Bancarios)', seccion: 'PASIVO_CORRIENTE' },
   { id: '2103', code: '2103000', name: 'Pasivos por Impuestos Corrientes (IVA Débito, Retenciones, F29)', seccion: 'PASIVO_CORRIENTE' },
@@ -139,6 +146,8 @@ const CODIGO_IFRS_ESF: Record<string, Record<string, string>> = {
 const esIVA = (n: string) => /\biva\b|credito fiscal|debito fiscal|remanente|\bppm\b|pagos? provisional/.test(n);
 
 export function getRubroESF(account: ChartOfAccount): string {
+  const explicito = opcionRubro(account.rubroIFRS);
+  if (explicito && explicito.estado === 'ESF') return explicito.id;
   const nat = getNaturaleza(account);
   const n = norm(account.name);
   const d = digits(account.code);
@@ -236,6 +245,8 @@ const TEXTO_RUBRO_ER: Array<[RegExp, RubroERId]> = [
 ];
 
 export function getRubroER(account: ChartOfAccount): RubroERId {
+  const explicito = opcionRubro(account.rubroIFRS);
+  if (explicito && explicito.estado === 'ER') return explicito.id as RubroERId;
   const nat = getNaturaleza(account);
   const esIngreso = nat === 'INGRESO';
   const n = norm(account.name);
@@ -304,6 +315,7 @@ export function revisarClasificacion(accounts: ChartOfAccount[]): HallazgoClasif
   const out: HallazgoClasificacion[] = [];
   accounts.forEach(a => {
     if (!digits(a.code)) return;
+    if (opcionRubro((a as any).rubroIFRS)) return;            // el rubro asignado manda: resuelto
     const nat = getNaturaleza(a);
     const rubro = nat === 'INGRESO' || nat === 'GASTO' ? getRubroER(a) : getRubroESF(a);
     const conv = naturalezaPorCodigo(a.code);
@@ -317,4 +329,65 @@ export function revisarClasificacion(accounts: ChartOfAccount[]): HallazgoClasif
     }
   });
   return out;
+}
+
+// ─────────────────── Rubro IFRS asignado (regla del plan de cuentas) ───────────────────
+
+export const RUBROS_ER: { id: RubroERId; name: string; ingreso: boolean }[] = [
+  { id: 'INGRESOS_ORD', name: 'Ingresos de actividades ordinarias', ingreso: true },
+  { id: 'COSTO_VENTAS', name: 'Costo de ventas', ingreso: false },
+  { id: 'GASTO_PERSONAL', name: 'Gastos por beneficios a los empleados', ingreso: false },
+  { id: 'GASTO_ADM', name: 'Gastos de administración y distribución', ingreso: false },
+  { id: 'DEPRECIACION', name: 'Depreciación y amortización', ingreso: false },
+  { id: 'OTROS_ING', name: 'Otros ingresos', ingreso: true },
+  { id: 'OTROS_GASTOS', name: 'Otros gastos', ingreso: false },
+  { id: 'ING_FIN', name: 'Ingresos financieros', ingreso: true },
+  { id: 'COSTO_FIN', name: 'Costos financieros', ingreso: false },
+  { id: 'IMPUESTO', name: 'Gasto por impuesto a las ganancias', ingreso: false },
+];
+
+export interface OpcionRubro { id: string; name: string; grupo: string; estado: 'ESF' | 'ER'; naturaleza: Naturaleza }
+
+const GRUPO_SECCION: Record<SeccionESF, string> = {
+  ACTIVO_CORRIENTE: 'Activo corriente', ACTIVO_NO_CORRIENTE: 'Activo no corriente',
+  PASIVO_CORRIENTE: 'Pasivo corriente', PASIVO_NO_CORRIENTE: 'Pasivo no corriente', PATRIMONIO: 'Patrimonio',
+};
+
+/** Catálogo de rubros que se asignan a las cuentas (NIC 1): estado de situación financiera y estado de resultados. */
+export const OPCIONES_RUBRO: OpcionRubro[] = [
+  ...RUBROS_ESF.map(r => ({
+    id: r.id, name: r.name, grupo: GRUPO_SECCION[r.seccion!], estado: 'ESF' as const,
+    naturaleza: (r.seccion!.startsWith('ACTIVO') ? 'ACTIVO' : r.seccion!.startsWith('PASIVO') ? 'PASIVO' : 'PATRIMONIO') as Naturaleza,
+  })),
+  ...RUBROS_ER.map(r => ({ id: r.id, name: r.name, grupo: r.ingreso ? 'Resultados: ingresos' : 'Resultados: costos y gastos', estado: 'ER' as const, naturaleza: (r.ingreso ? 'INGRESO' : 'GASTO') as Naturaleza })),
+];
+
+export function opcionRubro(id?: string): OpcionRubro | null {
+  if (!id) return null;
+  return OPCIONES_RUBRO.find(o => o.id === id) || null;
+}
+
+/** Rubro que el sistema sugiere (por tipo, código y nombre) mientras el contador no lo asigne. */
+export function rubroSugerido(account: ChartOfAccount): string {
+  const a = { ...account, rubroIFRS: undefined };
+  const nat = getNaturaleza(a);
+  return nat === 'INGRESO' || nat === 'GASTO' ? getRubroER(a) : getRubroESF(a);
+}
+
+/** Tipo de la cuenta según la naturaleza del rubro (para mantener coherente el campo "Tipo"). */
+export const TIPO_POR_NATURALEZA: Record<Naturaleza, ChartOfAccount['type']> = { ACTIVO: 'Activo', PASIVO: 'Pasivo', PATRIMONIO: 'Patrimonio', INGRESO: 'Ingreso', GASTO: 'Gasto' };
+
+/** Regla del plan de cuentas: toda cuenta imputable tiene su rubro IFRS, coherente con su tipo. null = está bien. */
+export function validarRubroCuenta(account: Pick<ChartOfAccount, 'code' | 'name' | 'type' | 'isImputable'> & { rubroIFRS?: string }): string | null {
+  if (account.isImputable === false) return null;
+  const o = opcionRubro(account.rubroIFRS);
+  if (!o) return `La cuenta ${account.code} ${account.name} no tiene rubro IFRS asignado.`;
+  const tipo = naturalezaPorTipo(account.type);
+  if (tipo && tipo !== o.naturaleza) return `La cuenta ${account.code} ${account.name} es de tipo ${account.type}, pero su rubro "${o.name}" es de ${o.naturaleza.toLowerCase()}.`;
+  return null;
+}
+
+/** Cuentas imputables sin rubro asignado (se presentan con el rubro sugerido hasta que se asigne). */
+export function cuentasSinRubro(accounts: ChartOfAccount[]): ChartOfAccount[] {
+  return accounts.filter(a => a.isImputable !== false && !opcionRubro(a.rubroIFRS));
 }

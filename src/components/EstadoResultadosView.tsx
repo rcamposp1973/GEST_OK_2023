@@ -4,6 +4,7 @@ import DetallePivotModal from './DetallePivotModal';
 import { Company, Voucher, ChartOfAccount, FiscalPeriodYear, CostCenterMaster, ExpenseItemMaster } from '../types';
 import { EstadoResultadosPrintModal } from './EstadoResultadosPrintModal';
 import { getNaturaleza, getRubroER, RubroERId } from '../utils/ifrsClassification';
+import { RubrosPendientesAviso } from './RubrosPendientesAviso';
 import { 
   TrendingUp, 
   TrendingDown, 
@@ -51,6 +52,9 @@ interface IFRSParentRubro {
   total: number;
   accounts: MonthlyAccountItem[];
 }
+
+/** Pesos chilenos sin decimales; negativos entre paréntesis. */
+const pesos = (n: number) => { const v = Math.round(Number(n) || 0); const t = '$' + Math.abs(v).toLocaleString('es-CL'); return v < 0 ? `(${t})` : t; };
 
 export default function EstadoResultadosView({
   company,
@@ -463,13 +467,13 @@ export default function EstadoResultadosView({
               const pMes = mesAnt !== null ? varPct(mesAct, mesAnt) : null;
               return (
                 <span className="hidden md:flex items-center gap-3 text-[10px] text-slate-500 font-normal">
-                  {mesAnt !== null && <span title="Movimiento del mes de corte frente al mes anterior">Mes ${Math.round(mesAct).toLocaleString('es-CL')} {chip(pMes)}</span>}
-                  <span title={`Mismo período de ${selectedYear - 1}: $${Math.round(ant).toLocaleString('es-CL')}`}>Año ant. ${Math.round(ant).toLocaleString('es-CL')} {chip(pAnio)}</span>
+                  {mesAnt !== null && <span title="Movimiento del mes de corte frente al mes anterior">Mes {pesos(Math.round(mesAct))} {chip(pMes)}</span>}
+                  <span title={`Mismo período de ${selectedYear - 1}: $${Math.round(ant).toLocaleString('es-CL')}`}>Año ant. {pesos(Math.round(ant))} {chip(pAnio)}</span>
                 </span>
               );
             })()}
             <div className={`font-mono font-black text-xs ${isExpense ? 'text-slate-800' : 'text-slate-900'}`}>
-              {isExpense && rubro.total > 0 ? '-' : ''}${rubro.total.toLocaleString('es-CL')}
+              {pesos(isExpense ? -rubro.total : rubro.total)}
             </div>
           </div>
         </div>
@@ -483,7 +487,7 @@ export default function EstadoResultadosView({
                   <span className="font-sans text-slate-700 truncate">{acc.account.name}</span>
                 </div>
                 <div className="font-bold text-slate-800">
-                  ${acc.total.toLocaleString('es-CL')}
+                  {pesos(acc.total)}
                 </div>
               </div>
             ))}
@@ -598,6 +602,8 @@ export default function EstadoResultadosView({
         </div>
       </div>
 
+      <RubrosPendientesAviso accounts={accounts} vouchers={vouchers} estado="ER" />
+
       {/* Barra de Filtros */}
       <div className="bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap gap-2 items-center justify-between">
         <div className="flex items-center gap-3 flex-wrap text-xs">
@@ -608,7 +614,7 @@ export default function EstadoResultadosView({
               onChange={(e) => elegirAnio(parseInt(e.target.value))}
               className="bg-white border border-slate-300 rounded-md px-2.5 py-1 text-xs font-bold focus:ring-2 focus:ring-indigo-500 focus:outline-none"
             >
-              {[2025, 2026, 2027].map(y => (
+              {Array.from(new Set([selectedYear, new Date().getFullYear(), ...vouchers.map(v => parseInt((v.date || '').slice(0, 4), 10)).filter(y => y > 1990)])).sort((x, y) => y - x).map(y => (
                 <option key={y} value={y}>{y}</option>
               ))}
             </select>
@@ -670,7 +676,7 @@ export default function EstadoResultadosView({
         {/* Ingresos Operacionales */}
         <div className="bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-2xs">
           <span className="text-[11px] font-bold text-slate-600">1. Ventas / Ingresos Operacionales</span>
-          <p className="text-lg font-black leading-tight text-slate-900 mt-1 font-mono">${statementData.totals.opRevenues.toLocaleString('es-CL')}</p>
+          <p className="text-lg font-black leading-tight text-slate-900 mt-1 font-mono">{pesos(statementData.totals.opRevenues)}</p>
         </div>
 
         {/* Margen Operacional (Ganancia Bruta) */}
@@ -679,7 +685,7 @@ export default function EstadoResultadosView({
             <span className="text-[11px] font-black text-indigo-900">Margen Operacional (Bruto)</span>
             <span className="px-1.5 py-0.5 bg-indigo-200 text-indigo-900 rounded text-[10px] font-bold">{statementData.totals.grossMarginPercent}%</span>
           </div>
-          <p className="text-lg font-black leading-tight text-indigo-950 mt-1 font-mono">${statementData.totals.grossMargin.toLocaleString('es-CL')}</p>
+          <p className="text-lg font-black leading-tight text-indigo-950 mt-1 font-mono">{pesos(statementData.totals.grossMargin)}</p>
         </div>
 
         {/* Resultado Operacional (EBIT) */}
@@ -688,7 +694,7 @@ export default function EstadoResultadosView({
             <span className="text-[11px] font-bold text-slate-700">Resultado Operacional (EBIT)</span>
             <span className="px-1.5 py-0.5 bg-slate-100 text-slate-800 rounded text-[10px] font-bold">{statementData.totals.operatingMarginPercent}%</span>
           </div>
-          <p className="text-lg font-black leading-tight text-slate-900 mt-1 font-mono">${statementData.totals.operatingResult.toLocaleString('es-CL')}</p>
+          <p className="text-lg font-black leading-tight text-slate-900 mt-1 font-mono">{pesos(statementData.totals.operatingResult)}</p>
         </div>
 
         {/* Resultado Neto del Ejercicio */}
@@ -710,7 +716,7 @@ export default function EstadoResultadosView({
           <p className={`text-lg font-black leading-tight mt-1 font-mono ${
             statementData.totals.isProfit ? 'text-emerald-950' : 'text-rose-950'
           }`}>
-            ${statementData.totals.netIncome.toLocaleString('es-CL')}
+            {pesos(statementData.totals.netIncome)}
           </p>
           <div className={`text-[11px] mt-1 font-sans font-medium ${
             statementData.totals.isProfit ? 'text-emerald-800' : 'text-rose-800'
@@ -734,7 +740,7 @@ export default function EstadoResultadosView({
             <div className="text-right">
               <span className="text-xs text-slate-400">Resultado Neto:</span>
               <div className={`font-mono font-black text-base ${statementData.totals.isProfit ? 'text-emerald-300' : 'text-rose-300'}`}>
-                ${statementData.totals.netIncome.toLocaleString('es-CL')}
+                {pesos(statementData.totals.netIncome)}
               </div>
             </div>
           </div>
@@ -744,7 +750,7 @@ export default function EstadoResultadosView({
             <div>
               <div className="flex justify-between items-center text-xs font-bold text-slate-800 border-b border-slate-200 pb-1 mb-2">
                 <span>1. Ingresos de Actividades Ordinarias / Explotación</span>
-                <span className="font-mono text-emerald-700">${statementData.totals.opRevenues.toLocaleString('es-CL')}</span>
+                <span className="font-mono text-emerald-700">{pesos(statementData.totals.opRevenues)}</span>
               </div>
               {renderRubroLine(statementData.rubros.ingresosOperacionales)}
             </div>
@@ -753,7 +759,7 @@ export default function EstadoResultadosView({
             <div>
               <div className="flex justify-between items-center text-xs font-bold text-slate-800 border-b border-slate-200 pb-1 mb-2">
                 <span>2. Costos de Ventas / Explotación</span>
-                <span className="font-mono text-rose-700">-${statementData.totals.costOfSales.toLocaleString('es-CL')}</span>
+                <span className="font-mono text-rose-700">{pesos(-(statementData.totals.costOfSales))}</span>
               </div>
               {renderRubroLine(statementData.rubros.costosVentas, true)}
             </div>
@@ -768,7 +774,7 @@ export default function EstadoResultadosView({
                 </div>
               </div>
               <div className="font-mono font-black text-lg text-amber-300">
-                ${statementData.totals.grossMargin.toLocaleString('es-CL')}
+                {pesos(statementData.totals.grossMargin)}
               </div>
             </div>
 
@@ -776,7 +782,7 @@ export default function EstadoResultadosView({
             <div>
               <div className="flex justify-between items-center text-xs font-bold text-slate-800 border-b border-slate-200 pb-1 mb-2">
                 <span>3. Gastos de Administración y Ventas</span>
-                <span className="font-mono text-rose-700">-${statementData.totals.opExpenses.toLocaleString('es-CL')}</span>
+                <span className="font-mono text-rose-700">{pesos(-(statementData.totals.opExpenses))}</span>
               </div>
               {renderRubroLine(statementData.rubros.gastosRemuneraciones, true)}
               {renderRubroLine(statementData.rubros.gastosAdministracion, true)}
@@ -790,7 +796,7 @@ export default function EstadoResultadosView({
                 <p className="text-[11px] text-slate-500">Resultado antes de partidas no operacionales e impuestos</p>
               </div>
               <div className="font-mono font-black text-base text-slate-900">
-                ${statementData.totals.operatingResult.toLocaleString('es-CL')}
+                {pesos(statementData.totals.operatingResult)}
               </div>
             </div>
 
@@ -799,7 +805,7 @@ export default function EstadoResultadosView({
               <div className="flex justify-between items-center text-xs font-bold text-slate-800 border-b border-slate-200 pb-1 mb-2">
                 <span>4. Resultados Fuera de la Explotación (Otras Ganancias, Ingresos y Costos Financieros, Otras Pérdidas)</span>
                 <span className="font-mono text-slate-700">
-                  ${(statementData.totals.otherInc + statementData.totals.finInc - statementData.totals.finCosts - statementData.totals.otherExp).toLocaleString('es-CL')}
+                  {pesos((statementData.totals.otherInc + statementData.totals.finInc - statementData.totals.finCosts - statementData.totals.otherExp))}
                 </span>
               </div>
               {/* 52 Otros Ingresos Fuera de la Explotación va primero, después de gastos de administración */}
@@ -815,7 +821,7 @@ export default function EstadoResultadosView({
                 <span className="text-xs font-black uppercase text-slate-800">(=) RESULTADO ANTES DE IMPUESTO A LAS GANANCIAS</span>
               </div>
               <div className="font-mono font-black text-base text-slate-900">
-                ${statementData.totals.profitBeforeTax.toLocaleString('es-CL')}
+                {pesos(statementData.totals.profitBeforeTax)}
               </div>
             </div>
 
@@ -823,7 +829,7 @@ export default function EstadoResultadosView({
             <div>
               <div className="flex justify-between items-center text-xs font-bold text-slate-800 border-b border-slate-200 pb-1 mb-2">
                 <span>5. Gasto por Impuesto a las Ganancias</span>
-                <span className="font-mono text-rose-700">-${statementData.totals.incomeTax.toLocaleString('es-CL')}</span>
+                <span className="font-mono text-rose-700">{pesos(-(statementData.totals.incomeTax))}</span>
               </div>
               {renderRubroLine(statementData.rubros.impuestoRenta, true)}
             </div>
@@ -843,7 +849,7 @@ export default function EstadoResultadosView({
                 </p>
               </div>
               <div className="font-mono font-black text-xl text-white">
-                ${statementData.totals.netIncome.toLocaleString('es-CL')}
+                {pesos(statementData.totals.netIncome)}
               </div>
             </div>
           </div>
@@ -962,45 +968,45 @@ export default function EstadoResultadosView({
               <tr className="bg-emerald-50/70 font-bold text-emerald-950">
                 <td className="p-2.5 font-sans sticky left-0 bg-emerald-50 z-10">1. Ingresos de Actividades Ordinarias</td>
                 {statementData.monthly.opRevenues.slice(0, statementData.cutoffLimit).map((v, i) => (
-                  <td key={i} className="p-2 text-right">${v.toLocaleString('es-CL')}</td>
+                  <td key={i} className="p-2 text-right">{pesos(v)}</td>
                 ))}
-                <td className="p-2.5 text-right font-black bg-emerald-100">${statementData.totals.opRevenues.toLocaleString('es-CL')}</td>
+                <td className="p-2.5 text-right font-black bg-emerald-100">{pesos(statementData.totals.opRevenues)}</td>
               </tr>
 
               {/* 2. Costos de Ventas */}
               <tr className="bg-rose-50/50 font-bold text-rose-950">
                 <td className="p-2.5 font-sans sticky left-0 bg-rose-50 z-10">2. Costos de Ventas / Explotación</td>
                 {statementData.monthly.costOfSales.slice(0, statementData.cutoffLimit).map((v, i) => (
-                  <td key={i} className="p-2 text-right">-${v.toLocaleString('es-CL')}</td>
+                  <td key={i} className="p-2 text-right">{pesos(-(v))}</td>
                 ))}
-                <td className="p-2.5 text-right font-black bg-rose-100">-${statementData.totals.costOfSales.toLocaleString('es-CL')}</td>
+                <td className="p-2.5 text-right font-black bg-rose-100">{pesos(-(statementData.totals.costOfSales))}</td>
               </tr>
 
               {/* MARGEN OPERACIONAL */}
               <tr className="bg-indigo-100 font-black text-indigo-950 text-xs">
                 <td className="p-2.5 font-sans sticky left-0 bg-indigo-100 z-10 uppercase">(=) MARGEN OPERACIONAL (BRUTO)</td>
                 {statementData.monthly.grossMargin.slice(0, statementData.cutoffLimit).map((v, i) => (
-                  <td key={i} className="p-2 text-right">${v.toLocaleString('es-CL')}</td>
+                  <td key={i} className="p-2 text-right">{pesos(v)}</td>
                 ))}
-                <td className="p-2.5 text-right font-black bg-indigo-200 text-indigo-950">${statementData.totals.grossMargin.toLocaleString('es-CL')}</td>
+                <td className="p-2.5 text-right font-black bg-indigo-200 text-indigo-950">{pesos(statementData.totals.grossMargin)}</td>
               </tr>
 
               {/* 3. Gastos de Administración y Ventas */}
               <tr className="text-slate-700">
                 <td className="p-2.5 font-sans sticky left-0 bg-white z-10">3. Gastos de Adm. y Ventas</td>
                 {statementData.monthly.opExpenses.slice(0, statementData.cutoffLimit).map((v, i) => (
-                  <td key={i} className="p-2 text-right">-${v.toLocaleString('es-CL')}</td>
+                  <td key={i} className="p-2 text-right">{pesos(-(v))}</td>
                 ))}
-                <td className="p-2.5 text-right font-bold bg-slate-100">-${statementData.totals.opExpenses.toLocaleString('es-CL')}</td>
+                <td className="p-2.5 text-right font-bold bg-slate-100">{pesos(-(statementData.totals.opExpenses))}</td>
               </tr>
 
               {/* RESULTADO OPERACIONAL */}
               <tr className="bg-slate-200/80 font-bold text-slate-900">
                 <td className="p-2.5 font-sans sticky left-0 bg-slate-200 z-10">(=) RESULTADO OPERACIONAL (EBIT)</td>
                 {statementData.monthly.operatingResult.slice(0, statementData.cutoffLimit).map((v, i) => (
-                  <td key={i} className="p-2 text-right">${v.toLocaleString('es-CL')}</td>
+                  <td key={i} className="p-2 text-right">{pesos(v)}</td>
                 ))}
-                <td className="p-2.5 text-right font-black bg-slate-300">${statementData.totals.operatingResult.toLocaleString('es-CL')}</td>
+                <td className="p-2.5 text-right font-black bg-slate-300">{pesos(statementData.totals.operatingResult)}</td>
               </tr>
 
               {/* Resultados Financieros y Otros */}
@@ -1008,10 +1014,10 @@ export default function EstadoResultadosView({
                 <td className="p-2 font-sans sticky left-0 bg-white z-10">4. Res. Financieros y Otros</td>
                 {statementData.monthly.profitBeforeTax.slice(0, statementData.cutoffLimit).map((pbt, i) => {
                   const diff = pbt - statementData.monthly.operatingResult[i];
-                  return <td key={i} className="p-2 text-right">${diff.toLocaleString('es-CL')}</td>;
+                  return <td key={i} className="p-2 text-right">{pesos(diff)}</td>;
                 })}
                 <td className="p-2 text-right font-semibold bg-slate-100">
-                  ${(statementData.totals.profitBeforeTax - statementData.totals.operatingResult).toLocaleString('es-CL')}
+                  {pesos((statementData.totals.profitBeforeTax - statementData.totals.operatingResult))}
                 </td>
               </tr>
 
@@ -1019,9 +1025,9 @@ export default function EstadoResultadosView({
               <tr className="text-rose-800 text-[10px]">
                 <td className="p-2 font-sans sticky left-0 bg-white z-10">5. Gasto Impuesto Renta</td>
                 {statementData.monthly.incomeTax.slice(0, statementData.cutoffLimit).map((v, i) => (
-                  <td key={i} className="p-2 text-right">-${v.toLocaleString('es-CL')}</td>
+                  <td key={i} className="p-2 text-right">{pesos(-(v))}</td>
                 ))}
-                <td className="p-2 text-right font-semibold bg-rose-50">-${statementData.totals.incomeTax.toLocaleString('es-CL')}</td>
+                <td className="p-2 text-right font-semibold bg-rose-50">{pesos(-(statementData.totals.incomeTax))}</td>
               </tr>
 
               {/* RESULTADO NETO */}
@@ -1030,10 +1036,10 @@ export default function EstadoResultadosView({
                   (=) RESULTADO NETO DEL EJERCICIO
                 </td>
                 {statementData.monthly.netIncome.slice(0, statementData.cutoffLimit).map((v, i) => (
-                  <td key={i} className="p-2 text-right">${v.toLocaleString('es-CL')}</td>
+                  <td key={i} className="p-2 text-right">{pesos(v)}</td>
                 ))}
                 <td className="p-3 text-right font-mono font-black text-amber-300 text-sm">
-                  ${statementData.totals.netIncome.toLocaleString('es-CL')}
+                  {pesos(statementData.totals.netIncome)}
                 </td>
               </tr>
             </tbody>

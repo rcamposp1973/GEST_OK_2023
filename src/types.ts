@@ -298,6 +298,8 @@ export interface ChartOfAccount {
   codigoIFRS?: string; // IFRS (ej: 1101, 1103)
   rubroBalance?: string; // Rubro Balance General / Clasificación IFRS Activo/Pasivo/Patrimonio (ej: Activo Corriente - Efectivo y Equivalentes)
   rubroResultado?: string; // Rubro Estado de Resultados IFRS (ej: Ingresos de Actividades Ordinarias, Costo de Ventas)
+  /** Rubro IFRS asignado por el contador (regla): id del catálogo de utils/ifrsClassification (OPCIONES_RUBRO). Manda sobre el código. */
+  rubroIFRS?: string;
 
   bankInstitution?: string; // Banco (ej. Banco de Chile, Santander, BCI, etc.)
   bankAccountNumber?: string; // N° Cuenta Corriente / Vista

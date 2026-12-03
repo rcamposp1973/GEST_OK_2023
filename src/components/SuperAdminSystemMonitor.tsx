@@ -365,6 +365,7 @@ export default function SuperAdminSystemMonitor({ onSelectStudy }: Props) {
 
       {tab === 'datos' && <div className="space-y-4"><CopiaPruebasPanel /><ProtegerClavesSiiCard /><RutMantenimientoCard /></div>}
 
+      {tab === 'sii' && <ConexionSiiPanel />}
       {tab === 'sii' && (
         <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
           <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2"><Key className="w-4 h-4 text-indigo-600" /> Clave SimpleAPI (respaldo del RCV)</h3>
@@ -387,6 +388,64 @@ export default function SuperAdminSystemMonitor({ onSelectStudy }: Props) {
       )}
 
       {tab === 'asistente' && <JuniorAITrainingCenter />}
+    </div>
+  );
+}
+
+/** Qué camino usa Gest_OK para cada consulta al SII y cuántas veces respondió cada uno este mes. */
+const CAMINOS_SII: { accion: string; nombre: string; camino: string; respaldo: string }[] = [
+  { accion: 'rcv', nombre: 'Registro de Compras y Ventas (RCV)', camino: 'Conector Gest_OK (directo al SII con la clave de la empresa)', respaldo: 'SimpleAPI, solo si el SII no responde o la empresa no tiene clave' },
+  { accion: 'datos', nombre: 'Datos de la empresa en Mi SII', camino: 'Conector Gest_OK', respaldo: 'Sin respaldo' },
+  { accion: 'f29', nombre: 'Formularios 29 presentados', camino: 'Conector Gest_OK', respaldo: 'Sin respaldo' },
+  { accion: 'xml', nombre: 'XML de documentos (facturador gratuito)', camino: 'Conector Gest_OK (cuenta de la persona autorizada)', respaldo: 'Sin respaldo' },
+  { accion: 'acuse', nombre: 'Compras por aceptar o reclamar (solo lectura)', camino: 'Conector Gest_OK', respaldo: 'Sin respaldo' },
+  { accion: 'factura_preview', nombre: 'Vista previa de factura (no emite)', camino: 'Conector Gest_OK', respaldo: 'Sin respaldo' },
+];
+
+function ConexionSiiPanel() {
+  const [uso, setUso] = React.useState<Record<string, any> | null>(null);
+  const mes = new Date().toISOString().slice(0, 7);
+  React.useEffect(() => {
+    (async () => {
+      try {
+        const { doc, getDoc } = await import('firebase/firestore');
+        const { db } = await import('../lib/firebase');
+        const d = await getDoc(doc(db, 'systemUsage', `siiConector_${mes}`));
+        setUso(d.exists() ? (d.data() as any) : {});
+      } catch { setUso({}); }
+    })();
+  }, [mes]);
+  const n = (a: string, k: string) => Number(uso?.[a]?.[k]) || 0;
+  return (
+    <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 mb-3">
+      <h3 className="text-sm font-extrabold text-slate-900">Cómo se conecta Gest_OK al SII</h3>
+      <p className="text-xs text-slate-600">
+        Todas las consultas pasan por el <b>Conector Gest_OK</b> (servidor propio, con la clave tributaria de cada empresa guardada cifrada).
+        <b> SimpleAPI</b> es solo el <b>respaldo del RCV</b>: se usa cuando el SII no responde o la empresa no tiene su clave. Nada se emite ni se firma desde aquí.
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="text-[10px] uppercase text-slate-500 border-b border-slate-200">
+              <th className="text-left py-1.5">Consulta</th><th className="text-left py-1.5">Camino principal</th><th className="text-left py-1.5">Respaldo</th>
+              <th className="text-right py-1.5">Directo</th><th className="text-right py-1.5">SimpleAPI</th><th className="text-right py-1.5">Con error</th>
+            </tr>
+          </thead>
+          <tbody>
+            {CAMINOS_SII.map(c => (
+              <tr key={c.accion} className="border-b border-slate-100 align-top">
+                <td className="py-1.5 font-semibold text-slate-800">{c.nombre}</td>
+                <td className="py-1.5 text-slate-700">{c.camino}</td>
+                <td className="py-1.5 text-slate-500">{c.respaldo}</td>
+                <td className="py-1.5 text-right tabular-nums">{uso ? n(c.accion, 'directo') : '…'}</td>
+                <td className="py-1.5 text-right tabular-nums">{uso ? n(c.accion, 'simpleapi') : '…'}</td>
+                <td className="py-1.5 text-right tabular-nums text-rose-700">{uso ? n(c.accion, 'error') + n(c.accion, 'simpleapiError') : '…'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-[11px] text-slate-400">Conteo del mes {mes.slice(5)}-{mes.slice(0, 4)} (desde que se activó este contador).</p>
     </div>
   );
 }

@@ -1110,8 +1110,16 @@ async function respaldoSimpleApi(req: IncomingMessage, token: string, b: any, mo
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   const sesiones: SesionSii[] = [];
+  let accionUso = '';
   const responder = async (code: number, payload: any) => {
     await cerrarSesiones(sesiones);
+    // Contador mensual de qué camino respondió cada consulta (lo ve el Super Admin en Sistema › SII)
+    if (accionUso) {
+      const via = payload?.respaldo === 'SimpleAPI' ? (payload?.success === false ? 'simpleapiError' : 'simpleapi') : payload?.success ? 'directo' : 'error';
+      const mes = new Date().toISOString().slice(0, 7);
+      try { await adminDb.collection('systemUsage').doc(`siiConector_${mes}`).set({ mes, [accionUso]: { [via]: FieldValue.increment(1) }, actualizado: new Date().toISOString() }, { merge: true }); }
+      catch { /* el contador no puede impedir la respuesta */ }
+    }
     if (!payload?.success) console.warn(`[sii-portal] respuesta ${code}: ${payload?.error || ''}`);
     res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(payload));
   };
@@ -1127,6 +1135,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const { accion, studyId, companyId } = b;
   try {
     if (!['datos', 'rcv', 'f29', 'xml', 'factura_preview', 'acuse'].includes(accion)) return responder(400, { success: false, error: 'Acción no reconocida.' });
+    accionUso = accion;
     if (!studyId || !companyId) return responder(400, { success: false, error: 'Falta indicar el estudio y la empresa.' });
     if (usuario.role !== 'SUPER_USER' && usuario.studyId !== studyId) return responder(403, { success: false, error: 'No tienes permisos sobre esta empresa.' });
     const comp = await adminDb.collection('studies').doc(String(studyId)).collection('companies').doc(String(companyId)).get();

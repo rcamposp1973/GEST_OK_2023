@@ -2,6 +2,7 @@ import { formatearRut } from '../utils/rutFormato';
 import { cuentaCorrientePersonal, imputarDescuento, TIPOS_DOC_PERSONAL } from '../utils/cuentaPersonal';
 import React, { useState, useMemo, useEffect } from 'react';
 import { generarArchivoPrevired105, NOMBRE_MUTUAL, NOMBRE_CCAF } from '../utils/previred105';
+import { generarLRE, aAnsi, REGIONES_LRE } from '../utils/lre';
 import PreviredLibroView from './payroll/PreviredLibroView';
 import { InputNumeroEvento } from './ui/NumeroCL';
 import { db } from '../lib/firebase';
@@ -1032,19 +1033,23 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
     document.body.removeChild(link);
   };
 
-  // Descarga de Libro de Remuneraciones Digital (LRD - DT)
+  // Libro de Remuneraciones Electrónico (LRE) de la Dirección del Trabajo: formato oficial del Suplemento LRE
   const handleDownloadLrdCsv = () => {
-    if (slipsForPeriod.length === 0) {
-      alert('No hay liquidaciones disponibles para exportar.');
+    const mp: any = masterParams || {};
+    const r = generarLRE(slipsForPeriod, employees, periodStr, companyRut, {
+      region: Number(mp.lreRegion) || undefined, comuna: Number(mp.lreComuna) || undefined,
+      ccafPrevired: mp.previredCcaf || '00', mutualPrevired: mp.previredMutual || '00',
+    });
+    if (r.errores.length) {
+      alert(`No se generó el LRE de ${periodStr}: falta completar lo siguiente.\n\n• ` + r.errores.join('\n• '));
       return;
     }
-
-    const csvContent = generateLrdCsv(slipsForPeriod, companyRut, periodStr);
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    if (r.avisos.length) alert('Revisa antes de cargar en la DT:\n\n• ' + r.avisos.join('\n• '));
+    const blob = new Blob([aAnsi(r.texto)], { type: 'text/csv;charset=windows-1252;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);
-    link.setAttribute('download', `LRD_DT_${companyRut.replace(/[^0-9Kk]/g, '')}_${periodStr.replace('-', '')}.csv`);
+    link.setAttribute('download', r.nombreArchivo);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -2365,8 +2370,23 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
               className="px-4 py-2.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors flex items-center gap-2 shadow-sm"
             >
               <Download className="w-4 h-4" />
-              Descargar CSV Libro LRD (DT)
+              Descargar LRE (Dirección del Trabajo)
             </button>
+          </div>
+
+          <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap items-center gap-4 text-xs">
+            <span className="font-semibold text-slate-700">Lugar de prestación de los servicios (LRE):</span>
+            <label className="flex items-center gap-2">Región
+              <select defaultValue={(masterParams as any)?.lreRegion || ''} onChange={e => onSaveMasterParams?.({ lreRegion: e.target.value })} className="border border-slate-300 rounded-md px-2 py-1">
+                <option value="">Elegir</option>
+                {REGIONES_LRE.map(r => <option key={r.codigo} value={String(r.codigo)}>{r.nombre}</option>)}
+              </select>
+            </label>
+            <label className="flex items-center gap-2">Comuna (código DT)
+              <input type="text" inputMode="numeric" defaultValue={(masterParams as any)?.lreComuna || ''} placeholder="ej. 13123"
+                onBlur={e => onSaveMasterParams?.({ lreComuna: e.target.value.replace(/\D/g, '') })} className="border border-slate-300 rounded-md px-2 py-1 w-24" />
+            </label>
+            <span className="text-slate-500">El código de comuna es el de la tabla 1106 del Suplemento LRE de la DT. La mutual y la caja de compensación se toman de los datos de Previred.</span>
           </div>
 
           <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-x-auto">

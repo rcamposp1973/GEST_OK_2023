@@ -1188,4 +1188,28 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const c = D.calcularDepreciacion({ acquisitionDate: '2024-07-15', acquisitionValue: 12000000, usefulLifeIFRSMonths: 84, usefulLifeTributariaMonths: 84 }, { anio: 2026, ipcPorcentaje: 0, aplicaCM: true, ipcMensual: p => ipc[p] });
   ok('CM: el reajuste usa el IPC oficial exacto', c.tributario.reajuste === Math.round(9428572 * (esperado - 1)));
 }
+{ // LRE (Dirección del Trabajo): formato del Suplemento, códigos oficiales y totales cuadrados
+  const E = await import('../src/utils/lre');
+  const slip: any = { period: '2026-11', employeeId: 'e1', employeeRut: '12.345.678-5', employeeName: 'Ana Pérez', contractType: 'INDEFINIDO',
+    diasTrabajados: 30, sueldoBaseProporcional: 800000, montoHorasExtras50: 50000, gratificacionLegal: 200000, bonosImponibles: 30000, comisionesVentas: 0, otrosImponibles: 0,
+    totalHaberesImponibles: 1080000, asignacionColacion: 40000, asignacionMovilizacion: 30000, asignacionFamiliar: 0, viaticos: 0, otrosNoImponibles: 0, totalHaberesNoImponibles: 70000, totalHaberes: 1150000,
+    pensionSystem: 'HABITAT', afpMonto: 123012, healthSystem: 'FONASA', saludLegal7: 75600, saludAdicionalIsapre: 0, afcTrabajadorMonto: 6480, apvMonto: 0,
+    impuestoUnicoSegundaCategoria: 12000, anticipos: 100000, prestamosEmpresa: 20000, otrosDescuentos: 0, totalDescuentos: 337092, liquidoAPagar: 812908,
+    sisMonto: 16092, afcEmpleadorMonto: 25920, mutualMonto: 10044 };
+  const emp: any = { id: 'e1', rut: '12345678-5', hireDate: '2024-03-01', hasCesantiaAFC: true, cargasFamiliares: 0, tramoCargaFamiliar: 'D', pensionSystem: 'HABITAT', healthSystem: 'FONASA' };
+  const r = E.generarLRE([slip], [emp], '2026-11', '76.111.111-1', { region: 13, comuna: 13123, ccafPrevired: '06', mutualPrevired: '01' });
+  const [enc, fila] = r.texto.trim().split('\r\n');
+  const cols = enc.split(';');
+  const val = (cod: number) => fila.split(';')[cols.findIndex(c => c.endsWith(`(${cod})`))];
+  ok('LRE: nombre rutempleador_aaaamm.csv, separado por punto y coma, encabezado con código', r.nombreArchivo === '761111111_202611.csv' && cols[0] === 'Rut trabajador(1101)' && cols.length === E.COLUMNAS_LRE.length && r.errores.length === 0);
+  ok('LRE: RUT sin puntos con guion, fecha dd/mm/aaaa y códigos oficiales (Habitat 14, Fonasa 102, 18 de Septiembre 4, ACHS 1, jornada 101)',
+    val(1101) === '12345678-5' && val(1102) === '01/03/2024' && val(1141) === '14' && val(1143) === '102' && val(1110) === '4' && val(1152) === '1' && val(1107) === '101' && val(1105) === '13' && val(1106) === '13123');
+  ok('LRE: haberes y descuentos en su código; totales cuadran con la liquidación', val(2101) === '800000' && val(2102) === '50000' && val(2106) === '200000' && val(2113) === '30000' && val(2301) === '40000'
+    && val(3141) === '123012' && val(3188) === '120000' && val(5201) === '1150000' && val(5301) === '337092' && val(5501) === '812908' && val(5410) === '52056');
+  const r2 = E.generarLRE([{ ...slip, healthSystem: 'ESENCIAL' }], [{ ...emp, healthSystem: 'ESENCIAL' }], '2026-11', '76111111-1', { region: 13 });
+  ok('LRE: sin comuna o con isapre sin código DT no se genera (no se inventa)', r2.errores.some(e => /comuna/.test(e)) && r2.errores.some(e => /ESENCIAL/.test(e)));
+  const r3 = E.generarLRE([slip], [{ ...emp, contratos: [{ id: 'c', tipo: 'INDEFINIDO', fechaInicio: '2024-03-01', fechaTermino: '2026-11-15' }] }], '2026-11', '76111111-1', { region: 13, comuna: 13123 });
+  ok('LRE: término en el mes exige la causal de la DT', r3.errores.some(e => /causal/.test(e)));
+  ok('LRE: archivo en ANSI (á = 0xE1)', E.aAnsi('á')[0] === 0xe1);
+}
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

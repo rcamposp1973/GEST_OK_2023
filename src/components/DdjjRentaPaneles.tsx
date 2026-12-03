@@ -152,7 +152,7 @@ export function Dj1887Panel({ company, anio, slips, employees, factores }: { com
           <p>Remuneraciones imponibles: <b>{pesos(r.totales.sinActualizar.imponible)}</b></p>
         </div>
       )}
-      <p className="text-[10px] text-slate-400">Período por mes: C jornada completa, P jornada parcial, F mes de término del contrato. Exenta y zonas extremas en cero (el sistema no las registra en la liquidación). Revisa contra las instrucciones del SII del año antes de enviar.</p>
+      <p className="text-[10px] text-slate-400">Letra por mes con renta: C jornada completa, P jornada parcial (trabajador no agrícola). Exenta y zonas extremas en cero (el sistema no las registra en la liquidación). Revisa contra las instrucciones del SII del año antes de enviar.</p>
     </div>
   );
 }

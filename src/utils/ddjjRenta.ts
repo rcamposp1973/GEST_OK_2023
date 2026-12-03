@@ -6,8 +6,9 @@
  *    (variación del IPC entre el último día del mes anterior al pago y el 30 de noviembre del año).
  *    El SII publica la tabla oficial cada año; aquí se propone calculada con el IPC oficial y el contador
  *    puede corregirla. Si falta el IPC de un mes, ese factor queda vacío y la declaración no se genera (no se inventa).
- *  - DJ 1887: solo liquidaciones aprobadas o centralizadas. Período por mes: C (jornada completa), P (parcial),
- *    F (mes en que termina el contrato).
+ *  - DJ 1887: solo liquidaciones aprobadas o centralizadas. Letra por mes con renta (tabla del SII): C no agrícola con
+ *    jornada completa, P no agrícola con jornada parcial (A y B son para trabajadores agrícolas, que Gest_OK no registra).
+ *    Mes sin renta = vacío.
  *  - Archivo DJ 1887 para el "Importador de datos" del SII, Formato Simple (AT2014 en adelante):
  *    RUT sin DV; DV; renta neta; IUSC; mayor retención; no gravada; exenta; zonas extremas; Ene..Dic; N° certificado.
  *    Separador ";", sin títulos, números sin puntos, meses vacíos cuando no hubo renta.
@@ -94,12 +95,6 @@ export function calcularDj1887(slips: PayrollSlip[], employees: Employee[], anio
       mensual[m] += neta;
       marcas[m] = emp?.isPartTime ? 'P' : 'C';
     });
-    // F en el mes en que terminó el contrato (si terminó en el año)
-    const term = emp?.terminationDate || '';
-    if (term.startsWith(String(anio)) && emp?.contractStatus === 'TERMINADO') {
-      const mt = parseInt(term.slice(5, 7), 10) - 1;
-      if (mt >= 0 && mt <= 11 && marcas[mt]) marcas[mt] = 'F';
-    }
     filas.push({
       rut: lista[0].employeeRut, nombre: emp?.name || lista[0].employeeName || '',
       rentaNeta: r0(rentaNeta), iusc: r0(iusc), mayorRetencion: r0(mayor), noGravada: r0(noGrav), exenta: 0, zonasExtremas: 0,

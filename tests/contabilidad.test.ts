@@ -1305,7 +1305,7 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const r = D.calcularDj1887([slip(10), slip(11), slip(12, { estado: 'BORRADOR' })] as any, [emp], 2026, f);
   ok('DDJJ 1887: borradores fuera', r.filas[0].sinActualizar.rentaNeta === 2000000 && r.avisos.some(a => a.includes('borrador')));
   ok('DDJJ 1887: renta actualizada con factor del mes', r.filas[0].rentaNeta === Math.round(1000000 * f[9]! + 1000000 * f[10]!));
-  ok('DDJJ 1887: marca F en el mes de término', r.filas[0].marcas[10] === 'F' && r.filas[0].marcas[9] === 'C' && r.filas[0].marcas[0] === '');
+  ok('DDJJ 1887: letras C por mes con renta (no existe F en el SII)', r.filas[0].marcas[10] === 'C' && r.filas[0].marcas[9] === 'C' && r.filas[0].marcas[0] === '');
   const linea = D.archivoDj1887(r.filas).trim().split(';');
   ok('DDJJ 1887: archivo formato simple (21 campos, RUT sin DV)', linea.length === 21 && linea[0] === '12345678' && linea[1] === '5' && linea[20] === '1');
   const rcv: any[] = [

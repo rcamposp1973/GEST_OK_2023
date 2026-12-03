@@ -18,56 +18,12 @@ import {
 } from 'lucide-react';
 import { Company, Employee, PayrollSlip, RCVDocument, ChartOfAccount } from '../types';
 import { triggerIframePrint } from '../utils/printUtils';
+import { useFactores } from './DdjjRentaPaneles';
+import { factoresCompletos } from '../utils/ddjjRenta';
 import * as XLSX from 'xlsx';
 
-// Factores de actualización IPC oficiales del SII (Circular Anual Operación Renta)
-// Por defecto se proporcionan los factores oficiales para el año comercial 2025 (AT 2026)
-// y se calculan proporcionalmente si se cambia el año.
-export const IPC_FACTORS_SII: { [year: number]: { [month: number]: number } } = {
-  2025: {
-    1: 1.036,
-    2: 1.034,
-    3: 1.029,
-    4: 1.025,
-    5: 1.021,
-    6: 1.018,
-    7: 1.015,
-    8: 1.012,
-    9: 1.009,
-    10: 1.006,
-    11: 1.003,
-    12: 1.000
-  },
-  2024: {
-    1: 1.042,
-    2: 1.039,
-    3: 1.035,
-    4: 1.031,
-    5: 1.027,
-    6: 1.022,
-    7: 1.018,
-    8: 1.014,
-    9: 1.010,
-    10: 1.007,
-    11: 1.003,
-    12: 1.000
-  },
-  2026: {
-    1: 1.035,
-    2: 1.032,
-    3: 1.028,
-    4: 1.024,
-    5: 1.020,
-    6: 1.016,
-    7: 1.013,
-    8: 1.010,
-    9: 1.007,
-    10: 1.004,
-    11: 1.002,
-    12: 1.000
-  }
-};
-
+// Factores de actualización: los mismos de las Declaraciones Juradas (guardados por empresa, o propuestos con el IPC oficial).
+// Sin factor de un mes no se emite el certificado: no se usan valores supuestos.
 const MONTH_NAMES = [
   'Enero', 'Febrero', 'Marzo', 'Abril',
   'Mayo', 'Junio', 'Julio', 'Agosto',
@@ -86,7 +42,11 @@ export interface CertificadosOficialesSiiModalProps {
   initialYear?: number;
 }
 
-export const CertificadosOficialesSiiModal: React.FC<CertificadosOficialesSiiModalProps> = ({
+/** Se monta solo cuando está abierto (antes cortaba antes de los hooks y React fallaba al abrirlo). */
+export const CertificadosOficialesSiiModal: React.FC<CertificadosOficialesSiiModalProps> = (props) =>
+  props.isOpen ? <CertificadosOficialesSiiModalAbierto {...props} /> : null;
+
+const CertificadosOficialesSiiModalAbierto: React.FC<CertificadosOficialesSiiModalProps> = ({
   isOpen,
   onClose,
   company,
@@ -95,7 +55,7 @@ export const CertificadosOficialesSiiModal: React.FC<CertificadosOficialesSiiMod
   rcvDocuments = [],
   accounts = [],
   initialCertificateType = 'CERT_6_SUELDOS',
-  initialYear = 2025
+  initialYear = new Date().getMonth() < 6 ? new Date().getFullYear() - 1 : new Date().getFullYear()
 }) => {
   const [certType, setCertType] = useState<'CERT_6_SUELDOS' | 'CERT_2_HONORARIOS'>(initialCertificateType);
   const [selectedYear, setSelectedYear] = useState<number>(initialYear);
@@ -104,10 +64,10 @@ export const CertificadosOficialesSiiModal: React.FC<CertificadosOficialesSiiMod
   const [searchTerm, setSearchTerm] = useState('');
   const [printAllBatch, setPrintAllBatch] = useState(false);
 
-  if (!isOpen) return null;
-
-  // Factores para el año seleccionado
-  const currentIpcFactors = IPC_FACTORS_SII[selectedYear] || IPC_FACTORS_SII[2025];
+  // Factores para el año seleccionado (mes 1..12)
+  const fact = useFactores(company, selectedYear);
+  const factoresListos = factoresCompletos(fact.factores);
+  const currentIpcFactors = useMemo(() => Object.fromEntries(fact.factores.map((f, i) => [i + 1, f || 0])) as { [m: number]: number }, [fact.factores]);
 
   // =========================================================================
   // 1. PROCESAMIENTO CERTIFICADO N° 6 (SUELDOS Y RETENCIONES DJ 1887)
@@ -135,7 +95,7 @@ export const CertificadosOficialesSiiModal: React.FC<CertificadosOficialesSiiMod
         const mayorRetencion = slip ? (slip.mayorRetencionSolicitada || 0) : 0;
         const noGravados = slip ? (slip.totalHaberesNoImponibles || (slip.asignacionColacion || 0) + (slip.asignacionMovilizacion || 0) + (slip.viaticos || 0)) : 0;
 
-        const factor = currentIpcFactors[monthNum] || 1.0;
+        const factor = currentIpcFactors[monthNum] || 0;
         const rentaActualizada = Math.round(rentaAfecta * factor);
         const impuestoActualizado = Math.round(impuestoUnico * factor);
 
@@ -238,7 +198,7 @@ export const CertificadosOficialesSiiModal: React.FC<CertificadosOficialesSiiMod
         const liquido = docsInMonth.reduce((sum, d) => sum + (d.montoLiquido || Math.max(0, bruto - retencion - retPrestamo)), 0);
 
         const tasaEfectiva = bruto > 0 ? ((retencion / bruto) * 100).toFixed(2) + '%' : (selectedYear >= 2026 ? '14.50%' : '13.75%');
-        const factor = currentIpcFactors[monthNum] || 1.0;
+        const factor = currentIpcFactors[monthNum] || 0;
         const brutoActualizado = Math.round(bruto * factor);
         const retencionActualizada = Math.round(retencion * factor);
 
@@ -326,6 +286,7 @@ export const CertificadosOficialesSiiModal: React.FC<CertificadosOficialesSiiMod
   // ACCIONES DE IMPRESIÓN Y EXPORTACIÓN
   // =========================================================================
   const handlePrint = (allBatch: boolean = false) => {
+    if (!factoresListos) { alert(`Faltan factores de actualización de ${selectedYear}. Ingrésalos en Declaraciones Juradas (tabla del SII) antes de emitir certificados.`); return; }
     setPrintAllBatch(allBatch);
     setTimeout(() => {
       const area = document.getElementById('printable-certificates-area');
@@ -341,6 +302,7 @@ export const CertificadosOficialesSiiModal: React.FC<CertificadosOficialesSiiMod
   };
 
   const handleExportExcel = () => {
+    if (!factoresListos) { alert(`Faltan factores de actualización de ${selectedYear}. Ingrésalos en Declaraciones Juradas (tabla del SII).`); return; }
     const wb = XLSX.utils.book_new();
 
     if (certType === 'CERT_6_SUELDOS') {
@@ -554,10 +516,9 @@ export const CertificadosOficialesSiiModal: React.FC<CertificadosOficialesSiiMod
                 onChange={(e) => setSelectedYear(Number(e.target.value))}
                 className="font-bold text-slate-900 bg-transparent focus:outline-hidden cursor-pointer"
               >
-                <option value={2026}>2026 (AT 2027)</option>
-                <option value={2025}>2025 (AT 2026)</option>
-                <option value={2024}>2024 (AT 2025)</option>
+                {[0, 1, 2, 3].map(d => new Date().getFullYear() - d).map(y => <option key={y} value={y}>{y} (AT {y + 1})</option>)}
               </select>
+              {!factoresListos && <span className="text-[10px] font-bold text-rose-700 ml-1">Faltan factores de {selectedYear} (ingrésalos en Declaraciones Juradas)</span>}
             </div>
 
             {/* Selector de Destinatario */}
@@ -826,7 +787,7 @@ const SingleCertificadoN6Sheet: React.FC<SingleCertificadoN6SheetProps> = ({ com
           Se extiende el presente certificado en cumplimiento de lo establecido en la <strong>Resolución Exenta N° 6509 del Servicio de Impuestos Internos</strong> y las instrucciones correspondientes a la <strong>Declaración Jurada N° 1887</strong>, para ser presentado con motivo de la Declaración Anual de Impuestos a la Renta (Formulario 22).
         </p>
         <p className="italic text-slate-500">
-          * Nota: Los factores de actualización aplicados corresponden a los publicados oficialmente por el SII para el respectivo año comercial.
+          * Nota: Montos actualizados con los factores de actualización del año comercial (variación del IPC al 30 de noviembre).
         </p>
       </div>
 
@@ -1012,7 +973,7 @@ const SingleCertificadoN2Sheet: React.FC<SingleCertificadoN2SheetProps> = ({ com
           Se extiende el presente certificado en cumplimiento de lo establecido en el <strong>Artículo 101 de la Ley sobre Impuesto a la Renta</strong> y las instrucciones para la confección de la <strong>Declaración Jurada N° 1879</strong>, para ser presentado con motivo de la Declaración Anual de Impuestos a la Renta (Formulario 22).
         </p>
         <p className="italic text-slate-500">
-          * Nota: Los montos actualizados incluyen los factores de reajustabilidad determinados por el Servicio de Impuestos Internos.
+          * Nota: Montos actualizados con los factores de actualización del año comercial (variación del IPC al 30 de noviembre).
         </p>
       </div>
 

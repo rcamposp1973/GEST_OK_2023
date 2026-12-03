@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { AGENTES_CONGELADOS } from '../utils/agentesCongelados';
 import { SystemAppFormat } from '../types';
 import { SYSTEM_FORMATS, SystemFormatInfo, getSystemFormat } from '../constants/systemFormats';
 
@@ -79,7 +80,8 @@ export function SystemFormatProvider({
   };
 
   const formatInfo = getSystemFormat(currentFormat);
-  const isAgentic = formatInfo.isAgentic;
+  // Agentes congelados: el formato agéntico se comporta como el normal (sin banner ni centros agénticos).
+  const isAgentic = formatInfo.isAgentic && !AGENTES_CONGELADOS;
   const isPymeFormat = formatInfo.targetSegment === 'PYME';
   const isStudyFormat = formatInfo.targetSegment === 'STUDY';
 

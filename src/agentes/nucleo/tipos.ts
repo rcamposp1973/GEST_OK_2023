@@ -60,6 +60,8 @@ export interface ContextoRevision {
   conciliaciones?: any[];
   /** RUT de la empresa (para identificar sus XML emitidos). */
   empresaRut?: string;
+  /** Bienes del activo fijo (para el cierre del ejercicio). */
+  activosFijos?: any[];
   /** Índice de XML cargados: id (RUT emisor_tipo_folio) → período. null/undefined = la empresa no carga XML. */
   xmlIndice?: Record<string, string> | null;
   cierresAnalisis?: any[];

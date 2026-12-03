@@ -4,6 +4,7 @@ import type { DefinicionAgente, Habilidad, IdAgente } from './nucleo/tipos';
 import { CONTROLES_REVISOR } from './revisor/controles';
 import { HABILIDADES_TESORERIA } from './tesoreria/controles';
 import { HABILIDADES_REGISTRO } from './registro/controles';
+import { HABILIDADES_TRIBUTARIO } from './tributario/controles';
 
 export const EQUIPO: DefinicionAgente[] = [
   {
@@ -17,7 +18,7 @@ export const EQUIPO: DefinicionAgente[] = [
     nuncaHace: ['Dar por conciliada una diferencia', 'Inventar el origen de un movimiento', 'Pagar o preparar nóminas de pago'],
   },
   {
-    id: 'tributario', nombre: 'Tributario y cierre', cargo: 'Contador tributario', estado: 'EN_PREPARACION', nivelMaximo: 1,
+    id: 'tributario', nombre: 'Tributario y cierre', cargo: 'Contador tributario', estado: 'ACTIVO', nivelMaximo: 1,
     responsabilidades: ['Prepara el borrador del F29', 'Cuadra sueldos contra Previred y LRE', 'Propone ajustes de cierre', 'Prepara DDJJ y estados financieros'],
     nuncaHace: ['Presentar al SII o a Previred', 'Cambiar tasas o tablas oficiales', 'Ajustar sin documento'],
   },
@@ -29,7 +30,7 @@ export const EQUIPO: DefinicionAgente[] = [
 ];
 
 /** Todas las habilidades registradas. Agregar una habilidad aquí es la forma de hacer crecer a un agente. */
-export const HABILIDADES: Habilidad[] = [...HABILIDADES_REGISTRO, ...HABILIDADES_TESORERIA, ...CONTROLES_REVISOR];
+export const HABILIDADES: Habilidad[] = [...HABILIDADES_REGISTRO, ...HABILIDADES_TESORERIA, ...HABILIDADES_TRIBUTARIO, ...CONTROLES_REVISOR];
 
 export const habilidadesDe = (id: IdAgente) => HABILIDADES.filter(h => h.agente === id);
 export const agente = (id: IdAgente) => EQUIPO.find(a => a.id === id)!;

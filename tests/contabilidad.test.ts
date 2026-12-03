@@ -1460,6 +1460,20 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     ok('Registro: XML sin RCV y RCV sin XML', pR('xml.cruce|2026-11|xml_sin_rcv')?.evidencia[0].ref.includes('folio 9') === true && pR('xml.cruce|2026-11|rcv_sin_xml')?.cifras[0].valor === 2);
     ok('Registro: sin XML cargados no aplica el cruce', !Rev.ejecutarAgente('registro', { ...ctxR, xmlIndice: null }).controles.flatMap(c => c.hallazgos).some(h => h.habilidadId === 'xml.cruce'));
   }
+  {
+    const P = await import('../src/utils/plazoPagoF29');
+    const plazoNov = P.plazoPagoF29('2026-11').fecha;
+    const ctxF: any = { periodo: '2026-11', hoy: '2026-12-03', vouchers: [], accounts: [], rcv: [{ period: '2026-11', tipoRegistro: 'Venta', tipoDoc: '33', folio: '1' }], liquidaciones: [], f29: [], parametrosRcv: null, parametrosF29: null };
+    const est = (ctx: any) => Rev.ejecutarAgente('tributario', ctx).controles.flatMap(c => c.hallazgos).find(h => h.clave === `f29.estado|${ctx.periodo}|estado`);
+    ok('Tributario: F29 sin preparar antes del plazo = observación con el vencimiento', est(ctxF)?.estado === 'OBSERVACION' && est(ctxF)!.evidencia[0].ref.startsWith('Vencimiento:'));
+    ok('Tributario: F29 sin registrar después del plazo = diferencia', est({ ...ctxF, hoy: plazoNov.slice(0, 8) + '28' })?.estado === 'DIFERENCIA');
+    const decl = { ...ctxF, f29: [{ period: '2026-11', status: 'Declarado' }] };
+    const hs = Rev.ejecutarAgente('tributario', decl).controles.flatMap(c => c.hallazgos);
+    ok('Tributario: F29 declarado sin comprobante se avisa', hs.find(h => h.clave === 'f29.estado|2026-11|contabilizado')?.estado === 'OBSERVACION');
+    const dic: any = { ...ctxF, periodo: '2026-12', activosFijos: [{ id: 'x' }] };
+    ok('Tributario: depreciación de diciembre sin contabilizar', Rev.ejecutarAgente('tributario', dic).controles.flatMap(c => c.hallazgos).some(h => h.clave === 'cierre.depreciacion|2026-12|anio' && h.estado === 'OBSERVACION'));
+    ok('Tributario: depreciación no aplica fuera de diciembre', !hs.some(h => h.habilidadId === 'cierre.depreciacion'));
+  }
   ok('Revisor: control con error no detiene la revisión', Rev.ejecutarRevisor({ periodo: '2026-11', hoy: '2026-12-03', vouchers, accounts, rcv, liquidaciones: [], f29: [], parametrosRcv: null, parametrosF29: null }, [{ id: 'roto', version: 1, agente: 'revisor', nombre: 'Roto', descripcion: '', ejecutar: () => { throw new Error('x'); } }]).controles[0].hallazgos[0].estado === 'SIN_DATOS');
 }
 

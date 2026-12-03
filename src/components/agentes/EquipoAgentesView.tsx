@@ -37,6 +37,7 @@ const fechaHora = (iso: string, conHora = true) => { try { return new Date(iso).
 const PANEL: Partial<Record<IdAgente, { boton: string; corriendo: string; desc: string; pdf: string; archivo: string }>> = {
   revisor: { boton: 'Revisar el mes', corriendo: 'Revisando…', pdf: 'INFORME DE REVISIÓN', archivo: 'Revision', desc: 'Revisa el mes con controles fijos. Solo lee: no cambia ningún dato. Lo que falte lo informa como "sin datos" en vez de suponer.' },
   registro: { boton: 'Preparar el mes', corriendo: 'Preparando…', pdf: 'REGISTRO: PENDIENTES Y PROPUESTAS', archivo: 'Registro', desc: 'Prepara el registro del mes: cuenta propuesta para las compras pendientes, duplicados, comprobantes en otro mes y cruce XML contra RCV. Propone; contabilizar lo hace una persona desde el RCV.' },
+  tributario: { boton: 'Preparar el mes', corriendo: 'Preparando…', pdf: 'TRIBUTARIO Y CIERRE: PENDIENTES', archivo: 'Tributario', desc: 'Ordena lo tributario del mes: estado y vencimiento del F29, cuadratura del año para las DJ 1887 y 1879, y depreciación al cierre. Nunca presenta al SII ni a Previred.' },
   tesoreria: { boton: 'Preparar el mes', corriendo: 'Preparando…', pdf: 'TESORERÍA: PENDIENTES Y PROPUESTAS', archivo: 'Tesoreria', desc: 'Prepara el trabajo de tesorería: movimientos de cartola sin explicar, saldos de clientes y proveedores, y calces sugeridos. Propone; los calces y conciliaciones los confirma una persona en su módulo.' },
 };
 const NOMBRE_AGENTE: Record<IdAgente, string> = { registro: 'Registro', tesoreria: 'Tesorería', tributario: 'Tributario y cierre', revisor: 'Revisor' };
@@ -138,13 +139,14 @@ export default function EquipoAgentesView(p: Props) {
     if (!base) { setError('No hay estudio seleccionado.'); return; }
     setCorriendo(true); setError('');
     try {
-      const [f29, pareos, cierres, ver, bancos, idx] = await Promise.all([
+      const [f29, pareos, cierres, ver, bancos, idx, activos] = await Promise.all([
         getDocs(collection(db, ...base, 'f29Declarations')),
         getDocs(collection(db, ...base, 'accountMatches')),
         getDocs(collection(db, ...base, 'analisisMensual')),
         getDocs(collection(db, ...base, 'agentesAprendizaje')),
         getDocs(collection(db, ...base, 'bankReconciliations')),
         getDoc(doc(db, ...base, 'indices', 'dteXml')).catch(() => null),
+        getDocs(collection(db, ...base, 'fixedAssets')).catch(() => null),
       ]);
       const vs = ver.docs.map(x => x.data() as Veredicto);
       setVeredictos(vs);
@@ -157,6 +159,7 @@ export default function EquipoAgentesView(p: Props) {
         cierresAnalisis: cierres.docs.map(x => ({ ...(x.data() as any), id: x.id })),
         conciliaciones: bancos.docs.map(x => ({ ...(x.data() as any), id: x.id })),
         empresaRut: p.company.rut,
+        activosFijos: activos ? activos.docs.map(x => x.data()) : undefined,
         xmlIndice: idx && idx.exists() ? ((idx.data() as any).ids || null) : null,
       });
       const hs = aplicarVeredictos(r.controles.flatMap(c => c.hallazgos), vs);

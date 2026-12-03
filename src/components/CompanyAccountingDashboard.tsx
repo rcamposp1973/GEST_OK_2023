@@ -10042,7 +10042,7 @@ export default function CompanyAccountingDashboard({
 
       {/* TAB: LIQUIDACIONES Y PREVIRED */}
       {pestanaViva('alertas') && <PestanaViva visible={activeTab === 'alertas'}>{(
-        <AlertasView alertas={alertasEmpresa} onOpenModule={(id) => handleOpenModuleInTab(id as any)} />
+        <AlertasView alertas={alertasEmpresa} empresa={{ name: company.name, rut: company.rut }} onOpenModule={(id) => handleOpenModuleInTab(id as any)} />
       )}</PestanaViva>}
       {pestanaViva('consolidacion') && <PestanaViva visible={activeTab === 'consolidacion'}>{(
         <ConsolidacionView studyId={studyId} company={company} auxiliares={auxiliaries} />

@@ -138,7 +138,7 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
       {/* CONTENIDO TAB DJ 1887 (SUELDOS Y REMUNERACIONES) */}
       {/* ========================================================================= */}
       {(activeDjTab === 'DJ_1887' || activeDjTab === 'DJ_1879') && (
-        <FactoresEditor company={company} anio={selectedYear} factores={fact.factores} setFactores={fact.setFactores} propuesta={fact.propuesta} guardados={fact.guardados} />
+        <FactoresEditor company={company} anio={selectedYear} factores={fact.factores} setFactores={fact.setFactores} propuesta={fact.propuesta} guardados={fact.guardados} oficial={fact.oficial} />
       )}
       {activeDjTab === 'DJ_1887' && (
         <Dj1887Panel company={company} anio={selectedYear} slips={savedSlips} employees={employees} factores={fact.factores} />

@@ -5,6 +5,7 @@ import { db } from '../lib/firebase';
 import type { Company, Employee, PayrollSlip, RCVDocument } from '../types';
 import { formatearRut } from '../utils/rutFormato';
 import { ipcMensualOficial } from '../utils/chileanEconomicIndicators';
+import { factoresOficialesSii } from '../utils/factoresActualizacionSii';
 import {
   Factores, factoresDesdeIpc, factoresCompletos, calcularDj1887, archivoDj1887, calcularDj1879, MESES_DJ,
 } from '../utils/ddjjRenta';
@@ -21,7 +22,9 @@ function descargar(nombre: string, contenido: string, tipo = 'text/csv;charset=w
 
 /** Tabla de factores de actualización del año: propuesta con el IPC oficial, editable y guardada por empresa. */
 export function useFactores(company: Company, anio: number) {
-  const propuesta = useMemo(() => factoresDesdeIpc(anio, ipcMensualOficial), [anio]);
+  // Primero la tabla oficial del SII del año; si aún no se publica, la propuesta con el IPC.
+  const oficial = useMemo(() => factoresOficialesSii(anio), [anio]);
+  const propuesta = useMemo(() => oficial || factoresDesdeIpc(anio, ipcMensualOficial), [anio, oficial]);
   const guardados = company.factoresActualizacion?.[String(anio)];
   const [factores, setFactores] = useState<Factores>(guardados && guardados.length === 12 ? guardados : propuesta);
   const [anioCargado, setAnioCargado] = useState(anio);
@@ -29,11 +32,11 @@ export function useFactores(company: Company, anio: number) {
     setAnioCargado(anio);
     setFactores(guardados && guardados.length === 12 ? guardados : propuesta);
   }
-  return { factores, setFactores, propuesta, guardados: !!guardados };
+  return { factores, setFactores, propuesta, guardados: !!guardados, oficial: !!oficial };
 }
 
-export function FactoresEditor({ company, anio, factores, setFactores, propuesta, guardados }: {
-  company: Company; anio: number; factores: Factores; setFactores: (f: Factores) => void; propuesta: Factores; guardados: boolean;
+export function FactoresEditor({ company, anio, factores, setFactores, propuesta, guardados, oficial }: {
+  company: Company; anio: number; factores: Factores; setFactores: (f: Factores) => void; propuesta: Factores; guardados: boolean; oficial?: boolean;
 }) {
   const [msg, setMsg] = useState('');
   const guardar = async () => {
@@ -49,11 +52,11 @@ export function FactoresEditor({ company, anio, factores, setFactores, propuesta
         <div>
           <h4 className="text-xs font-bold text-slate-900">Factores de actualización {anio} (al 30 de noviembre)</h4>
           <p className="text-[11px] text-slate-500">
-            {guardados ? 'Usando los factores guardados para esta empresa.' : 'Propuestos con el IPC oficial.'} Compáralos con la tabla oficial que publica el SII y corrige si es necesario.
+            {guardados ? 'Usando los factores guardados para esta empresa.' : oficial ? 'Tabla oficial del SII (factores de actualización directos del año).' : 'El SII aún no publica la tabla de este año: propuestos con el IPC oficial. Compáralos cuando se publique.'}
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs">
-          <button onClick={() => setFactores(propuesta)} className="px-2.5 py-1 rounded-lg border border-slate-300 hover:bg-slate-50">Usar IPC oficial</button>
+          <button onClick={() => setFactores(propuesta)} className="px-2.5 py-1 rounded-lg border border-slate-300 hover:bg-slate-50">{oficial ? 'Usar tabla del SII' : 'Usar IPC oficial'}</button>
           <button onClick={guardar} disabled={!factoresCompletos(factores)} className="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-semibold disabled:opacity-40 flex items-center gap-1"><Save className="w-3.5 h-3.5" /> Guardar</button>
         </div>
       </div>
@@ -70,7 +73,7 @@ export function FactoresEditor({ company, anio, factores, setFactores, propuesta
           </label>
         ))}
       </div>
-      {!factoresCompletos(factores) && <p className="text-[11px] text-rose-700 font-semibold">Faltan factores (IPC aún no publicado o no sincronizado). Ingrésalos desde la tabla del SII para generar la declaración.</p>}
+      {!factoresCompletos(factores) && <p className="text-[11px] text-rose-700 font-semibold">Faltan factores: el SII aún no publica la tabla de este año y el IPC no está completo. Se cargan apenas el SII la publique (enero).</p>}
       {msg && <p className="text-[11px] text-emerald-700 font-semibold">{msg}</p>}
     </div>
   );

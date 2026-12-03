@@ -1356,6 +1356,15 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok('Fase 2: factura desde el cuerpo normaliza datos', f.formaPago === '1' && f.items[0].precio === 11 && f.receptor.giro === '');
 }
 
+// ── Factores de actualización oficiales del SII ──
+{
+  const F = await import('../src/utils/factoresActualizacionSii');
+  const D = await import('../src/utils/ddjjRenta');
+  ok('Factores SII 2025 completos (enero 1,036; diciembre 1,000)', D.factoresCompletos(F.factoresOficialesSii(2025)!) && F.factoresOficialesSii(2025)![0] === 1.036 && F.factoresOficialesSii(2025)![11] === 1);
+  ok('Factores SII 2024 completos (enero 1,047)', D.factoresCompletos(F.factoresOficialesSii(2024)!) && F.factoresOficialesSii(2024)![0] === 1.047);
+  ok('Año sin tabla publicada no inventa factores', F.factoresOficialesSii(2026) === null);
+}
+
 // ── Agentes: núcleo (verificador, aprendizaje) y Revisor ──
 {
   const Ver = await import('../src/agentes/nucleo/verificador');

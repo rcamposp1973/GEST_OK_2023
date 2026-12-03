@@ -22,7 +22,7 @@ import { useFactores } from './DdjjRentaPaneles';
 import { factoresCompletos } from '../utils/ddjjRenta';
 import * as XLSX from 'xlsx';
 
-// Factores de actualización: los mismos de las Declaraciones Juradas (guardados por empresa, o propuestos con el IPC oficial).
+// Factores de actualización: los mismos de las Declaraciones Juradas (guardados por empresa, tabla oficial del SII o, si aún no se publica, el IPC).
 // Sin factor de un mes no se emite el certificado: no se usan valores supuestos.
 const MONTH_NAMES = [
   'Enero', 'Febrero', 'Marzo', 'Abril',

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { collection, doc, getDocs, limit, orderBy, query, setDoc, addDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, orderBy, query, setDoc, addDoc } from 'firebase/firestore';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { ShieldCheck, Play, Download, ChevronDown, ChevronRight, Check, X, Users } from 'lucide-react';
@@ -36,6 +36,7 @@ const valorCifra = (c: Cifra) => c.cantidad ? Math.round(c.valor).toLocaleString
 const fechaHora = (iso: string, conHora = true) => { try { return new Date(iso).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: 'numeric', ...(conHora ? { hour: '2-digit', minute: '2-digit' } : {}) }); } catch { return iso; } };
 const PANEL: Partial<Record<IdAgente, { boton: string; corriendo: string; desc: string; pdf: string; archivo: string }>> = {
   revisor: { boton: 'Revisar el mes', corriendo: 'Revisando…', pdf: 'INFORME DE REVISIÓN', archivo: 'Revision', desc: 'Revisa el mes con controles fijos. Solo lee: no cambia ningún dato. Lo que falte lo informa como "sin datos" en vez de suponer.' },
+  registro: { boton: 'Preparar el mes', corriendo: 'Preparando…', pdf: 'REGISTRO: PENDIENTES Y PROPUESTAS', archivo: 'Registro', desc: 'Prepara el registro del mes: cuenta propuesta para las compras pendientes, duplicados, comprobantes en otro mes y cruce XML contra RCV. Propone; contabilizar lo hace una persona desde el RCV.' },
   tesoreria: { boton: 'Preparar el mes', corriendo: 'Preparando…', pdf: 'TESORERÍA: PENDIENTES Y PROPUESTAS', archivo: 'Tesoreria', desc: 'Prepara el trabajo de tesorería: movimientos de cartola sin explicar, saldos de clientes y proveedores, y calces sugeridos. Propone; los calces y conciliaciones los confirma una persona en su módulo.' },
 };
 const NOMBRE_AGENTE: Record<IdAgente, string> = { registro: 'Registro', tesoreria: 'Tesorería', tributario: 'Tributario y cierre', revisor: 'Revisor' };
@@ -137,12 +138,13 @@ export default function EquipoAgentesView(p: Props) {
     if (!base) { setError('No hay estudio seleccionado.'); return; }
     setCorriendo(true); setError('');
     try {
-      const [f29, pareos, cierres, ver, bancos] = await Promise.all([
+      const [f29, pareos, cierres, ver, bancos, idx] = await Promise.all([
         getDocs(collection(db, ...base, 'f29Declarations')),
         getDocs(collection(db, ...base, 'accountMatches')),
         getDocs(collection(db, ...base, 'analisisMensual')),
         getDocs(collection(db, ...base, 'agentesAprendizaje')),
         getDocs(collection(db, ...base, 'bankReconciliations')),
+        getDoc(doc(db, ...base, 'indices', 'dteXml')).catch(() => null),
       ]);
       const vs = ver.docs.map(x => x.data() as Veredicto);
       setVeredictos(vs);
@@ -154,6 +156,8 @@ export default function EquipoAgentesView(p: Props) {
         pareos: pareos.docs.map(x => ({ ...(x.data() as any), id: x.id })).filter(m => m.status !== 'DESCALZADO'),
         cierresAnalisis: cierres.docs.map(x => ({ ...(x.data() as any), id: x.id })),
         conciliaciones: bancos.docs.map(x => ({ ...(x.data() as any), id: x.id })),
+        empresaRut: p.company.rut,
+        xmlIndice: idx && idx.exists() ? ((idx.data() as any).ids || null) : null,
       });
       const hs = aplicarVeredictos(r.controles.flatMap(c => c.hallazgos), vs);
       const res = await resumirVerificado(razonadorDeterminista, hs, agenteSel === 'revisor' ? `Revisión de ${nombreMes(periodo)}` : `${NOMBRE_AGENTE[agenteSel]}, ${nombreMes(periodo)}`);

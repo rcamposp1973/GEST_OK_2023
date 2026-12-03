@@ -3,10 +3,11 @@
 import type { DefinicionAgente, Habilidad, IdAgente } from './nucleo/tipos';
 import { CONTROLES_REVISOR } from './revisor/controles';
 import { HABILIDADES_TESORERIA } from './tesoreria/controles';
+import { HABILIDADES_REGISTRO } from './registro/controles';
 
 export const EQUIPO: DefinicionAgente[] = [
   {
-    id: 'registro', nombre: 'Registro', cargo: 'Analista contable', estado: 'EN_PREPARACION', nivelMaximo: 1,
+    id: 'registro', nombre: 'Registro', cargo: 'Analista contable', estado: 'ACTIVO', nivelMaximo: 1,
     responsabilidades: ['Baja RCV y XML y los cruza', 'Propone la contabilización de compras y ventas', 'Detecta duplicados y documentos de otro período', 'Prepara centralizaciones de sueldos y honorarios'],
     nuncaHace: ['Contabilizar sin aprobación', 'Crear cuentas o auxiliares', 'Cambiar el período que fija el RCV'],
   },
@@ -28,7 +29,7 @@ export const EQUIPO: DefinicionAgente[] = [
 ];
 
 /** Todas las habilidades registradas. Agregar una habilidad aquí es la forma de hacer crecer a un agente. */
-export const HABILIDADES: Habilidad[] = [...HABILIDADES_TESORERIA, ...CONTROLES_REVISOR];
+export const HABILIDADES: Habilidad[] = [...HABILIDADES_REGISTRO, ...HABILIDADES_TESORERIA, ...CONTROLES_REVISOR];
 
 export const habilidadesDe = (id: IdAgente) => HABILIDADES.filter(h => h.agente === id);
 export const agente = (id: IdAgente) => EQUIPO.find(a => a.id === id)!;

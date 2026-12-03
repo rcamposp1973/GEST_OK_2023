@@ -1433,6 +1433,33 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     ok('Tesorería: dos parejas posibles no se sugieren (ambiguo)', T.calcesPosibles([
       { auxiliaryRut: '1', debit: 10, credit: 0 } as any, { auxiliaryRut: '1', debit: 10, credit: 0 } as any, { auxiliaryRut: '1', debit: 0, credit: 10 } as any]).length === 0);
   }
+  {
+    const accsR = [{ id: 'ARR', code: '4-1-05', name: 'Arriendos', isImputable: true }, { id: 'CR', code: '1-1-06', name: 'IVA CF', isImputable: true }, { id: 'PRV', code: '2-1-01', name: 'Proveedores', isImputable: true }];
+    const rcvR = [
+      { id: 'a1', period: '2026-09', tipoRegistro: 'Compra', tipoDoc: '33', folio: '10', rutEmisor: '76.111.111-1', razonSocialEmisor: 'Inmob', estadoContabilizado: true },
+      { id: 'a2', period: '2026-10', tipoRegistro: 'Compra', tipoDoc: '33', folio: '11', rutEmisor: '76111111-1', razonSocialEmisor: 'Inmob', estadoContabilizado: true, voucherId: 'w2' },
+      { id: 'a3', period: '2026-11', tipoRegistro: 'Compra', tipoDoc: '33', folio: '12', rutEmisor: '76111111-1', razonSocialEmisor: 'Inmob', estadoContabilizado: false },
+      { id: 'b1', period: '2026-11', tipoRegistro: 'Compra', tipoDoc: '33', folio: '77', rutEmisor: '77222222-2', razonSocialEmisor: 'Nuevo', estadoContabilizado: false },
+      { id: 'd1', period: '2026-10', tipoRegistro: 'Compra', tipoDoc: '33', folio: '500', rutEmisor: '78333333-3', razonSocialEmisor: 'Dup', estadoContabilizado: true },
+      { id: 'd2', period: '2026-11', tipoRegistro: 'Compra', tipoDoc: '33', folio: '500', rutEmisor: '78.333.333-3', razonSocialEmisor: 'Dup', estadoContabilizado: true },
+    ];
+    const lin = (n: number) => [{ accountId: 'ARR', debit: n, credit: 0 }, { accountId: 'CR', debit: 190, credit: 0 }, { accountId: 'PRV', debit: 0, credit: n + 190 }];
+    const vR = [
+      { id: 'w1', voucherNumber: 1, period: '2026-09', date: '2026-09-30', status: 'Valido', createdFromRcvId: 'a1', lines: lin(1000) },
+      { id: 'w2', voucherNumber: 2, period: '2026-10', date: '2026-10-31', status: 'Valido', lines: lin(1000) },
+      { id: 'w3', voucherNumber: 3, period: '2026-12', date: '2026-12-01', status: 'Valido', createdFromRcvId: 'd2', lines: lin(500) },
+    ];
+    const ctxR: any = { periodo: '2026-11', hoy: '2026-12-03', vouchers: vR, accounts: accsR, rcv: rcvR, liquidaciones: [], f29: [], parametrosRcv: { ivaCreditoAccountId: 'CR', defaultSupplierAccountId: 'PRV' }, parametrosF29: null,
+      empresaRut: '76999999-9', xmlIndice: { '76111111_33_12': '2026-11', '79444444_33_9': '2026-11' } };
+    const hR = Rev.ejecutarAgente('registro', ctxR).controles.flatMap(c => c.hallazgos);
+    const pR = (k: string) => hR.find(h => h.clave === k);
+    ok('Registro: propone Arriendos para Inmob (2 de 2 veces)', pR('compras.cuenta_propuesta|2026-11|con_historial')?.evidencia[0].ref.includes('4-1-05 Arriendos (usada 2 de 2 veces)') === true);
+    ok('Registro: proveedor nuevo queda "decide tú"', pR('compras.cuenta_propuesta|2026-11|sin_historial')?.evidencia[0].ref.includes('folio 77') === true);
+    ok('Registro: misma factura contabilizada dos veces (RUT con y sin puntos)', pR('rcv.duplicados|2026-11|contabilizados')?.estado === 'DIFERENCIA');
+    ok('Registro: comprobante en otro mes que el RCV', pR('rcv.periodo_comprobante|2026-11|mes')?.estado === 'DIFERENCIA' && pR('rcv.periodo_comprobante|2026-11|mes')!.evidencia[0].ref.includes('N° 3'));
+    ok('Registro: XML sin RCV y RCV sin XML', pR('xml.cruce|2026-11|xml_sin_rcv')?.evidencia[0].ref.includes('folio 9') === true && pR('xml.cruce|2026-11|rcv_sin_xml')?.cifras[0].valor === 2);
+    ok('Registro: sin XML cargados no aplica el cruce', !Rev.ejecutarAgente('registro', { ...ctxR, xmlIndice: null }).controles.flatMap(c => c.hallazgos).some(h => h.habilidadId === 'xml.cruce'));
+  }
   ok('Revisor: control con error no detiene la revisión', Rev.ejecutarRevisor({ periodo: '2026-11', hoy: '2026-12-03', vouchers, accounts, rcv, liquidaciones: [], f29: [], parametrosRcv: null, parametrosF29: null }, [{ id: 'roto', version: 1, agente: 'revisor', nombre: 'Roto', descripcion: '', ejecutar: () => { throw new Error('x'); } }]).controles[0].hallazgos[0].estado === 'SIN_DATOS');
 }
 

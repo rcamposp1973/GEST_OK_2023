@@ -58,6 +58,10 @@ export interface ContextoRevision {
   pareos?: any[];
   /** Conciliaciones bancarias guardadas (con sus líneas de cartola). */
   conciliaciones?: any[];
+  /** RUT de la empresa (para identificar sus XML emitidos). */
+  empresaRut?: string;
+  /** Índice de XML cargados: id (RUT emisor_tipo_folio) → período. null/undefined = la empresa no carga XML. */
+  xmlIndice?: Record<string, string> | null;
   cierresAnalisis?: any[];
 }
 

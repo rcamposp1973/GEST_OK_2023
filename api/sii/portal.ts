@@ -5,9 +5,10 @@
 //   - f29:   F29 presentados del año (folio, fecha, monto, estado)
 //
 // Contratos del portal tomados de proyectos de código abierto con licencia MIT que los observaron en vivo:
-// albertomarturelo/sii (docs/sii-contract: auth-login, rcv, bte, f29, dte-mipyme) y crilam/mcp-sii. Solo lectura:
-// nunca declara, firma ni emite nada.
+// albertomarturelo/sii (docs/sii-contract: auth-login, rcv, bte, f29, dte-mipyme) y crilam/mcp-sii. Lectura, salvo la
+// emisión de facturas (fase 2), que solo ocurre con la empresa habilitada y la confirmación expresa del usuario.
 //   - factura_preview: arma una factura en el facturador gratuito y trae la VISTA PREVIA del SII (fase 1, sin emitir).
+//   - factura_emitir: EMITE la factura confirmada (fase 2). Ver emitirFacturaMipyme.
 //   - acuse: compras por aceptar o reclamar (plazo de 8 días) y estado de las ventas, leídos del RCV (solo lectura).
 import type { IncomingMessage, ServerResponse } from 'http';
 import crypto from 'crypto';
@@ -190,7 +191,9 @@ interface Respuesta { url: string; status: number; tipo: string; texto: string; 
 
 /** FASE 1 del facturador: estas páginas del SII firman, emiten o graban documentos. Gest_OK NO las llama nunca
  *  (ni siquiera si el SII redirige a ellas): emitir es irreversible y requiere autorización expresa (fase 2). */
-const URL_PROHIBIDA = /mipeGenXMLFirma|mipeGrabaBorrador|mipeEliminaBorrador|mipeEnvia|mipeFirma|GenXMLFirma/i;
+const URL_PROHIBIDA = /mipeGenXMLFirma|mipeGrabaBorrador|mipeEliminaBorrador|mipeEnvia|mipeFirma|GenXMLFirma|postFirmaDigital|mipeSendXML/i;
+/** FASE 2: únicas páginas que se habilitan, y solo dentro de emitirFacturaMipyme, después de la confirmación expresa del usuario. */
+const URL_EMISION = /\/(mipeGenXMLFirma|postFirmaDigital|mipeSendXML)\.cgi/i;
 
 function decodificar(buf: ArrayBuffer, tipo: string): string {
   const bytes = new Uint8Array(buf);
@@ -205,12 +208,16 @@ function decodificar(buf: ArrayBuffer, tipo: string): string {
 export class SesionSii {
   frasco = new Frasco();
   private cerrada = false;
+  /** RUT de la persona que inició esta sesión (dueña del certificado con que firma el SII). */
+  rutIngreso = '';
+  /** Solo emitirFacturaMipyme lo activa, y solo mientras emite el documento confirmado. */
+  permisoEmision = false;
   /** `registro`: sesiones abiertas en esta consulta; todas se cierran antes de responder. */
   constructor(public registro: SesionSii[] = []) {}
   async pedir(url: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}): Promise<Respuesta> {
     let actual = url, metodo = init.method || 'GET', cuerpo = init.body, cab = { ...(init.headers || {}) };
     for (let salto = 0; salto <= 10; salto++) {
-      if (URL_PROHIBIDA.test(actual)) throw new ErrorSii('Bloqueado: Gest_OK no firma ni emite documentos en el SII en esta etapa.');
+      if (URL_PROHIBIDA.test(actual) && !(this.permisoEmision && URL_EMISION.test(actual))) throw new ErrorSii('Bloqueado: Gest_OK no firma ni emite documentos en el SII sin la confirmación expresa del usuario.');
       const h = new Headers();
       for (const [k, v] of Object.entries({ ...NAVEGADOR, ...cab })) h.set(k, v);
       const galletas = this.frasco.cabecera(actual);
@@ -259,6 +266,7 @@ export class SesionSii {
   /** Ingreso con RUT + clave tributaria (formulario clásico del SII, sin captcha). Un solo intento. */
   async ingresar(rut: string, clave: string): Promise<void> {
     const p = partirRut(rut);
+    this.rutIngreso = p.conGuion;
     const destino = MI_SII;
     await this.pedir(`${LOGIN_PAGINA}?${destino}`);
     const form = new URLSearchParams({ rut: p.cuerpo, dv: p.dv, referencia: destino, '411': '', rutcntr: p.conPuntos, clave });
@@ -980,8 +988,8 @@ async function abrirMipyme(s: SesionSii, c: any, sec: any): Promise<{ s: SesionS
   return { s: s2, cuenta: 'representante' };
 }
 
-/** Arma la factura en el formulario del SII y pide su VISTA PREVIA en PDF. No firma, no graba, no emite. */
-export async function vistaPreviaFactura(s: SesionSii, c: any, f: FacturaEntrada, fallbackEmisor: Record<string, string>, diagnostico: boolean) {
+/** Arma la factura en el formulario del SII y pide su revisión (mipeDisplayPreView). No firma, no graba, no emite. */
+async function prepararDocumentoMipyme(s: SesionSii, c: any, f: FacturaEntrada, fallbackEmisor: Record<string, string>, diagnostico: boolean) {
   const avisos: string[] = [];
   const urlForm = `${FORM_FACTURA}?PTDC_CODIGO=${f.tipo}`;
   const rForm = await s.pedir(urlForm);
@@ -1063,6 +1071,14 @@ export async function vistaPreviaFactura(s: SesionSii, c: any, f: FacturaEntrada
   if (!Object.keys(ocultos).length) return { ok: false as const, error: 'El SII no entregó la vista previa del documento (no llegó el formulario PreViewDTE). Puede que haya rechazado algún dato.', avisos, totales: t };
   if (diagnostico) diag('revision-ocultos', Object.entries(ocultos).filter(([, v]) => v).map(([k, v]) => `${k}=${v.slice(0, 40)}`).join(' | '));
 
+  return { ok: true as const, ocultos, campos, camposMarco, avisos, t };
+}
+
+/** Arma la factura en el formulario del SII y pide su VISTA PREVIA en PDF. No firma, no graba, no emite. */
+export async function vistaPreviaFactura(s: SesionSii, c: any, f: FacturaEntrada, fallbackEmisor: Record<string, string>, diagnostico: boolean) {
+  const prep = await prepararDocumentoMipyme(s, c, f, fallbackEmisor, diagnostico);
+  if (prep.ok !== true) return { ok: false as const, error: String((prep as any).error || ''), avisos: prep.avisos, totales: (prep as any).totales as ReturnType<typeof totalesFactura> };
+  const { ocultos, campos, camposMarco, avisos, t } = prep as Extract<typeof prep, { ok: true }>;
   // 2) PDF: el marco PreViewFrame.html copia los campos de la revisión a su propio formulario y lo envía a mipePreView.cgi
   if (!camposMarco.length) return { ok: false as const, error: 'El SII cambió la página de vista previa (PreViewFrame.html sin campos).', avisos, totales: t };
   const cuerpoPdf = cuerpoLatin1(camposMarco.map(x => [x.nombre, ocultos[x.nombre] ?? x.valor] as const));
@@ -1083,6 +1099,182 @@ export async function vistaPreviaFactura(s: SesionSii, c: any, f: FacturaEntrada
   const totalesSii = { neto: Number(ocultos.EFXP_MNT_NETO) || t.neto, iva: Number(ocultos.EFXP_IVA) || t.iva, total: Number(ocultos.EFXP_MNT_TOTAL) || t.total };
   if (totalesSii.total !== t.total) avisos.push(`El SII calculó un total de $${totalesSii.total.toLocaleString('es-CL')} y Gest_OK $${t.total.toLocaleString('es-CL')}. Manda el del SII.`);
   return { ok: true as const, pdfBase64: Buffer.from(pdf.bytes).toString('base64'), avisos, totales: totalesSii, emisor };
+}
+
+// ─────────────────────────── FASE 2: emisión real (solo con confirmación expresa) ───────────────────────────
+// Flujo del facturador gratuito con certificado centralizado en el SII (el SII firma en su servidor con la clave del
+// certificado). Relevado del proyecto abierto mcp-sii (MIT) y del portal:
+//   mipeDisplayPreView (revisión) → mipeGenXMLFirma (arma XML y propone folio; NO emite) → getCertDigital (certificado
+//   centralizado de la persona) → postFirmaDigital (el SII firma; NO emite) → mipeSendXML (EMITE) → historial (folio real).
+// Reglas: se verifica antes que el documento no exista ya en el historial; desde el POST a mipeSendXML nada puede decir
+// "no se emitió" salvo un rechazo conocido; si no aparece en el historial queda INCIERTA y no se reintenta.
+
+const HISTORIAL_EMITIDOS = `${MIPE}/mipeAdminDocsEmi.cgi`;
+const CERT_DIGITAL = `${MIPE}/getCertDigital.cgi`;
+const NODO_FIRMA_DTE = { nodo: 'dte:DTE', nodoId: 'dte:Documento', nameSpace: 'http://www.sii.cl/SiiDte' };
+const COMENTARIO_FIRMA_CENTRAL = '<!-- O MacIntel Chrome 158 central VERSION: v20190409 -->';
+const RECHAZOS_ENVIO = /firma no reconocida|error al enviar/i;
+const NOMBRE_TIPO_HISTORIAL: Record<string, string> = { 'factura electronica': '33', 'factura no afecta o exenta': '34', 'factura exenta electronica': '34',
+  'nota de credito': '61', 'nota de credito electronica': '61', 'nota de debito': '56', 'nota de debito electronica': '56' };
+
+export interface FilaEmitido { receptorRut: string; tipo: string; folio: number; fecha: string; monto: number; estado: string; codigo: string }
+
+const sinTildes = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '');
+const decEnt = (t: string) => desEscapar(t.replace(/&aacute;/g, 'á').replace(/&eacute;/g, 'é').replace(/&iacute;/g, 'í').replace(/&oacute;/g, 'ó')
+  .replace(/&uacute;/g, 'ú').replace(/&ntilde;/g, 'ñ').replace(/&Ntilde;/g, 'Ñ').replace(/&nbsp;/g, ' ')).replace(/\s+/g, ' ');
+
+/** Filas del historial de documentos emitidos. Si hay filas de datos que no se entienden, falla (nunca "no hay nada"). */
+export function leerHistorialEmitidos(html: string): FilaEmitido[] {
+  const out: FilaEmitido[] = [];
+  let noLeidas = 0;
+  for (const fila of html.matchAll(/<tr[\s\S]*?<\/tr>/gi)) {
+    const bruto = fila[0];
+    const esDatos = /mipeGesDocEmi\.cgi/i.test(bruto);
+    const celdas = [...bruto.matchAll(/<td[^>]*>([\s\S]*?)(?=<\/td>|<td)/gi)].map(c => decEnt(c[1].replace(/<[^>]*>/g, ' ')).trim());
+    const codigo = /[?&]CODIGO=(\d+)/.exec(bruto)?.[1];
+    if (celdas.length < 8 || !/^\d+$/.test(celdas[4]) || !codigo) { if (esDatos) noLeidas++; continue; }
+    out.push({ receptorRut: celdas[1], tipo: NOMBRE_TIPO_HISTORIAL[sinTildes(celdas[3]).toLowerCase()] || '', folio: parseInt(celdas[4], 10),
+      fecha: celdas[5], monto: parseInt(celdas[6].replace(/\./g, ''), 10) || 0, estado: celdas[7], codigo });
+  }
+  if (noLeidas) throw new ErrorSii(`El historial de emitidos del SII trajo ${noLeidas} fila(s) que no se pudieron leer: no se puede confirmar nada. No se emitió.`);
+  return out;
+}
+
+async function emitidosDelDia(s: SesionSii, tipo: string, fecha: string): Promise<FilaEmitido[]> {
+  const docs: FilaEmitido[] = [];
+  for (let pag = 1; pag <= 5; pag++) {
+    const q = new URLSearchParams({ RUT_RECP: '', FOLIO: '', RZN_SOC: '', FEC_DESDE: fecha, FEC_HASTA: fecha, TPO_DOC: tipo, ESTADO: '', ORDEN: '', NUM_PAG: String(pag) });
+    const html = (await s.pedir(`${HISTORIAL_EMITIDOS}?${q.toString()}`)).texto;
+    if (/no ha seleccionado una Empresa/i.test(html)) throw new ErrorSii('El facturador del SII perdió la empresa seleccionada al leer el historial. No se emitió nada.');
+    docs.push(...leerHistorialEmitidos(html));
+    const paginas = [...html.matchAll(/[?&]NUM_PAG=(\d+)/g)].map(m => parseInt(m[1], 10));
+    if (!paginas.length || pag >= Math.max(...paginas)) break;
+  }
+  return docs;
+}
+
+const rutComparable = (r: string) => (r || '').replace(/[^0-9kK]/g, '').toUpperCase().replace(/^0+/, '');
+const esMismoDocumento = (d: FilaEmitido, tipo: string, receptor: string, total: number, fecha: string) =>
+  d.tipo === tipo && rutComparable(d.receptorRut) === rutComparable(receptor) && d.monto === total && d.fecha === fecha;
+
+export function conComentarioFirma(xml: string): string {
+  if (xml.includes('<!-- O ') || !xml.includes('<Documento ')) return xml;
+  return xml.replace('<Documento ', `${COMENTARIO_FIRMA_CENTRAL}\n<Documento `);
+}
+
+export type ResultadoEmision =
+  | { estado: 'NO_EMITIDA'; error: string; avisos: string[] }
+  | { estado: 'DUPLICADO_PROBABLE'; error: string; folioExistente: number; avisos: string[] }
+  | { estado: 'EMITIDA'; folio: number; codigo: string; folioPropuesto: number; totales: { neto: number; iva: number; total: number }; avisos: string[] }
+  | { estado: 'INCIERTA'; error: string; folioPropuesto: number; avisos: string[] };
+
+/**
+ * EMITE una factura en el facturador gratuito del SII. Irreversible: el llamador ya verificó la autorización de la empresa
+ * y la confirmación expresa del usuario para ESTE documento (total y receptor). `alAvanzar` deja la huella en Firestore
+ * antes de cada paso crítico, para que un corte nunca permita un reintento a ciegas.
+ */
+export async function emitirFacturaMipyme(
+  s: SesionSii, c: any, f: FacturaEntrada, fallbackEmisor: Record<string, string>, claveCertificado: string,
+  confirmado: { total: number; receptorRut: string; permitirDuplicado?: boolean },
+  alAvanzar: (estado: 'FIRMANDO' | 'ENVIANDO', datos: Record<string, any>) => Promise<void>,
+): Promise<ResultadoEmision> {
+  // 1) Revisión del SII (igual que la vista previa)
+  const prep = await prepararDocumentoMipyme(s, c, f, fallbackEmisor, false);
+  if (prep.ok !== true) return { estado: 'NO_EMITIDA', error: String((prep as any).error || 'El SII rechazó el documento.'), avisos: prep.avisos };
+  const { ocultos, avisos } = prep as Extract<typeof prep, { ok: true }>;
+  const totales = { neto: Number(ocultos.EFXP_MNT_NETO) || 0, iva: Number(ocultos.EFXP_IVA) || 0, total: Number(ocultos.EFXP_MNT_TOTAL) || 0 };
+  const receptorSii = `${ocultos.EFXP_RUT_RECEP || ''}-${ocultos.EFXP_DV_RECEP || ''}`;
+  const fecha = ocultos.EFXP_FCH_EMIS || f.fecha;
+  if (!totales.total || totales.total !== Math.round(confirmado.total)) {
+    return { estado: 'NO_EMITIDA', error: `El total que calcula el SII ($${totales.total.toLocaleString('es-CL')}) no es el que confirmaste ($${Math.round(confirmado.total).toLocaleString('es-CL')}). No se emitió nada: revisa y confirma de nuevo.`, avisos };
+  }
+  if (rutComparable(receptorSii) !== rutComparable(confirmado.receptorRut)) {
+    return { estado: 'NO_EMITIDA', error: 'El receptor que devolvió el SII no es el que confirmaste. No se emitió nada.', avisos };
+  }
+  for (let i = 0; i < f.items.length; i++) {
+    const desc = (f.items[i].descripcion || '').replace(/\s+/g, ' ').trim();
+    if (!desc) continue;
+    const vuelta = (ocultos[`EFXP_DSC_ITEM_${String(i + 1).padStart(2, '0')}`] || '').replace(/\s+/g, ' ').trim();
+    if (vuelta !== desc) return { estado: 'NO_EMITIDA', error: `El SII no conservó la descripción del ítem ${i + 1}. No se emitió nada (quita la descripción o avísanos).`, avisos };
+  }
+
+  // 2) ¿Ya existe? (un reintento de algo que sí salió)
+  const previos = await emitidosDelDia(s, f.tipo, fecha);
+  const iguales = previos.filter(d => esMismoDocumento(d, f.tipo, confirmado.receptorRut, totales.total, fecha));
+  if (iguales.length && !confirmado.permitirDuplicado) {
+    return { estado: 'DUPLICADO_PROBABLE', folioExistente: iguales[0].folio, avisos,
+      error: `Ya hay en el SII una factura de hoy para ese receptor por $${totales.total.toLocaleString('es-CL')} (folio ${iguales[0].folio}). No se emitió nada: parece un reintento.` };
+  }
+  const codigosPrevios = new Set(previos.map(d => d.codigo));
+
+  if (!claveCertificado) return { estado: 'NO_EMITIDA', error: 'Falta la clave del certificado digital (centralizado en el SII) en la configuración de la empresa. No se emitió nada.', avisos };
+  const pr = partirRut(s.rutIngreso || '');
+  if (!pr.cuerpo) return { estado: 'NO_EMITIDA', error: 'No se sabe con qué persona se ingresó al SII. No se emitió nada.', avisos };
+
+  let folioProp = 0;
+  s.permisoEmision = true;
+  try {
+    // 3) El portal arma el XML y propone folio (no emite)
+    await alAvanzar('FIRMANDO', { totales, fecha });
+    const firmaHtml = (await s.pedir(`${MIPE}/mipeGenXMLFirma.cgi`, { method: 'POST', body: cuerpoLatin1(Object.entries(ocultos)),
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://www1.sii.cl', referer: `${MIPE}/mipeDisplayPreView.cgi` } })).texto;
+    const frm: Record<string, string> = {};
+    for (const x of camposFormulario(htmlFormulario(firmaHtml, 'frmSign'))) frm[x.nombre] = x.valor;
+    const xml = frm.txtPlainText;
+    folioProp = parseInt(frm.EFXP_FOLIO || '', 10) || 0;
+    if (!xml || !folioProp) {
+      const al = alertaSii(firmaHtml) || /alert\(\s*'([^']*)'/.exec(firmaHtml)?.[1] || '';
+      return { estado: 'NO_EMITIDA', error: `El SII no entregó el documento para firmar${al ? `: ${al}` : ''}. No se emitió nada.`, avisos };
+    }
+
+    // 4) Certificado centralizado de la persona que ingresó
+    const rc = await s.pedir(`${CERT_DIGITAL}?${new URLSearchParams({ rut: pr.cuerpo, dv: pr.dv }).toString()}`);
+    let certId = '';
+    try { certId = (JSON.parse(rc.texto) || [])[0]?.nombre || ''; } catch { /* no es JSON */ }
+    if (!certId) return { estado: 'NO_EMITIDA', error: `La persona ${pr.conGuion} no tiene su certificado digital centralizado en el SII (necesario para firmar desde Gest_OK). No se emitió nada.`, avisos };
+
+    // 5) El SII firma (no emite). UTF-8, como lo hace el navegador del portal.
+    const dato = conComentarioFirma(xml);
+    const firmado = (await s.pedir(`${MIPE}/postFirmaDigital.cgi`, { method: 'POST',
+      body: new URLSearchParams({ nombre: certId, dato, rut: pr.cuerpo, dv: pr.dv, clave: claveCertificado, ...NODO_FIRMA_DTE }).toString(),
+      headers: { 'content-type': 'application/x-www-form-urlencoded; charset=UTF-8', origin: 'https://www1.sii.cl', referer: `${MIPE}/mipeGenXMLFirma.cgi` } })).texto;
+    const noAscii = (t: string) => (t.match(/[^\x00-\x7F]/g) || []).join('');
+    const pareceFirmado = /<Signature|<DTE/i.test(firmado);
+    const conserva = noAscii(xml) === noAscii(firmado.replace(/<Signature[\s\S]*<\/Signature>/i, ''));
+    if (!pareceFirmado || !conserva) {
+      return { estado: 'NO_EMITIDA', avisos, error: pareceFirmado ? 'El SII firmó un texto distinto (tildes o ñ). No se emitió nada.'
+        : `El SII no firmó el documento (suele ser la clave del certificado). No se emitió nada. Respuesta: ${firmado.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 160)}` };
+    }
+
+    // 6) ENVÍO: desde aquí el documento puede haberse emitido
+    await alAvanzar('ENVIANDO', { folioPropuesto: folioProp, totales, fecha });
+    let envio = '';
+    try {
+      envio = (await s.pedir(`${MIPE}/mipeSendXML.cgi`, { method: 'POST',
+        body: cuerpoLatin1(Object.entries({ ...frm, nombre: certId, clave: claveCertificado, ...NODO_FIRMA_DTE, txtSignText: firmado })),
+        headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://www1.sii.cl', referer: `${MIPE}/mipeGenXMLFirma.cgi` } })).texto;
+    } catch (e: any) {
+      return { estado: 'INCIERTA', folioPropuesto: folioProp, avisos, error: `El envío al SII se cortó (${e?.message || e}). El documento PUDO emitirse (folio propuesto ${folioProp}). No reintentes: revisa los emitidos en el SII.` };
+    }
+    const alerta = /alert\s*\(\s*'((?:[^'\\]|\\.)*)'\s*\)/i.exec(envio)?.[1] || '';
+    if (alerta && RECHAZOS_ENVIO.test(alerta)) return { estado: 'NO_EMITIDA', avisos, error: `El SII rechazó el envío: ${decEnt(alerta.replace(/\\n/g, ' '))}. No se emitió.` };
+    if (/name=["']frmSign["']/i.test(envio)) return { estado: 'NO_EMITIDA', avisos, error: 'El SII volvió a pedir la firma: el documento no se emitió. Revisa la clave del certificado.' };
+  } finally {
+    s.permisoEmision = false;
+  }
+
+  // 7) Prueba de emisión: la fila nueva en el historial (folio real)
+  let ultimo = '';
+  for (let intento = 1; intento <= 4; intento++) {
+    try {
+      const ahora = await emitidosDelDia(s, f.tipo, fecha);
+      const nuevos = ahora.filter(d => !codigosPrevios.has(d.codigo) && esMismoDocumento(d, f.tipo, confirmado.receptorRut, totales.total, fecha));
+      if (nuevos.length) return { estado: 'EMITIDA', folio: nuevos[0].folio, codigo: nuevos[0].codigo, folioPropuesto: nuevos[0].folio, totales, avisos };
+      ultimo = 'el historial aún no muestra el documento';
+    } catch (e: any) { ultimo = e?.message || String(e); }
+    if (intento < 4) await new Promise(r => setTimeout(r, 3000));
+  }
+  return { estado: 'INCIERTA', folioPropuesto: folioProp, avisos, error: `El SII recibió el envío pero el documento no aparece todavía en los emitidos (${ultimo}). Folio propuesto ${folioProp}. No reintentes: revisa los emitidos en el SII.` };
 }
 
 // ─────────────────────────── Endpoint ───────────────────────────
@@ -1106,6 +1298,16 @@ async function respaldoSimpleApi(req: IncomingMessage, token: string, b: any, mo
   } catch (e: any) {
     return { success: false, error: `${motivo} (respaldo SimpleAPI: ${e?.message || e})` };
   }
+}
+
+/** Factura armada en Gest_OK (cuerpo de la solicitud) en el formato del formulario del SII. */
+export function facturaDesdeCuerpo(b: any): FacturaEntrada {
+  const f: FacturaEntrada = { tipo: '33', fecha: String(b.fecha || ''), formaPago: (['1', '2', '3'].includes(String(b.formaPago)) ? String(b.formaPago) : '1') as any,
+    ciudadEmisor: String(b.ciudadEmisor || ''), receptor: { ...(b.receptor || {}) }, items: (Array.isArray(b.items) ? b.items : []).map((it: any) => ({
+      nombre: String(it?.nombre || ''), descripcion: String(it?.descripcion || ''), cantidad: Number(it?.cantidad) || 0, unidad: String(it?.unidad || ''),
+      precio: Math.round(Number(it?.precio) || 0), descuentoPct: Number(it?.descuentoPct) || 0 })) };
+  for (const k of ['rut', 'razonSocial', 'giro', 'direccion', 'comuna', 'ciudad', 'contacto']) (f.receptor as any)[k] = String((f.receptor as any)[k] || '');
+  return f;
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
@@ -1133,8 +1335,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const inicio = Date.now();
   const b: any = await leerCuerpo(req);
   const { accion, studyId, companyId } = b;
+  let refEmision: FirebaseFirestore.DocumentReference | null = null;
   try {
-    if (!['datos', 'rcv', 'f29', 'xml', 'factura_preview', 'acuse'].includes(accion)) return responder(400, { success: false, error: 'Acción no reconocida.' });
+    if (!['datos', 'rcv', 'f29', 'xml', 'factura_preview', 'factura_emitir', 'acuse'].includes(accion)) return responder(400, { success: false, error: 'Acción no reconocida.' });
     accionUso = accion;
     if (!studyId || !companyId) return responder(400, { success: false, error: 'Falta indicar el estudio y la empresa.' });
     if (usuario.role !== 'SUPER_USER' && usuario.studyId !== studyId) return responder(403, { success: false, error: 'No tienes permisos sobre esta empresa.' });
@@ -1145,8 +1348,29 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     if (sec.studyId && sec.studyId !== studyId) return responder(403, { success: false, error: 'No tienes permisos sobre las credenciales de esta empresa.' });
     try { sec = await pasarABoveda(comp.ref, String(companyId), String(studyId), c, sec); }
     catch (e: any) { console.error('[sii-portal] no se pudieron pasar las credenciales a la bóveda:', e?.message || e); }
+    // FASE 2: emitir exige empresa habilitada por un usuario, rol con permiso, confirmación de ESTE documento y ninguna emisión sin resolver.
+    if (accion === 'factura_emitir') {
+      if (!['SUPER_USER', 'STUDY_ADMIN', 'ACCOUNTANT'].includes(String(usuario.role || ''))) return responder(403, { success: false, error: 'Tu perfil no puede emitir documentos.' });
+      if (c.facturadorFase2?.habilitado !== true) return responder(200, { success: false, error: 'La emisión real no está habilitada para esta empresa (Facturador › Habilitar emisión real).' });
+      const conf = b.confirmacion || {};
+      const idEm = String(b.idEmision || '').replace(/[^A-Za-z0-9_-]/g, '');
+      if (conf.texto !== 'EMITIR' || !Number(conf.total) || !conf.receptorRut || idEm.length < 12) return responder(400, { success: false, error: 'Falta la confirmación expresa del documento. No se emitió nada.' });
+      const abiertas = await comp.ref.collection('emisionesDte').where('estado', 'in', ['PREPARANDO', 'FIRMANDO', 'ENVIANDO', 'INCIERTA']).limit(1).get();
+      if (!abiertas.empty) {
+        const a = abiertas.docs[0].data();
+        return responder(200, { success: false, error: `Hay una emisión sin resolver (${a.estado}, ${a.receptor?.razonSocial || ''}, $${Number(a.total || 0).toLocaleString('es-CL')}). Revísala en el SII y márcala como resuelta antes de emitir otra.` });
+      }
+      refEmision = comp.ref.collection('emisionesDte').doc(idEm);
+      try {
+        await refEmision.create({ estado: 'PREPARANDO', tipo: '33', receptor: b.receptor || {}, items: b.items || [], fecha: b.fecha || '', total: Number(conf.total),
+          confirmadoPor: usuario.email || usuario.uid, confirmadoEn: new Date().toISOString() });
+      } catch {
+        return responder(200, { success: false, error: 'Este documento ya se intentó emitir (misma confirmación). No se emitió nada de nuevo.' });
+      }
+    }
     const clave = decryptSecret(sec.claveSiiEncrypted || '');
     if (!c.rut || !clave) {
+      if (refEmision) await refEmision.update({ estado: 'NO_EMITIDA', error: 'Sin clave tributaria' });
       const motivo = 'La empresa no tiene guardada su clave tributaria del SII (Configuración de la empresa).';
       if (accion === 'rcv') return responder(200, await respaldoSimpleApi(req, token, b, motivo));
       return responder(200, { success: false, error: motivo });
@@ -1214,6 +1438,56 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       const anio = Number(b.year), mes = Number(b.month);
       if (!anio || !mes) return responder(400, { success: false, error: 'Falta el período.' });
       resultado = await leerAcuse(s, c.rut, anio, mes, hoyChile());
+    } else if (accion === 'factura_emitir') {
+      // FASE 2: EMISIÓN REAL, confirmada por el usuario para este documento (validado arriba).
+      const f = facturaDesdeCuerpo(b);
+      const faltas = validarFactura(f);
+      if (faltas.length) { await refEmision!.update({ estado: 'NO_EMITIDA', error: faltas.join(' ') }); return responder(200, { success: false, error: faltas.join(' '), faltas }); }
+      let de: any = null;
+      try { de = await leerDatosEmpresa(s); } catch { /* opcional */ }
+      // Firma el SII con el certificado centralizado de la persona que ingresa: si hay representante, se ingresa con él.
+      const rutRep = sec.rutRepresentante || c.dteConfig?.rutRepresentante || c.legalRepRut || '';
+      const claveRep = decryptSecret(sec.claveRepresentanteEncrypted || '');
+      let cuenta: 'empresa' | 'representante' = 'empresa';
+      if (rutRep && claveRep) {
+        const s2 = new SesionSii(sesiones);
+        await s2.ingresar(rutRep, claveRep);
+        if (await seleccionarEmpresaMipyme(s2, c.rut)) { s = s2; cuenta = 'representante'; }
+      }
+      if (cuenta === 'empresa') {
+        const ab = await abrirMipyme(s, c, sec);
+        if ('error' in ab) { await refEmision!.update({ estado: 'NO_EMITIDA', error: ab.error }); return responder(200, { success: false, error: ab.error }); }
+        s = ab.s; cuenta = ab.cuenta;
+      }
+      const fallback: Record<string, string> = {
+        EFXP_RZN_SOC: de?.razonSocial || c.name || '', EFXP_GIRO_EMIS: c.giro || de?.glosaActividad || '',
+        EFXP_DIR_ORIGEN: c.address || c.direccion || (de?.direcciones || [])[0] || '', EFXP_CMNA_ORIGEN: c.comuna || '', EFXP_EMAIL_EMISOR: c.email || de?.email || '',
+      };
+      const claveCert = decryptSecret(sec.claveCertificadoEncrypted || '');
+      let r: ResultadoEmision;
+      try {
+        r = await emitirFacturaMipyme(s, c, f, fallback, claveCert,
+          { total: Number(b.confirmacion.total), receptorRut: String(b.confirmacion.receptorRut), permitirDuplicado: b.confirmacion.permitirDuplicado === true },
+          async (estado, datos) => { await refEmision!.update({ estado, ...datos, actualizadoEn: new Date().toISOString() }); });
+      } catch (e: any) {
+        // Un error antes del envío no emite; si ya se estaba enviando, queda INCIERTA (lo dice la huella).
+        const huella = (await refEmision!.get()).data()?.estado;
+        r = huella === 'ENVIANDO'
+          ? { estado: 'INCIERTA', folioPropuesto: (await refEmision!.get()).data()?.folioPropuesto || 0, avisos: [], error: `Falló a mitad del envío (${e?.message || e}). El documento PUDO emitirse: revisa los emitidos en el SII.` }
+          : { estado: 'NO_EMITIDA', avisos: [], error: e?.message || String(e) };
+      }
+      const fin: Record<string, any> = { estado: r.estado, cuenta, avisos: r.avisos, actualizadoEn: new Date().toISOString() };
+      if (r.estado === 'EMITIDA') Object.assign(fin, { folio: r.folio, codigoSii: r.codigo, totales: r.totales, error: '' });
+      else Object.assign(fin, { error: (r as any).error || '', folioPropuesto: (r as any).folioPropuesto || 0, folioExistente: (r as any).folioExistente || 0 });
+      await refEmision!.update(fin);
+      try {
+        await comp.ref.collection('facturasSii').add({ estado: r.estado === 'EMITIDA' ? 'EMITIDA' : r.estado, tipo: f.tipo, fecha: f.fecha, formaPago: f.formaPago, ciudadEmisor: f.ciudadEmisor,
+          receptor: f.receptor, items: f.items, totales: (r as any).totales || null, folio: (r as any).folio || null, avisos: r.avisos, error: (r as any).error || '',
+          idEmision: refEmision!.id, cuenta, creadoPor: usuario.email || usuario.uid, creadoEn: new Date().toISOString() });
+      } catch (e: any) { console.warn('[sii-portal] emisión: no se pudo guardar el registro', e?.message); }
+      console.log('[sii-portal] factura_emitir', JSON.stringify({ empresa: companyId, estado: r.estado, folio: (r as any).folio || null }));
+      if (r.estado !== 'EMITIDA') return responder(200, { success: false, estado: r.estado, error: (r as any).error, avisos: r.avisos, folioPropuesto: (r as any).folioPropuesto || 0 });
+      resultado = { estado: 'EMITIDA', folio: r.folio, totales: r.totales, avisos: r.avisos, cuenta };
     } else if (accion === 'factura_preview') {
       // FASE 1: sólo vista previa. No se firma, no se graba borrador y no se emite (URL_PROHIBIDA en SesionSii.pedir).
       const f: FacturaEntrada = { tipo: '33', fecha: String(b.fecha || ''), formaPago: (['1', '2', '3'].includes(String(b.formaPago)) ? String(b.formaPago) : '1') as any,
@@ -1252,6 +1526,14 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return responder(200, { success: true, ...resultado });
   } catch (e: any) {
     console.warn(`[sii-portal] ${accion} empresa=${companyId} error en ${Date.now() - inicio} ms: ${e?.message}`);
+    if (refEmision) {
+      // Antes de firmar nada salió al SII: se libera. Si ya estaba firmando o enviando, queda para revisar.
+      try {
+        const est = (await refEmision.get()).data()?.estado;
+        if (est === 'PREPARANDO' || est === 'FIRMANDO') await refEmision.update({ estado: 'NO_EMITIDA', error: e?.message || String(e) });
+        else if (est === 'ENVIANDO') await refEmision.update({ estado: 'INCIERTA', error: `Error a mitad de la emisión: ${e?.message || e}` });
+      } catch { /* sin base */ }
+    }
     if (accion === 'rcv' && studyId && companyId) return responder(200, await respaldoSimpleApi(req, token, b, e?.message || String(e)));
     return responder(200, { success: false, tipoError: e instanceof ErrorSii ? e.tipo : 'INTERNO', error: e?.message || String(e) });
   }

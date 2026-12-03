@@ -400,6 +400,7 @@ const CAMINOS_SII: { accion: string; nombre: string; camino: string; respaldo: s
   { accion: 'xml', nombre: 'XML de documentos (facturador gratuito)', camino: 'Conector Gest_OK (cuenta de la persona autorizada)', respaldo: 'Sin respaldo' },
   { accion: 'acuse', nombre: 'Compras por aceptar o reclamar (solo lectura)', camino: 'Conector Gest_OK', respaldo: 'Sin respaldo' },
   { accion: 'factura_preview', nombre: 'Vista previa de factura (no emite)', camino: 'Conector Gest_OK', respaldo: 'Sin respaldo' },
+  { accion: 'factura_emitir', nombre: 'Emisión de factura (solo con confirmación del usuario)', camino: 'Conector Gest_OK (firma el SII con el certificado centralizado)', respaldo: 'Sin respaldo' },
 ];
 
 function ConexionSiiPanel() {
@@ -421,7 +422,7 @@ function ConexionSiiPanel() {
       <h3 className="text-sm font-extrabold text-slate-900">Cómo se conecta Gest_OK al SII</h3>
       <p className="text-xs text-slate-600">
         Todas las consultas pasan por el <b>Conector Gest_OK</b> (servidor propio, con la clave tributaria de cada empresa guardada cifrada).
-        <b> SimpleAPI</b> es solo el <b>respaldo del RCV</b>: se usa cuando el SII no responde o la empresa no tiene su clave. Nada se emite ni se firma desde aquí.
+        <b> SimpleAPI</b> es solo el <b>respaldo del RCV</b>: se usa cuando el SII no responde o la empresa no tiene su clave. Solo se emite una factura cuando la empresa tiene habilitada la emisión real y el usuario confirma ese documento.
       </p>
       <div className="overflow-x-auto">
         <table className="w-full text-xs">

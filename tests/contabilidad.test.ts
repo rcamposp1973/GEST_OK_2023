@@ -1329,4 +1329,30 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok('XML: informa lo omitido', r.omitidos.length === 1 && r.omitidos[0] === 'nota.pdf');
 }
 
+// ── Factura MIPYME fase 2: bloqueos y lectura del historial ──
+{
+  const P = await import('../api/sii/portal');
+  const ses = new P.SesionSii();
+  let bloqueado = '';
+  try { await ses.pedir('https://www1.sii.cl/cgi-bin/Portal001/mipeSendXML.cgi', { method: 'POST', body: 'x=1' }); } catch (e: any) { bloqueado = e?.message || ''; }
+  ok('Fase 2: sin permiso de emisión, mipeSendXML está bloqueado', /Bloqueado/.test(bloqueado));
+  let bloq2 = '';
+  try { await ses.pedir('https://www1.sii.cl/cgi-bin/Portal001/postFirmaDigital.cgi', { method: 'POST', body: 'x=1' }); } catch (e: any) { bloq2 = e?.message || ''; }
+  ok('Fase 2: sin permiso, postFirmaDigital está bloqueado', /Bloqueado/.test(bloq2));
+  let bloq3 = '';
+  ses.permisoEmision = true;
+  try { await ses.pedir('https://www1.sii.cl/cgi-bin/Portal001/mipeGrabaBorrador.cgi', { method: 'POST', body: 'x=1' }); } catch (e: any) { bloq3 = e?.message || ''; }
+  ok('Fase 2: con permiso, grabar borrador sigue bloqueado', /Bloqueado/.test(bloq3));
+  const html = `<table><tr><td>Ver</td><td>RUT</td></tr>
+    <tr><td><a href="mipeGesDocEmi.cgi?CODIGO=123456">ver</a></td><td>76123456-7</td><td>CLIENTE &Ntilde;U&Ntilde;OA</td><td>Factura Electr&oacute;nica</td><td>42</td><td>2026-12-03</td><td>119000</td><td>Aceptado</td></tr></table>`;
+  const filas = P.leerHistorialEmitidos(html);
+  ok('Fase 2: historial con tipo, folio, monto y código', filas.length === 1 && filas[0].tipo === '33' && filas[0].folio === 42 && filas[0].monto === 119000 && filas[0].codigo === '123456');
+  let falla = false;
+  try { P.leerHistorialEmitidos('<tr><td><a href="mipeGesDocEmi.cgi?CODIGO=1">x</a></td><td>solo</td></tr>'); } catch { falla = true; }
+  ok('Fase 2: fila de datos ilegible no se lee como "no hay nada"', falla);
+  ok('Fase 2: comentario de firma central delante de <Documento>', P.conComentarioFirma('<DTE><Documento ID="x"></Documento></DTE>').includes('central VERSION: v20190409 -->\n<Documento '));
+  const f = P.facturaDesdeCuerpo({ fecha: '2026-12-03', formaPago: '9', receptor: { rut: '1-9' }, items: [{ nombre: 'A', cantidad: '2', precio: 10.6 }] });
+  ok('Fase 2: factura desde el cuerpo normaliza datos', f.formaPago === '1' && f.items[0].precio === 11 && f.receptor.giro === '');
+}
+
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

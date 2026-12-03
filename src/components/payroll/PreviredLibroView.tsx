@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { collection, doc, onSnapshot, setDoc, deleteDoc } from 'firebase/firestore';
 import * as XLSX from 'xlsx';
 import { db, auth } from '../../lib/firebase';
-import { leerArchivoPrevired105, totalesPorInstitucion, FilaPrevired, NOMBRE_AFP_POR_CODIGO, NOMBRE_SALUD_POR_CODIGO } from '../../utils/previred105';
+import { leerArchivoPrevired105, totalesPorInstitucion, FilaPrevired, NOMBRE_AFP_POR_CODIGO, NOMBRE_SALUD_POR_CODIGO } from '../../servicios/previred';
 
 /**
  * Libro desde Previred: se cargan los archivos de 105 campos de cada mes (los que se suben o descargan de Previred)

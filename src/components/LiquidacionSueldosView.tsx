@@ -1,7 +1,8 @@
 import { formatearRut } from '../utils/rutFormato';
 import { cuentaCorrientePersonal, imputarDescuento, TIPOS_DOC_PERSONAL } from '../utils/cuentaPersonal';
 import React, { useState, useMemo, useEffect } from 'react';
-import { generarArchivoPrevired105, NOMBRE_MUTUAL, NOMBRE_CCAF } from '../utils/previred105';
+import { obtenerIndicadoresPrevisionales, guardarIndicadoresPrevisionales, ajustarIndicadoresEmpresa } from '../servicios/previred';
+import { generarArchivoPrevired105, NOMBRE_MUTUAL, NOMBRE_CCAF } from '../servicios/previred';
 import { generarLRE, aAnsi, REGIONES_LRE } from '../utils/lre';
 import PreviredLibroView from './payroll/PreviredLibroView';
 import { InputNumeroEvento } from './ui/NumeroCL';
@@ -175,7 +176,6 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
   const [isEditingPeriodIndicators, setIsEditingPeriodIndicators] = useState(false);
   const [indicatorFormData, setIndicatorFormData] = useState<PayrollParameters | null>(null);
   const [isSavingIndicators, setIsSavingIndicators] = useState(false);
-  const pedidoPrevired = React.useRef<Set<string>>(new Set());
 
   useEffect(() => {
     let isMounted = true;
@@ -188,24 +188,11 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
           } catch {}
         }
 
-        // Indicadores de TODO el sistema (Previred, colección global). Una empresa sólo los reemplaza si se fijó a mano para ella.
-        const base = getPrevisionalParametersForPeriod(periodStr);
-        const mezclar = (d: any): PayrollParameters => ({ ...base, ...d, period: periodStr,
-          afpCommissions: { ...base.afpCommissions, ...(d?.afpCommissions || {}) },
-          tramosAsignacionFamiliar: { ...base.tramosAsignacionFamiliar, ...(d?.tramosAsignacionFamiliar || {}) } });
-        let global = await getDoc(doc(db, 'previsionalIndicators', periodStr));
-        // Mes sin indicadores globales: se piden a Previred (el servidor los lee y los guarda para todo el sistema)
-        if (!global.exists() && !pedidoPrevired.current.has(periodStr)) {
-          pedidoPrevired.current.add(periodStr);
-          try { await fetch('/api/previred/indicadores'); global = await getDoc(doc(db, 'previsionalIndicators', periodStr)); } catch { /* sin conexión */ }
-        }
-        let empresa: any = null;
-        try { const e = await getDoc(doc(db, 'companies', companyId, 'previsionalIndicators', periodStr)); empresa = e.exists() ? e.data() : null; } catch { /* sin permiso */ }
-        const elegido = empresa?.forzarEmpresa ? empresa : (global.exists() ? global.data() : empresa);
-        const snap = { exists: () => !!elegido, data: () => elegido };
+        // Servicio común Previred: ajuste de la empresa > indicadores globales (Previred) > base legal
+        const ind = await obtenerIndicadoresPrevisionales(periodStr, companyId);
 
-        if (snap.exists() && isMounted) {
-          const data = mezclar(snap.data());
+        if (ind.fuente !== 'BASE' && isMounted) {
+          const data = ind.parametros;
           setFirestorePrevisionalParams(data);
           try {
             localStorage.setItem(`gestok_previred_params_${companyId}_${periodStr}`, JSON.stringify(data));
@@ -499,12 +486,8 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
 
       // Super Admin: corrige el mes para TODO el sistema (queda marcado a mano y la lectura automática de Previred no lo pisa).
       // Otros usuarios: el ajuste queda sólo para esta empresa.
-      try {
-        await setDoc(doc(db, 'previsionalIndicators', periodStr), { ...toSave, fuente: 'manual', actualizadoPor: auth.currentUser?.email || '' }, { merge: true });
-      } catch {
-        await setDoc(doc(db, 'companies', companyId, 'previsionalIndicators', periodStr), { ...toSave, forzarEmpresa: true }, { merge: true });
-        alert('Tu usuario no puede cambiar los indicadores de todo el sistema: el ajuste quedó sólo para esta empresa.');
-      }
+      const donde = await guardarIndicadoresPrevisionales(periodStr, toSave, companyId);
+      if (donde === 'EMPRESA') alert('Tu usuario no puede cambiar los indicadores de todo el sistema: el ajuste quedó sólo para esta empresa.');
 
       setFirestorePrevisionalParams(toSave);
       try {
@@ -2574,7 +2557,7 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
                   La UF oficial al cierre del mes es ${ufOficialFinMes.toLocaleString('es-CL', { minimumFractionDigits: 2 })}.
                   {firestorePrevisionalParams && <button type="button" className="ml-1 underline font-semibold" onClick={async () => {
                     const corr = { ...periodParams, uf: ufOficialFinMes };
-                    try { await setDoc(doc(db, 'companies', companyId, 'previsionalIndicators', periodStr), corr, { merge: true }); } catch { /* sin permiso */ }
+                    try { await ajustarIndicadoresEmpresa(periodStr, companyId, corr); } catch { /* sin permiso */ }
                     setFirestorePrevisionalParams(corr);
                   }}>Usar la oficial</button>}
                 </div>

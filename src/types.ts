@@ -245,6 +245,8 @@ export interface Company {
   bankReconConfig?: { tolerancia?: number; autoAprobar?: boolean };
   /** KPIs que ve esta empresa (configurados por el contador) */
   kpiConfig?: { pack: string; enabled: string[] };
+  /** Factores de actualización (IPC) por año comercial, 12 valores ene..dic, revisados por el contador para las DDJJ. */
+  factoresActualizacion?: Record<string, (number | null)[]>;
   /** Vitrina de informes: informes e indicadores elegidos por el contador para esta empresa (los ve el observador). */
   vitrina?: { seleccion: string[]; actualizado?: string };
   diferenciasPareo?: Record<string, string>; // cuenta analizada -> cuenta donde se registra la diferencia al parear (ej: fondos mutuos -> ingresos financieros)

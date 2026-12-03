@@ -1289,4 +1289,30 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok('Vitrina: gráfico hasta el mes de corte', ventas.tipo === 'serie' && ventas.etiquetas.length === 3);
 }
 
+// ── DDJJ 1887 / 1879 ──
+{
+  const D = await import('../src/utils/ddjjRenta');
+  const ipc: Record<string, number> = { '2026-10': 0.5, '2026-11': 0.2 };
+  const fIncompleto = D.factoresDesdeIpc(2026, p => ipc[p]);
+  ok('DDJJ: sin IPC de un mes el factor queda vacío (no se inventa)', fIncompleto[0] === null && fIncompleto[11] === 1);
+  ok('DDJJ: factor de octubre = IPC oct y nov', fIncompleto[9] === Math.round(1.005 * 1.002 * 1000) / 1000 && fIncompleto[10] === 1.002);
+  const todos: Record<string, number> = {}; for (let m = 1; m <= 11; m++) todos[`2026-${String(m).padStart(2, '0')}`] = 0.3;
+  const f = D.factoresDesdeIpc(2026, p => todos[p]);
+  ok('DDJJ: factores completos', D.factoresCompletos(f) && f[0]! > f[10]!);
+  const slip = (mes: number, extra: any = {}) => ({ employeeRut: '12.345.678-5', employeeName: 'JUAN', period: `2026-${String(mes).padStart(2, '0')}`, year: 2026, month: mes, estado: 'APROBADA', rentaAfectaImpuesto: 1000000, impuestoUnicoSegundaCategoria: 20000, totalHaberesNoImponibles: 50000, totalDescuentosPrevisionales: 200000, totalAportesPatronales: 40000, totalHaberesImponibles: 1200000, ...extra });
+  const emp: any = { rut: '12345678-5', name: 'JUAN PEREZ', isPartTime: false, contractStatus: 'TERMINADO', terminationDate: '2026-11-30' };
+  const r = D.calcularDj1887([slip(10), slip(11), slip(12, { estado: 'BORRADOR' })] as any, [emp], 2026, f);
+  ok('DDJJ 1887: borradores fuera', r.filas[0].sinActualizar.rentaNeta === 2000000 && r.avisos.some(a => a.includes('borrador')));
+  ok('DDJJ 1887: renta actualizada con factor del mes', r.filas[0].rentaNeta === Math.round(1000000 * f[9]! + 1000000 * f[10]!));
+  ok('DDJJ 1887: marca F en el mes de término', r.filas[0].marcas[10] === 'F' && r.filas[0].marcas[9] === 'C' && r.filas[0].marcas[0] === '');
+  const linea = D.archivoDj1887(r.filas).trim().split(';');
+  ok('DDJJ 1887: archivo formato simple (21 campos, RUT sin DV)', linea.length === 21 && linea[0] === '12345678' && linea[1] === '5' && linea[20] === '1');
+  const rcv: any[] = [
+    { tipoRegistro: 'Honorarios', period: '2026-03', rutEmisor: '9.876.543-3', razonSocialEmisor: 'ANA', montoNeto: 100000, montoIva: 15250 },
+    { tipoRegistro: 'Honorarios', period: '2026-04', rutEmisor: '9.876.543-3', razonSocialEmisor: 'ANA', montoNeto: 100000, montoIva: 0 },
+  ];
+  const h = D.calcularDj1879(rcv, 2026, f);
+  ok('DDJJ 1879: retención actualizada y mes marcado', h.filas.length === 1 && h.filas[0].retencionActualizada === Math.round(15250 * f[2]!) && h.filas[0].meses[2] && !h.filas[0].meses[3]);
+}
+
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

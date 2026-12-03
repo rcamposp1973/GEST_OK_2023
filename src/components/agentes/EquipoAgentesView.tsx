@@ -70,10 +70,16 @@ export function pdfRevision(r: ResultadoRevision, hs: HallazgoRevisado[], resume
   d.setFont('helvetica', 'normal'); d.setFontSize(9); d.text(`Período ${nombreMes(r.periodo)}`, W / 2, 37, { align: 'center' });
   const lineas = d.splitTextToSize(resumen, W - 36);
   d.text(lineas, 18, 45);
+  // Filas: cada hallazgo, y una fila "No aplica este mes" por cada tarea que no tuvo nada que revisar (no se omite ninguna).
+  const filas: (HallazgoRevisado | { noAplica: string; descripcion: string })[] = [];
+  r.controles.forEach(c => {
+    const propios = hs.filter(h => h.habilidadId === c.habilidad.id);
+    if (propios.length) filas.push(...propios); else filas.push({ noAplica: c.habilidad.nombre, descripcion: c.habilidad.descripcion });
+  });
   autoTable(d, {
     startY: 47 + lineas.length * 4,
     head: [['Estado', 'Control', 'Cifras', 'Devuelto a']],
-    body: hs.map(h => [
+    body: filas.map(h => 'noAplica' in h ? ['No aplica', `${h.noAplica}\n${h.descripcion}`, '', ''] : [
       ESTILO_ESTADO[h.estado].txt + (h.veredicto ? `\n(${h.veredicto.veredicto === 'CORRECTO' ? 'confirmada' : 'no corresponde'})` : ''),
       `${h.titulo}\n${h.detalle}${h.evidencia.length ? '\n' + h.evidencia.map(e => '• ' + e.ref).join('\n') : ''}`,
       h.cifras.map(c => `${c.etiqueta}: ${valorCifra(c)}`).join('\n'),
@@ -85,7 +91,9 @@ export function pdfRevision(r: ResultadoRevision, hs: HallazgoRevisado[], resume
     columnStyles: { 0: { cellWidth: 22, fontStyle: 'bold' }, 2: { cellWidth: 52 }, 3: { cellWidth: 24 } },
     didParseCell: x => {
       if (x.section !== 'body' || x.column.index !== 0) return;
-      const e = hs[x.row.index]?.estado;
+      const f = filas[x.row.index];
+      const e = f && !('noAplica' in f) ? f.estado : undefined;
+      if (!e) x.cell.styles.textColor = [100, 116, 139];
       if (e === 'DIFERENCIA') x.cell.styles.textColor = [190, 18, 60];
       else if (e === 'OBSERVACION') x.cell.styles.textColor = [180, 83, 9];
       else if (e === 'OK') x.cell.styles.textColor = [4, 120, 87];

@@ -1483,6 +1483,11 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     ok('Tributario: depreciación de diciembre sin contabilizar', Rev.ejecutarAgente('tributario', dic).controles.flatMap(c => c.hallazgos).some(h => h.clave === 'cierre.depreciacion|2026-12|anio' && h.estado === 'OBSERVACION'));
     ok('Tributario: depreciación no aplica fuera de diciembre', !hs.some(h => h.habilidadId === 'cierre.depreciacion'));
   }
+  ok('Agentes: sin nada revisado no hay verde', Rev.semaforo([]) === 'AMARILLO');
+  {
+    const vacio = Rev.ejecutarAgente('registro', { periodo: '2026-11', hoy: '2026-12-03', vouchers: [], accounts: [], rcv: [], liquidaciones: [], f29: [], parametrosRcv: null, parametrosF29: null }).controles.flatMap(c => c.hallazgos);
+    ok('Registro: mes sin RCV lo dice (no "todo en verde")', vacio.length === 1 && vacio[0].estado === 'SIN_DATOS' && vacio[0].titulo === 'Sin RCV del mes');
+  }
   ok('Revisor: control con error no detiene la revisión', Rev.ejecutarRevisor({ periodo: '2026-11', hoy: '2026-12-03', vouchers, accounts, rcv, liquidaciones: [], f29: [], parametrosRcv: null, parametrosF29: null }, [{ id: 'roto', version: 1, agente: 'revisor', nombre: 'Roto', descripcion: '', ejecutar: () => { throw new Error('x'); } }]).controles[0].hallazgos[0].estado === 'SIN_DATOS');
 }
 

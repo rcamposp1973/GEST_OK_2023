@@ -29,6 +29,8 @@ export type Semaforo = 'VERDE' | 'AMARILLO' | 'ROJO';
 export const cuentaParaSemaforo = (h: HallazgoRevisado) => h.veredicto?.veredicto !== 'NO_CORRESPONDE';
 
 export function semaforo(hs: HallazgoRevisado[]): Semaforo {
+  // Sin nada revisado no hay verde: faltan datos.
+  if (!hs.length) return 'AMARILLO';
   const vivos = hs.filter(cuentaParaSemaforo);
   if (vivos.some(h => h.estado === 'DIFERENCIA')) return 'ROJO';
   if (vivos.some(h => h.estado === 'OBSERVACION' || h.estado === 'SIN_DATOS')) return 'AMARILLO';

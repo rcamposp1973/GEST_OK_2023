@@ -18,6 +18,7 @@ export const razonadorDeterminista: Razonador = {
     const dif = hs.filter(h => h.estado === 'DIFERENCIA');
     const obs = hs.filter(h => h.estado === 'OBSERVACION');
     const sin = hs.filter(h => h.estado === 'SIN_DATOS');
+    if (!hs.length) return `${titulo}: no hubo nada que revisar. Faltan datos del mes (por ejemplo, el RCV o los comprobantes).`;
     if (!dif.length && !obs.length && !sin.length) return `${titulo}: todo en verde.`;
     const partes = [`${titulo}:`];
     if (dif.length) partes.push(`${dif.length === 1 ? 'una diferencia' : `${dif.length} diferencias`} que corregir antes de aprobar (${dif.map(h => h.titulo).join('; ')}).`);

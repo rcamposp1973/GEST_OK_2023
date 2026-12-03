@@ -30,6 +30,7 @@ const duplicados: Habilidad = {
   id: 'rcv.duplicados', version: 1, agente: 'registro', nombre: 'Documentos duplicados',
   descripcion: 'La misma factura (lado, RUT, tipo y folio) cargada más de una vez, aunque sea en meses distintos.',
   ejecutar(c) {
+    if (!c.rcv.some(d => d.period === c.periodo)) return [{ ...base(duplicados, 'mes', c), estado: 'SIN_DATOS', titulo: 'Sin RCV del mes', detalle: `No hay documentos del RCV en ${nombreMes(c.periodo)}, así que Registro no tiene qué revisar. Si la empresa tuvo movimiento, falta sincronizar el RCV.`, cifras: [], evidencia: [], devolverA: 'registro', modulo: 'rcv' }];
     const r = revisarDuplicados(c.rcv as any, esResumenBoleta as any);
     const delMes = new Set(c.rcv.filter(d => d.period === c.periodo).map(d => claveDte(d)));
     const porId = new Map(c.rcv.map(d => [d.id, d]));

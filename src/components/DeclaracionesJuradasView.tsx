@@ -6,10 +6,10 @@ import {
   Printer, Award, ArrowUpRight
 } from 'lucide-react';
 import { Company, Employee, PayrollSlip, ChartOfAccount, RCVDocument, Voucher } from '../types';
-import * as XLSX from 'xlsx';
 import CertificadosOficialesSiiModal from './CertificadosOficialesSiiModal';
 import CuadraturaRetencionesView from './CuadraturaRetencionesView';
 import { Dj1887Panel, Dj1879Panel, FactoresEditor, useFactores } from './DdjjRentaPaneles';
+import { calcularDj1887, calcularDj1879 } from '../utils/ddjjRenta';
 
 interface DeclaracionesJuradasViewProps {
   studyId?: string;
@@ -38,117 +38,9 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
   const [showCertModal, setShowCertModal] = useState<boolean>(false);
   const [certModalType, setCertModalType] = useState<'CERT_6_SUELDOS' | 'CERT_2_HONORARIOS'>('CERT_6_SUELDOS');
 
-  // =========================================================================
-  // 1. PROCESAMIENTO DJ 1887 (Sueldos y Remuneraciones Art. 42 N° 1)
-  // =========================================================================
-  const dj1887Data = useMemo(() => {
-    return employees.map(emp => {
-      // Filtrar liquidaciones del año comercial seleccionado
-      const empSlips = savedSlips.filter(s => {
-        const pYear = s.period ? parseInt(s.period.split('-')[0], 10) : 0;
-        return pYear === selectedYear && (s.employeeId === emp.id || s.employeeRut === emp.rut);
-      });
-
-      const totalRentasAfectas = empSlips.reduce((sum, s) => sum + (s.rentaAfectaImpuesto || s.totalHaberesImponibles || s.sueldoBaseProporcional || 0), 0);
-      const totalImpuestoUnico = empSlips.reduce((sum, s) => sum + (s.impuestoUnicoSegundaCategoria || 0), 0);
-      const totalLeyesSociales = empSlips.reduce((sum, s) => sum + (s.totalDescuentosPrevisionales || 0), 0);
-      const totalNoGravadas = empSlips.reduce((sum, s) => sum + (s.totalHaberesNoImponibles || (s.asignacionColacion || 0) + (s.asignacionMovilizacion || 0)), 0);
-
-      return {
-        rut: emp.rut,
-        nombre: emp.name || emp.rut,
-        cargo: emp.position || 'Colaborador',
-        mesesTrabajados: empSlips.length || 12,
-        rentasAfectas: totalRentasAfectas,
-        impuestoUnico: totalImpuestoUnico,
-        leyesSociales: totalLeyesSociales,
-        noGravadas: totalNoGravadas,
-        rebajaZonasExtremas: 0
-      };
-    });
-  }, [employees, savedSlips, selectedYear]);
-
-  const totalsDj1887 = useMemo(() => {
-    return dj1887Data.reduce((acc, row) => ({
-      rentasAfectas: acc.rentasAfectas + row.rentasAfectas,
-      impuestoUnico: acc.impuestoUnico + row.impuestoUnico,
-      leyesSociales: acc.leyesSociales + row.leyesSociales,
-      noGravadas: acc.noGravadas + row.noGravadas
-    }), { rentasAfectas: 0, impuestoUnico: 0, leyesSociales: 0, noGravadas: 0 });
-  }, [dj1887Data]);
-
-  // Exportar TXT Estándar SII para DJ 1887
-  const handleExportDJ1887Txt = () => {
-    let txt = `1887;${formatearRut(company.rut)};${selectedYear + 1};${dj1887Data.length}\n`;
-    dj1887Data.forEach((row, idx) => {
-      txt += `${idx + 1};${formatearRut(row.rut)};${row.rentasAfectas};${row.impuestoUnico};${row.leyesSociales};${row.noGravadas}\n`;
-    });
-
-    const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `DJ1887_${company.rut.replace(/[^0-9kK]/g, '')}_AT${selectedYear + 1}.txt`;
-    link.click();
-  };
-
-  // =========================================================================
-  // 2. PROCESAMIENTO DJ 1879 (Retenciones de Honorarios Art. 42 N° 2)
-  // =========================================================================
-  const dj1879Data = useMemo(() => {
-    const honDocs = rcvDocuments.filter(d => {
-      const pYear = d.period ? parseInt(d.period.split('-')[0], 10) : 0;
-      const isHon = d.tipoRegistro === 'Honorarios' || d.tipoDoc === 'BHE' || d.tipoDoc === '900' || d.tipoDoc === '901' || (d.nombreTipoDoc || '').toLowerCase().includes('honorario');
-      return pYear === selectedYear && isHon;
-    });
-
-    const grouped: { [rut: string]: { rut: string; name: string; count: number; bruto: number; retencion: number; retPrestamo: number; liquido: number } } = {};
-
-    honDocs.forEach(d => {
-      const rut = (d.rutEmisor || 'SIN_RUT').trim();
-      const name = d.razonSocialEmisor || 'Profesional Independiente';
-      const bruto = d.montoTotal || d.montoExento || d.montoNeto || 0;
-      const ret = d.montoRetencion || 0;
-      const prestamo = (d as any).montoRetencionPrestamo || 0;
-      const liq = d.montoLiquido || Math.max(0, bruto - ret - prestamo);
-
-      if (!grouped[rut]) {
-        grouped[rut] = { rut, name, count: 0, bruto: 0, retencion: 0, retPrestamo: 0, liquido: 0 };
-      }
-      grouped[rut].count += 1;
-      grouped[rut].bruto += bruto;
-      grouped[rut].retencion += ret;
-      grouped[rut].retPrestamo += prestamo;
-      grouped[rut].liquido += liq;
-    });
-
-    return Object.values(grouped);
-  }, [rcvDocuments, selectedYear]);
-
-  const totalsDj1879 = useMemo(() => {
-    return dj1879Data.reduce((acc, row) => ({
-      count: acc.count + row.count,
-      bruto: acc.bruto + row.bruto,
-      retencion: acc.retencion + row.retencion,
-      retPrestamo: acc.retPrestamo + row.retPrestamo,
-      liquido: acc.liquido + row.liquido
-    }), { count: 0, bruto: 0, retencion: 0, retPrestamo: 0, liquido: 0 });
-  }, [dj1879Data]);
-
-  // Exportar TXT Estándar SII para DJ 1879
-  const handleExportDJ1879Txt = () => {
-    let txt = `1879;${formatearRut(company.rut)};${selectedYear + 1};${dj1879Data.length}\n`;
-    dj1879Data.forEach((row, idx) => {
-      txt += `${idx + 1};${formatearRut(row.rut)};${row.bruto};${row.retencion};${row.retPrestamo};${row.liquido}\n`;
-    });
-
-    const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `DJ1879_${company.rut.replace(/[^0-9kK]/g, '')}_AT${selectedYear + 1}.txt`;
-    link.click();
-  };
+  // Conteos para las pestañas (los cálculos completos están en utils/ddjjRenta)
+  const n1887 = useMemo(() => calcularDj1887(savedSlips, employees, selectedYear, fact.factores).filas.length, [savedSlips, employees, selectedYear, fact.factores]);
+  const n1879 = useMemo(() => calcularDj1879(rcvDocuments, selectedYear, fact.factores).filas.length, [rcvDocuments, selectedYear, fact.factores]);
 
   // Abrir Certificados
   const handleOpenCertificados = (type: 'CERT_6_SUELDOS' | 'CERT_2_HONORARIOS') => {
@@ -207,7 +99,7 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
           <FileText className="w-4 h-4 text-indigo-600" />
           <span>DJ 1887 - Sueldos y Remuneraciones</span>
           <span className="text-[10px] bg-indigo-100 text-indigo-800 px-1.5 py-0.2 rounded-full font-bold">
-            {dj1887Data.length}
+            {n1887}
           </span>
         </button>
 
@@ -220,7 +112,7 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
           <Award className="w-4 h-4 text-amber-600" />
           <span>DJ 1879 - Retenciones de Honorarios</span>
           <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.2 rounded-full font-bold">
-            {dj1879Data.length}
+            {n1879}
           </span>
         </button>
 

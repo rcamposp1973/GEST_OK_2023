@@ -9,6 +9,11 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 ---
 
+## 1.40.1 — 2026-12-03
+- Panel Súper Admin > Datos: "Reglas de seguridad de la base de Producción". Muestra si Producción tiene las reglas al día y las publica con confirmación (incluye la protección que impide guardar claves SII sin cifrar). Guarda las reglas anteriores y permite volver a ellas con un botón.
+
+---
+
 ## 1.40.0 — 2026-12-03
 Paso a producción de V2 (a pedido de Ramón, sin pruebas adicionales; mejoras y cambios se piden en producción).
 - **Base común**: solicitud de asiento (todo comprobante pasa por Finanzas), maestro de RUT, conector SII único con SimpleAPI de respaldo, Previred e indicadores como servicio común, alertas con PDF, inicio ordenado por áreas.

@@ -125,11 +125,12 @@ import { leerDtesXml } from '../src/utils/dteXmlImport';
 import { puedeUsarAgente, puedeAsignarAgente } from '../src/utils/agenteAcceso';
 import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } from '../src/utils/agenteReclasificador';
 {
-  ok('agente: super admin sí',puedeUsarAgente({role:'SUPER_USER',email:'x@y.cl'}));
-  ok('agente piloto: Ramón con estudio contratado sí',puedeUsarAgente({role:'ACCOUNTANT',email:'Campos.Ramon@gmail.com',estudioContrataAgente:true}));
+  // Agentes congelados (utils/agentesCongelados): nadie los usa ni los asigna, ni siquiera el super admin.
+  ok('agentes congelados: super admin no',!puedeUsarAgente({role:'SUPER_USER',email:'x@y.cl'}));
+  ok('agentes congelados: piloto con estudio contratado no',!puedeUsarAgente({role:'ACCOUNTANT',email:'Campos.Ramon@gmail.com',estudioContrataAgente:true}));
   ok('agente piloto: Ramón sin estudio asignado no',!puedeUsarAgente({role:'ACCOUNTANT',email:'campos.ramon@gmail.com'}));
   ok('agente piloto: otro admin de estudio no, aunque tenga el módulo',!puedeUsarAgente({role:'STUDY_ADMIN',email:'otro@estudio.cl',estudioContrataAgente:true,usuarioHabilitado:true}));
-  ok('agente piloto: nadie asigna salvo super admin',puedeAsignarAgente('SUPER_USER',true)&&!puedeAsignarAgente('STUDY_ADMIN',true));
+  ok('agentes congelados: nadie asigna',!puedeAsignarAgente('SUPER_USER',true)&&!puedeAsignarAgente('STUDY_ADMIN',true));
   const cuentas=[{id:'a1',code:'6101',name:'Combustible'},{id:'a2',code:'6205',name:'Movilización'},{id:'a3',code:'1101',name:'Banco'}];
   const L=(acc:any,d:number,c:number,x:any={})=>({accountId:acc.id,accountCode:acc.code,accountName:acc.name,debit:d,credit:c,...x});
   const V=(id:string,n:number,date:string,gloss:string,lines:any[],x:any={})=>({id,voucherNumber:n,date,gloss,lines,status:'Valido',...x});

@@ -2,6 +2,7 @@
 // Para que un agente haga algo nuevo se le agrega una habilidad (ver revisor/controles.ts); el agente no se rehace.
 import type { DefinicionAgente, Habilidad, IdAgente } from './nucleo/tipos';
 import { CONTROLES_REVISOR } from './revisor/controles';
+import { HABILIDADES_TESORERIA } from './tesoreria/controles';
 
 export const EQUIPO: DefinicionAgente[] = [
   {
@@ -10,7 +11,7 @@ export const EQUIPO: DefinicionAgente[] = [
     nuncaHace: ['Contabilizar sin aprobación', 'Crear cuentas o auxiliares', 'Cambiar el período que fija el RCV'],
   },
   {
-    id: 'tesoreria', nombre: 'Tesorería', cargo: 'Analista de tesorería', estado: 'EN_PREPARACION', nivelMaximo: 2,
+    id: 'tesoreria', nombre: 'Tesorería', cargo: 'Analista de tesorería', estado: 'ACTIVO', nivelMaximo: 2,
     responsabilidades: ['Carga cartolas y concilia banco contra mayor', 'Calza cobros y pagos con facturas', 'Mantiene el análisis de cuentas mes a mes', 'Arma saldos de clientes y proveedores'],
     nuncaHace: ['Dar por conciliada una diferencia', 'Inventar el origen de un movimiento', 'Pagar o preparar nóminas de pago'],
   },
@@ -27,7 +28,7 @@ export const EQUIPO: DefinicionAgente[] = [
 ];
 
 /** Todas las habilidades registradas. Agregar una habilidad aquí es la forma de hacer crecer a un agente. */
-export const HABILIDADES: Habilidad[] = [...CONTROLES_REVISOR];
+export const HABILIDADES: Habilidad[] = [...HABILIDADES_TESORERIA, ...CONTROLES_REVISOR];
 
 export const habilidadesDe = (id: IdAgente) => HABILIDADES.filter(h => h.agente === id);
 export const agente = (id: IdAgente) => EQUIPO.find(a => a.id === id)!;

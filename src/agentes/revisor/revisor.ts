@@ -1,6 +1,6 @@
 // REVISOR · Ejecuta los controles de un mes y arma el informe con semáforo.
 // Un control que falla no detiene la revisión: queda como "sin datos" con el motivo.
-import type { ContextoRevision, EstadoHallazgo, Habilidad, Hallazgo } from '../nucleo/tipos';
+import type { ContextoRevision, EstadoHallazgo, Habilidad, Hallazgo, IdAgente } from '../nucleo/tipos';
 import { verificarHallazgos } from '../nucleo/verificador';
 import type { HallazgoRevisado } from '../nucleo/aprendizaje';
 import { habilidadesDe } from '../equipo';
@@ -19,6 +19,9 @@ export function ejecutarRevisor(c: ContextoRevision, habilidades: Habilidad[] = 
   });
   return { periodo: c.periodo, controles };
 }
+
+/** Corre las habilidades de cualquier agente del equipo (mismo motor, misma verificación). */
+export const ejecutarAgente = (id: IdAgente, c: ContextoRevision) => ejecutarRevisor(c, habilidadesDe(id));
 
 export type Semaforo = 'VERDE' | 'AMARILLO' | 'ROJO';
 

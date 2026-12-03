@@ -8,9 +8,9 @@ import { cuadratura1879, cuadratura1887 } from '../../utils/cuadraturaRetencione
 import { cuentasSinRubro } from '../../utils/ifrsClassification';
 import { resumenCuentas } from '../../utils/analisisMensual';
 
-const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-export const nombreMes = (p: string) => `${MESES[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}`;
-const pesos = (n: number) => (n < 0 ? '-$' : '$') + Math.abs(Math.round(n)).toLocaleString('es-CL');
+import { mesSolo, nombreMes, pesos } from '../nucleo/formato';
+import { cuentasBanco, conciliacionDelMes, saldoAlCierre } from '../tesoreria/controles';
+export { nombreMes };
 const TOL = 1; // pesos
 const MAX_EVIDENCIA = 12;
 
@@ -62,7 +62,7 @@ const cuadratura: Habilidad = {
     out.push({
       ...base(cuadratura, 'anio', c), estado: Math.abs(dif) > TOL ? 'DIFERENCIA' : 'OK',
       titulo: Math.abs(dif) > TOL ? `El libro del año no cuadra por ${pesos(dif)}` : 'Libro del año cuadrado',
-      detalle: `Suma de comprobantes válidos de enero a ${MESES[Number(c.periodo.slice(5, 7)) - 1]} ${anio}.`,
+      detalle: `Suma de comprobantes válidos de enero a ${mesSolo(c.periodo)} ${anio}.`,
       cifras: [{ etiqueta: 'Total debe', valor: Math.round(debe), fuente: 'Libro diario' }, { etiqueta: 'Total haber', valor: Math.round(haber), fuente: 'Libro diario' }],
       evidencia: [], devolverA: 'registro', modulo: 'libroDiario',
     });
@@ -255,4 +255,35 @@ const compuestos: Habilidad = {
   },
 };
 
-export const CONTROLES_REVISOR: Habilidad[] = [cuadratura, rcvPendiente, ivaLibros, ivaF29, remuneraciones, ret1887, ret1879, rubros, compuestos];
+// 10 · Banco contra mayor -------------------------------------------------------------------------------------
+const bancoMayor: Habilidad = {
+  id: 'banco.mayor', version: 1, agente: 'revisor', nombre: 'Banco contra mayor',
+  descripcion: 'Cada banco tiene su conciliación del mes cuadrada y el mayor no cambió después de conciliar.',
+  ejecutar(c) {
+    if (!c.conciliaciones) return [{ ...base(bancoMayor, 'todas', c), estado: 'SIN_DATOS', titulo: 'No se pudieron leer las conciliaciones', detalle: 'Faltan las conciliaciones bancarias de la empresa.', cifras: [], evidencia: [], devolverA: 'tesoreria', modulo: 'conciliacionBancaria' }];
+    const out: Hallazgo[] = [];
+    for (const cta of cuentasBanco(c)) {
+      const r = conciliacionDelMes(c, cta);
+      const libro = saldoAlCierre(c, cta);
+      const ev: Evidencia[] = [{ tipo: 'CUENTA', ref: `Conciliación ${cta.code} ${cta.name} de ${nombreMes(c.periodo)}`, modulo: 'conciliacionBancaria' }];
+      if (!r) {
+        const mov = delPeriodo(c).some(v => (v.lines || []).some((l: any) => l.accountId === cta.id));
+        if (!mov && !libro) continue;
+        out.push({ ...base(bancoMayor, cta.id, c), estado: 'OBSERVACION', titulo: `${cta.name}: sin conciliación del mes`, detalle: 'El banco tiene saldo o movimiento y no está conciliado.', cifras: [{ etiqueta: 'Saldo en libros', valor: libro, fuente: `Mayor cuenta ${cta.code}` }], evidencia: [{ tipo: 'CUENTA', ref: `Cuenta ${cta.code} ${cta.name}`, modulo: 'conciliacionBancaria' }], devolverA: 'tesoreria', modulo: 'conciliacionBancaria' });
+        continue;
+      }
+      const dif = Math.round(Number(r.difference) || 0);
+      const guardado = Math.round(Number(r.bookFinalBalance) || 0);
+      if (r.status === 'Descuadrado' || Math.abs(dif) > TOL) {
+        out.push({ ...base(bancoMayor, cta.id, c), estado: 'DIFERENCIA', titulo: `${cta.name}: conciliación descuadrada en ${pesos(dif)}`, detalle: 'La diferencia de la conciliación debe quedar en cero o explicada antes de cerrar el mes.', cifras: [{ etiqueta: 'Saldo cartola', valor: Math.round(Number(r.bankFinalBalance) || 0), fuente: 'Cartola del mes' }, { etiqueta: 'Saldo libros al conciliar', valor: guardado, fuente: 'Conciliación guardada' }, { etiqueta: 'Diferencia', valor: dif, fuente: 'Conciliación guardada' }], evidencia: ev, devolverA: 'tesoreria', modulo: 'conciliacionBancaria' });
+      } else if (Math.abs(libro - guardado) > TOL) {
+        out.push({ ...base(bancoMayor, cta.id, c), estado: 'OBSERVACION', titulo: `${cta.name}: el mayor cambió después de conciliar`, detalle: 'Se agregó, modificó o anuló un movimiento del banco después de guardar la conciliación. Vuelve a conciliar el mes.', cifras: [{ etiqueta: 'Saldo libros al conciliar', valor: guardado, fuente: 'Conciliación guardada' }, { etiqueta: 'Saldo libros hoy', valor: libro, fuente: `Mayor cuenta ${cta.code}` }], evidencia: ev, devolverA: 'tesoreria', modulo: 'conciliacionBancaria' });
+      } else {
+        out.push({ ...base(bancoMayor, cta.id, c), estado: 'OK', titulo: `${cta.name}: conciliado`, detalle: r.cerrada ? 'Conciliación cuadrada y cerrada.' : 'Conciliación cuadrada.', cifras: [{ etiqueta: 'Saldo libros', valor: libro, fuente: `Mayor cuenta ${cta.code}` }], evidencia: ev, devolverA: 'tesoreria', modulo: 'conciliacionBancaria' });
+      }
+    }
+    return out;
+  },
+};
+
+export const CONTROLES_REVISOR: Habilidad[] = [cuadratura, rcvPendiente, ivaLibros, ivaF29, bancoMayor, remuneraciones, ret1887, ret1879, rubros, compuestos];

@@ -1407,6 +1407,32 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const s2 = sinParam.controles.flatMap(c => c.hallazgos);
   ok('Revisor: sin cuenta de IVA dice qué falta (no supone)', s2.find(h => h.clave === 'iva.rcv_libros|2026-11|debito')?.estado === 'SIN_DATOS');
   ok('Revisor: sin F29 guardado lo observa', s2.find(h => h.clave === 'iva.rcv_f29|2026-11|existe')?.estado === 'OBSERVACION');
+  {
+    const T = await import('../src/agentes/tesoreria/controles');
+    const accsT = [{ id: 'B', code: '1-1-01-02', name: 'Banco Santander', isImputable: true, requiereConciliacionBancaria: true }, { id: 'CL', code: '1-1-04', name: 'Clientes', isImputable: true }, { id: 'V', code: '3-1-01', name: 'Ventas', isImputable: true }];
+    const vT = [
+      { id: 'v1', voucherNumber: 10, period: '2026-07', date: '2026-07-10', status: 'Valido', lines: [{ accountId: 'CL', debit: 50000, credit: 0, auxiliaryRut: '1-9', auxiliaryName: 'Ana', documentRef: '100' }, { accountId: 'V', debit: 0, credit: 50000 }] },
+      { id: 'v2', voucherNumber: 11, period: '2026-11', date: '2026-11-05', status: 'Valido', lines: [{ accountId: 'CL', debit: 70000, credit: 0, auxiliaryRut: '2-7', auxiliaryName: 'Beto', documentRef: '200' }, { accountId: 'V', debit: 0, credit: 70000 }] },
+      { id: 'v3', voucherNumber: 12, period: '2026-11', date: '2026-11-20', status: 'Valido', lines: [{ accountId: 'B', debit: 70000, credit: 0 }, { accountId: 'CL', debit: 0, credit: 70000, auxiliaryRut: '2-7', auxiliaryName: 'Beto' }] },
+      { id: 'v4', voucherNumber: 13, period: '2026-11', date: '2026-11-21', status: 'Valido', lines: [{ accountId: 'B', debit: 5000, credit: 0 }, { accountId: 'CL', debit: 0, credit: 5000, auxiliaryRut: '3-5', auxiliaryName: 'Caro' }] },
+    ];
+    const conc = [{ id: 'B_2026-11', period: '2026-11', bankAccountId: 'B', bankAccountCode: '1-1-01-02', bankFinalBalance: 75000, bookFinalBalance: 70000, difference: 0, status: 'Cuadrado', lines: [
+      { date: '2026-11-20', description: 'TRANSF BETO', charge: 0, deposit: 70000, matchedStatus: 'Conciliado' },
+      { date: '2026-11-28', description: 'COMISION', charge: 3000, deposit: 0, matchedStatus: 'Pendiente' },
+    ] }];
+    const ctxT: any = { periodo: '2026-11', hoy: '2026-12-03', vouchers: vT, accounts: accsT, rcv: [], liquidaciones: [], f29: [], parametrosRcv: { defaultCustomerAccountId: 'CL' }, parametrosF29: null, pareos: [], cierresAnalisis: [], conciliaciones: conc };
+    const resT = Rev.ejecutarAgente('tesoreria', ctxT).controles.flatMap(c => c.hallazgos);
+    const pT = (k: string) => resT.find(h => h.clave === k);
+    ok('Tesorería: cartola con 1 cargo sin explicar ($3.000)', pT('banco.pendientes|2026-11|B')?.estado === 'OBSERVACION' && pT('banco.pendientes|2026-11|B')!.cifras.find(x => x.etiqueta === 'Cargos sin explicar')?.valor === 3000);
+    ok('Tesorería: calce sugerido Beto 70.000 (mismo RUT y monto)', pT('calce.sugerido|2026-11|clientes')?.evidencia[0].ref.includes('N° 11') === true && pT('calce.sugerido|2026-11|clientes')!.evidencia[0].ref.includes('N° 12'));
+    ok('Tesorería: partida de Ana con más de 90 días', pT('saldos.auxiliares|2026-11|clientes|antiguas')?.cifras[1].valor === 50000);
+    ok('Tesorería: Caro con saldo al revés', pT('saldos.auxiliares|2026-11|clientes|reves')?.evidencia[0].ref.includes('Caro') === true);
+    ok('Tesorería: falta cuenta de proveedores = sin datos', pT('saldos.auxiliares|2026-11|proveedores')?.estado === 'SIN_DATOS');
+    const rv = Rev.ejecutarRevisor(ctxT).controles.flatMap(c => c.hallazgos).find(h => h.clave === 'banco.mayor|2026-11|B');
+    ok('Revisor: banco cuadrado pero el mayor cambió después de conciliar (70.000 → 75.000)', rv?.estado === 'OBSERVACION' && rv.cifras.some(x => x.valor === 75000));
+    ok('Tesorería: dos parejas posibles no se sugieren (ambiguo)', T.calcesPosibles([
+      { auxiliaryRut: '1', debit: 10, credit: 0 } as any, { auxiliaryRut: '1', debit: 10, credit: 0 } as any, { auxiliaryRut: '1', debit: 0, credit: 10 } as any]).length === 0);
+  }
   ok('Revisor: control con error no detiene la revisión', Rev.ejecutarRevisor({ periodo: '2026-11', hoy: '2026-12-03', vouchers, accounts, rcv, liquidaciones: [], f29: [], parametrosRcv: null, parametrosF29: null }, [{ id: 'roto', version: 1, agente: 'revisor', nombre: 'Roto', descripcion: '', ejecutar: () => { throw new Error('x'); } }]).controles[0].hallazgos[0].estado === 'SIN_DATOS');
 }
 

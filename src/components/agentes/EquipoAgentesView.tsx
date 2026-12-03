@@ -5,16 +5,16 @@ import autoTable from 'jspdf-autotable';
 import { ShieldCheck, Play, Download, ChevronDown, ChevronRight, Check, X, Users } from 'lucide-react';
 import { db } from '../../lib/firebase';
 import type { Company } from '../../types';
-import { EQUIPO, habilidadesDe } from '../../agentes/equipo';
+import { EQUIPO, HABILIDADES, habilidadesDe } from '../../agentes/equipo';
 import type { Cifra, EstadoHallazgo, IdAgente } from '../../agentes/nucleo/tipos';
 import { aplicarVeredictos, firmaHallazgo, idVeredicto, precisionPorHabilidad, type HallazgoRevisado, type Veredicto } from '../../agentes/nucleo/aprendizaje';
 import { razonadorDeterminista, resumirVerificado } from '../../agentes/nucleo/razonador';
-import { conteo, ejecutarRevisor, semaforo, type ResultadoRevision, type Semaforo } from '../../agentes/revisor/revisor';
+import { conteo, ejecutarAgente, semaforo, type ResultadoRevision, type Semaforo } from '../../agentes/revisor/revisor';
 import { nombreMes } from '../../agentes/revisor/controles';
 import { formatearRut } from '../../utils/rutFormato';
 
-// EQUIPO DE AGENTES · Pantalla del equipo y del Revisor (el primero en operar).
-// El Revisor solo lee: corre controles fijos, entrega un informe con semáforo y devuelve cada observación
+// EQUIPO DE AGENTES · Pantalla del equipo. Cada agente activo tiene su panel con el mismo motor y la misma verificación.
+// Revisor: corre controles fijos, entrega un informe con semáforo y devuelve cada observación
 // a quien preparó ese trabajo. No corrige, no aprueba y no oculta nada.
 
 interface Props {
@@ -34,6 +34,10 @@ const hoySantiago = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/
 const mesAnterior = (hoy: string) => { const y = +hoy.slice(0, 4), m = +hoy.slice(5, 7); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
 const valorCifra = (c: Cifra) => c.cantidad ? Math.round(c.valor).toLocaleString('es-CL') : (c.valor < 0 ? '-$' : '$') + Math.abs(Math.round(c.valor)).toLocaleString('es-CL');
 const fechaHora = (iso: string, conHora = true) => { try { return new Date(iso).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: 'numeric', ...(conHora ? { hour: '2-digit', minute: '2-digit' } : {}) }); } catch { return iso; } };
+const PANEL: Partial<Record<IdAgente, { boton: string; corriendo: string; desc: string; pdf: string; archivo: string }>> = {
+  revisor: { boton: 'Revisar el mes', corriendo: 'Revisando…', pdf: 'INFORME DE REVISIÓN', archivo: 'Revision', desc: 'Revisa el mes con controles fijos. Solo lee: no cambia ningún dato. Lo que falte lo informa como "sin datos" en vez de suponer.' },
+  tesoreria: { boton: 'Preparar el mes', corriendo: 'Preparando…', pdf: 'TESORERÍA: PENDIENTES Y PROPUESTAS', archivo: 'Tesoreria', desc: 'Prepara el trabajo de tesorería: movimientos de cartola sin explicar, saldos de clientes y proveedores, y calces sugeridos. Propone; los calces y conciliaciones los confirma una persona en su módulo.' },
+};
 const NOMBRE_AGENTE: Record<IdAgente, string> = { registro: 'Registro', tesoreria: 'Tesorería', tributario: 'Tributario y cierre', revisor: 'Revisor' };
 
 const ESTILO_ESTADO: Record<EstadoHallazgo, { txt: string; cls: string }> = {
@@ -55,12 +59,12 @@ function periodosDisponibles(hoy: string): string[] {
   return out;
 }
 
-export function pdfRevision(r: ResultadoRevision, hs: HallazgoRevisado[], resumen: string, empresa: { name?: string; rut?: string }): jsPDF {
+export function pdfRevision(r: ResultadoRevision, hs: HallazgoRevisado[], resumen: string, empresa: { name?: string; rut?: string }, titulo = 'INFORME DE REVISIÓN', agenteNombre = 'Revisor'): jsPDF {
   const d = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
   const W = d.internal.pageSize.getWidth(), H = d.internal.pageSize.getHeight();
   d.setFont('helvetica', 'bold'); d.setFontSize(10); d.text((empresa.name || '').toUpperCase(), 18, 16);
   d.setFont('helvetica', 'normal'); d.setFontSize(8.5); d.text(`RUT ${formatearRut(empresa.rut || '')}`, 18, 20.5);
-  d.setFont('helvetica', 'bold'); d.setFontSize(12); d.text('INFORME DE REVISIÓN', W / 2, 32, { align: 'center' });
+  d.setFont('helvetica', 'bold'); d.setFontSize(12); d.text(titulo, W / 2, 32, { align: 'center' });
   d.setFont('helvetica', 'normal'); d.setFontSize(9); d.text(`Período ${nombreMes(r.periodo)}`, W / 2, 37, { align: 'center' });
   const lineas = d.splitTextToSize(resumen, W - 36);
   d.text(lineas, 18, 45);
@@ -86,7 +90,7 @@ export function pdfRevision(r: ResultadoRevision, hs: HallazgoRevisado[], resume
     },
   });
   const n = d.getNumberOfPages();
-  for (let i = 1; i <= n; i++) { d.setPage(i); d.setFontSize(7); d.setTextColor(150); d.text(`Página ${i} de ${n} · Revisor de Gest_OK · Las cifras salen de los datos de la empresa; el contador aprueba.`, W / 2, H - 8, { align: 'center' }); }
+  for (let i = 1; i <= n; i++) { d.setPage(i); d.setFontSize(7); d.setTextColor(150); d.text(`Página ${i} de ${n} · ${agenteNombre} de Gest_OK · Las cifras salen de los datos de la empresa; el contador aprueba.`, W / 2, H - 8, { align: 'center' }); }
   return d;
 }
 
@@ -103,6 +107,8 @@ export default function EquipoAgentesView(p: Props) {
   const [abiertos, setAbiertos] = useState<Record<string, boolean>>({});
   const [motivo, setMotivo] = useState<Record<string, string>>({});
   const [verEquipo, setVerEquipo] = useState(false);
+  const [agenteSel, setAgenteSel] = useState<IdAgente>('revisor');
+  const panel = PANEL[agenteSel] || PANEL.revisor!;
 
   const base = useMemo(() => p.studyId ? ['studies', p.studyId, 'companies', p.company.id] as const : null, [p.studyId, p.company.id]);
 
@@ -131,29 +137,31 @@ export default function EquipoAgentesView(p: Props) {
     if (!base) { setError('No hay estudio seleccionado.'); return; }
     setCorriendo(true); setError('');
     try {
-      const [f29, pareos, cierres, ver] = await Promise.all([
+      const [f29, pareos, cierres, ver, bancos] = await Promise.all([
         getDocs(collection(db, ...base, 'f29Declarations')),
         getDocs(collection(db, ...base, 'accountMatches')),
         getDocs(collection(db, ...base, 'analisisMensual')),
         getDocs(collection(db, ...base, 'agentesAprendizaje')),
+        getDocs(collection(db, ...base, 'bankReconciliations')),
       ]);
       const vs = ver.docs.map(x => x.data() as Veredicto);
       setVeredictos(vs);
-      const r = ejecutarRevisor({
+      const r = ejecutarAgente(agenteSel, {
         periodo, hoy,
         vouchers: p.vouchers, accounts: p.accounts, rcv: p.rcvDocuments, liquidaciones: p.payrollSlips,
         f29: f29.docs.map(x => x.data()),
         parametrosRcv: p.rcvParams, parametrosF29: (p.company as any).f29AccountParams || null,
         pareos: pareos.docs.map(x => ({ ...(x.data() as any), id: x.id })).filter(m => m.status !== 'DESCALZADO'),
         cierresAnalisis: cierres.docs.map(x => ({ ...(x.data() as any), id: x.id })),
+        conciliaciones: bancos.docs.map(x => ({ ...(x.data() as any), id: x.id })),
       });
       const hs = aplicarVeredictos(r.controles.flatMap(c => c.hallazgos), vs);
-      const res = await resumirVerificado(razonadorDeterminista, hs, nombreMes(periodo));
+      const res = await resumirVerificado(razonadorDeterminista, hs, agenteSel === 'revisor' ? `Revisión de ${nombreMes(periodo)}` : `${NOMBRE_AGENTE[agenteSel]}, ${nombreMes(periodo)}`);
       setResultado(r); setResumen(res.texto);
       setAbiertos(Object.fromEntries(r.controles.map(c => [c.habilidad.id, c.hallazgos.some(h => h.estado !== 'OK')])));
       if (p.puedeRevisar) {
         const registro = {
-          agente: 'revisor', periodo, en: new Date().toISOString(), por: p.usuario, razonador: res.razonador,
+          agente: agenteSel, periodo, en: new Date().toISOString(), por: p.usuario, razonador: res.razonador,
           semaforo: semaforo(hs), conteo: conteo(hs),
           controles: r.controles.map(c => ({ id: c.habilidad.id, version: c.habilidad.version, estados: c.hallazgos.map(h => h.estado) })),
         };
@@ -197,12 +205,17 @@ export default function EquipoAgentesView(p: Props) {
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
           {EQUIPO.map(a => (
-            <div key={a.id} className={`border rounded-xl p-3 ${a.estado === 'ACTIVO' ? 'border-indigo-300 bg-indigo-50/50' : 'border-slate-200 bg-slate-50'}`}>
+            <div key={a.id}
+              role={a.estado === 'ACTIVO' ? 'button' : undefined}
+              tabIndex={a.estado === 'ACTIVO' ? 0 : undefined}
+              onClick={() => { if (a.estado === 'ACTIVO' && a.id !== agenteSel) { setAgenteSel(a.id); setResultado(null); setResumen(''); setError(''); } }}
+              onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && a.estado === 'ACTIVO' && a.id !== agenteSel) { e.preventDefault(); setAgenteSel(a.id); setResultado(null); setResumen(''); setError(''); } }}
+              className={`border rounded-xl p-3 ${a.estado === 'ACTIVO' ? 'cursor-pointer border-indigo-300 bg-indigo-50/50' : 'border-slate-200 bg-slate-50'} ${a.id === agenteSel ? 'ring-2 ring-indigo-500' : ''}`}>
               <div className="flex items-center justify-between gap-1">
                 <span className="text-sm font-bold text-slate-900">{a.nombre}</span>
                 <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${a.estado === 'ACTIVO' ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-600'}`}>{a.estado === 'ACTIVO' ? 'Activo' : 'En preparación'}</span>
               </div>
-              <p className="text-[11px] text-slate-600">{a.cargo} · {habilidadesDe(a.id).length} control(es)</p>
+              <p className="text-[11px] text-slate-600">{a.cargo} · {habilidadesDe(a.id).length} tarea(s)</p>
               {verEquipo && (
                 <div className="mt-2 space-y-1.5 text-[11px]">
                   <ul className="list-disc pl-4 text-slate-700">{a.responsabilidades.map(r => <li key={r}>{r}</li>)}</ul>
@@ -218,20 +231,20 @@ export default function EquipoAgentesView(p: Props) {
       <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-indigo-600" /> Revisor</h3>
-            <p className="text-xs text-slate-600 max-w-3xl">Revisa el mes con {habilidadesDe('revisor').length} controles fijos. Solo lee: no cambia ningún dato. Lo que falte lo informa como "sin datos" en vez de suponer.</p>
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-indigo-600" /> {NOMBRE_AGENTE[agenteSel]}</h3>
+            <p className="text-xs text-slate-600 max-w-3xl">{panel.desc} {habilidadesDe(agenteSel).length} tarea(s).</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <select value={periodo} onChange={e => setPeriodo(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm">
               {periodos.map(x => <option key={x} value={x}>{nombreMes(x)}</option>)}
             </select>
             <button type="button" disabled={corriendo} onClick={revisar} className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50">
-              <Play className="w-3.5 h-3.5" /> {corriendo ? 'Revisando…' : 'Revisar el mes'}
+              <Play className="w-3.5 h-3.5" /> {corriendo ? panel.corriendo : panel.boton}
             </button>
             {resultado && (
               <button type="button" onClick={() => {
                 const rut = (p.company.rut || '').replace(/[^0-9kK]/g, '');
-                pdfRevision(resultado, hallazgos, resumen, { name: p.company.name, rut: p.company.rut }).save(`Revision_${rut}_${resultado.periodo}.pdf`);
+                pdfRevision(resultado, hallazgos, resumen, { name: p.company.name, rut: p.company.rut }, panel.pdf, NOMBRE_AGENTE[agenteSel]).save(`${panel.archivo}_${rut}_${resultado.periodo}.pdf`);
               }} className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold flex items-center gap-1.5">
                 <Download className="w-3.5 h-3.5" /> Descargar informe
               </button>
@@ -315,12 +328,12 @@ export default function EquipoAgentesView(p: Props) {
 
       <div className="grid md:grid-cols-2 gap-4">
         <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <h4 className="text-xs font-bold text-slate-900">Lo que el Revisor aprende de ti</h4>
+          <h4 className="text-xs font-bold text-slate-900">Lo que los agentes aprenden de ti</h4>
           <p className="text-[11px] text-slate-600 mb-2">Precisión de cada control según lo que marcaste. Sirve para mejorar los controles y decidir más adelante qué tareas pueden ganar autonomía.</p>
           {Object.keys(precision).length === 0 ? <p className="text-[11px] text-slate-500">Aún no marcas observaciones.</p> : (
             <table className="w-full text-[11px]"><thead><tr className="text-left text-slate-500"><th>Control</th><th className="text-right">Correctas</th><th className="text-right">No corresponde</th><th className="text-right">Precisión</th></tr></thead>
               <tbody>{Object.entries(precision).map(([id, x]) => (
-                <tr key={id} className="border-t border-slate-100"><td>{habilidadesDe('revisor').find(h => h.id === id)?.nombre || id}</td><td className="text-right">{x.correctas}</td><td className="text-right">{x.noCorresponde}</td><td className="text-right font-bold">{x.precision === null ? '—' : `${x.precision}%`}</td></tr>
+                <tr key={id} className="border-t border-slate-100"><td>{HABILIDADES.find(h => h.id === id)?.nombre || id}</td><td className="text-right">{x.correctas}</td><td className="text-right">{x.noCorresponde}</td><td className="text-right font-bold">{x.precision === null ? '—' : `${x.precision}%`}</td></tr>
               ))}</tbody></table>
           )}
         </div>
@@ -331,7 +344,7 @@ export default function EquipoAgentesView(p: Props) {
             <ul className="space-y-1 text-[11px]">
               {bitacora.map((b, i) => (
                 <li key={i} className="flex flex-wrap gap-2 border-t border-slate-100 pt-1">
-                  <span className="font-semibold">{nombreMes(b.periodo)}</span>
+                  <span className="font-semibold">{NOMBRE_AGENTE[b.agente as IdAgente] || 'Revisor'} · {nombreMes(b.periodo)}</span>
                   <span className={b.semaforo === 'ROJO' ? 'text-rose-700' : b.semaforo === 'AMARILLO' ? 'text-amber-700' : 'text-emerald-700'}>{ESTILO_SEMAFORO[b.semaforo as Semaforo]?.txt || b.semaforo}</span>
                   <span className="text-slate-500">{fechaHora(String(b.en || ''))} · {b.por}</span>
                 </li>

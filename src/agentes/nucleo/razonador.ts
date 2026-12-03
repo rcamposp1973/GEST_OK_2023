@@ -9,17 +9,17 @@ import { verificarTextoContraHallazgos } from './verificador';
 export interface Razonador {
   id: string;
   /** Resumen para el contador, a partir de hallazgos ya verificados. */
-  resumir: (hs: Hallazgo[], periodoTexto: string) => Promise<string>;
+  resumir: (hs: Hallazgo[], titulo: string) => Promise<string>;
 }
 
 export const razonadorDeterminista: Razonador = {
   id: 'determinista-1',
-  resumir: async (hs, periodoTexto) => {
+  resumir: async (hs, titulo) => {
     const dif = hs.filter(h => h.estado === 'DIFERENCIA');
     const obs = hs.filter(h => h.estado === 'OBSERVACION');
     const sin = hs.filter(h => h.estado === 'SIN_DATOS');
-    if (!dif.length && !obs.length && !sin.length) return `Revisión de ${periodoTexto}: todos los controles están en verde.`;
-    const partes = [`Revisión de ${periodoTexto}:`];
+    if (!dif.length && !obs.length && !sin.length) return `${titulo}: todo en verde.`;
+    const partes = [`${titulo}:`];
     if (dif.length) partes.push(`${dif.length === 1 ? 'una diferencia' : `${dif.length} diferencias`} que corregir antes de aprobar (${dif.map(h => h.titulo).join('; ')}).`);
     if (obs.length) partes.push(`${obs.length === 1 ? 'una observación' : `${obs.length} observaciones`} para mirar.`);
     if (sin.length) partes.push(`${sin.length === 1 ? 'un control' : `${sin.length} controles`} sin datos suficientes.`);
@@ -28,13 +28,13 @@ export const razonadorDeterminista: Razonador = {
 };
 
 /** Usa el razonador indicado, pero si su texto no se puede respaldar, vuelve al determinista. */
-export async function resumirVerificado(r: Razonador, hs: Hallazgo[], periodoTexto: string): Promise<{ texto: string; razonador: string; rechazado?: number[] }> {
+export async function resumirVerificado(r: Razonador, hs: Hallazgo[], titulo: string): Promise<{ texto: string; razonador: string; rechazado?: number[] }> {
   try {
-    const texto = await r.resumir(hs, periodoTexto);
+    const texto = await r.resumir(hs, titulo);
     const v = verificarTextoContraHallazgos(texto, hs);
     if (v.ok) return { texto, razonador: r.id };
-    return { texto: await razonadorDeterminista.resumir(hs, periodoTexto), razonador: razonadorDeterminista.id, rechazado: v.noRespaldados };
+    return { texto: await razonadorDeterminista.resumir(hs, titulo), razonador: razonadorDeterminista.id, rechazado: v.noRespaldados };
   } catch {
-    return { texto: await razonadorDeterminista.resumir(hs, periodoTexto), razonador: razonadorDeterminista.id };
+    return { texto: await razonadorDeterminista.resumir(hs, titulo), razonador: razonadorDeterminista.id };
   }
 }

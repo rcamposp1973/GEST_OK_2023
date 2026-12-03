@@ -18,7 +18,7 @@ export type NivelAutonomia = 0 | 1 | 2;
 
 /** De dónde sale una cifra o una observación. Si no se puede señalar la fuente, el hallazgo no se publica. */
 export interface Evidencia {
-  tipo: 'COMPROBANTE' | 'RCV' | 'F29' | 'LIQUIDACION' | 'CUENTA' | 'ANALISIS' | 'PARAMETRO';
+  tipo: 'COMPROBANTE' | 'RCV' | 'F29' | 'LIQUIDACION' | 'CUENTA' | 'CARTOLA' | 'ANALISIS' | 'PARAMETRO';
   /** Texto corto que la persona reconoce: "Comprobante N° 125", "Factura 33 folio 4581 de 76.123.456-7". */
   ref: string;
   /** Módulo de Gest_OK donde se revisa. */
@@ -56,6 +56,8 @@ export interface ContextoRevision {
   parametrosRcv: Record<string, any> | null;
   parametrosF29: Record<string, any> | null;
   pareos?: any[];
+  /** Conciliaciones bancarias guardadas (con sus líneas de cartola). */
+  conciliaciones?: any[];
   cierresAnalisis?: any[];
 }
 

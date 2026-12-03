@@ -1,0 +1,81 @@
+// NÚCLEO DE AGENTES · Tipos comunes.
+//
+// Idea central (para que los agentes evolucionen sin rehacerlos):
+//  - Un AGENTE es un cargo (Registro, Tesorería, Tributario y cierre, Revisor). Se define con datos, no con código.
+//  - Una HABILIDAD es una tarea concreta y versionada (un control, una propuesta). Los agentes crecen sumando
+//    habilidades o subiendo su versión; nunca hay que crear un agente nuevo para hacer algo nuevo.
+//  - Un HALLAZGO es lo que entrega una habilidad: estado, cifras con su fuente y evidencia verificable.
+//    Las cifras las calcula el sistema (código probado); un modelo de IA, cuando se use, solo redacta y prioriza,
+//    y su texto se verifica contra estas cifras antes de mostrarse (ver razonador.ts).
+
+export type IdAgente = 'registro' | 'tesoreria' | 'tributario' | 'revisor';
+
+/** Semáforo de un hallazgo. SIN_DATOS = el control no se pudo hacer y dice qué falta (nunca se rellena con supuestos). */
+export type EstadoHallazgo = 'OK' | 'OBSERVACION' | 'DIFERENCIA' | 'SIN_DATOS';
+
+/** Niveles de autonomía: 0 observa, 1 propone borradores, 2 ejecuta lo rutinario con reglas ya aprobadas. */
+export type NivelAutonomia = 0 | 1 | 2;
+
+/** De dónde sale una cifra o una observación. Si no se puede señalar la fuente, el hallazgo no se publica. */
+export interface Evidencia {
+  tipo: 'COMPROBANTE' | 'RCV' | 'F29' | 'LIQUIDACION' | 'CUENTA' | 'ANALISIS' | 'PARAMETRO';
+  /** Texto corto que la persona reconoce: "Comprobante N° 125", "Factura 33 folio 4581 de 76.123.456-7". */
+  ref: string;
+  /** Módulo de Gest_OK donde se revisa. */
+  modulo?: string;
+}
+
+export interface Cifra { etiqueta: string; valor: number; fuente: string; /** true = cantidad (documentos, cuentas); si no, pesos. */ cantidad?: boolean }
+
+export interface Hallazgo {
+  habilidadId: string;
+  habilidadVersion: number;
+  /** Identifica el hallazgo de forma estable (habilidad + período + detalle). Sirve para aprender del contador. */
+  clave: string;
+  estado: EstadoHallazgo;
+  titulo: string;
+  detalle: string;
+  cifras: Cifra[];
+  evidencia: Evidencia[];
+  /** Agente que debe corregir (las observaciones del Revisor vuelven a quien preparó ese trabajo). */
+  devolverA?: IdAgente;
+  /** Módulo donde se resuelve. */
+  modulo?: string;
+}
+
+/** Datos con los que trabaja una habilidad. Todo viene de Gest_OK; nada se inventa. */
+export interface ContextoRevision {
+  periodo: string; // AAAA-MM revisado
+  hoy: string;     // AAAA-MM-DD
+  vouchers: any[];
+  accounts: any[];
+  rcv: any[];
+  liquidaciones: any[];
+  f29: any[];
+  /** Parámetros contables del RCV (cuentas de IVA) y del F29 (impuesto único, retención de honorarios). */
+  parametrosRcv: Record<string, any> | null;
+  parametrosF29: Record<string, any> | null;
+  pareos?: any[];
+  cierresAnalisis?: any[];
+}
+
+export interface Habilidad<C = ContextoRevision> {
+  id: string;
+  version: number;
+  agente: IdAgente;
+  nombre: string;
+  /** Qué revisa, en palabras del contador. */
+  descripcion: string;
+  ejecutar: (c: C) => Hallazgo[];
+}
+
+export interface DefinicionAgente {
+  id: IdAgente;
+  nombre: string;
+  cargo: string;
+  responsabilidades: string[];
+  nuncaHace: string[];
+  /** 'ACTIVO' = disponible; 'EN_PREPARACION' = definido pero aún sin habilidades habilitadas. */
+  estado: 'ACTIVO' | 'EN_PREPARACION';
+  nivelMaximo: NivelAutonomia;
+}

@@ -1356,4 +1356,58 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok('Fase 2: factura desde el cuerpo normaliza datos', f.formaPago === '1' && f.items[0].precio === 11 && f.receptor.giro === '');
 }
 
+// ── Agentes: núcleo (verificador, aprendizaje) y Revisor ──
+{
+  const Ver = await import('../src/agentes/nucleo/verificador');
+  const Apr = await import('../src/agentes/nucleo/aprendizaje');
+  const Raz = await import('../src/agentes/nucleo/razonador');
+  const Rev = await import('../src/agentes/revisor/revisor');
+  const Iva = await import('../src/agentes/revisor/ivaRcv');
+  const h0: any = { habilidadId: 'x', habilidadVersion: 1, clave: 'x|2026-11|a', estado: 'DIFERENCIA', titulo: 'Dif', detalle: 'd', cifras: [{ etiqueta: 'A', valor: 1500.5, fuente: 'RCV' }], evidencia: [] };
+  ok('Agentes: cifra con decimales se rechaza y queda "sin datos"', Ver.verificarHallazgos([h0])[0].estado === 'SIN_DATOS' && Ver.verificarHallazgos([h0])[0].cifras.length === 0);
+  const h1: any = { ...h0, cifras: [{ etiqueta: 'IVA RCV', valor: 190000, fuente: 'RCV' }, { etiqueta: 'IVA libros', valor: 185000, fuente: 'Mayor' }], evidencia: [{ tipo: 'CUENTA', ref: 'Cuenta 1-1-06 IVA' }] };
+  ok('Agentes: hallazgo con fuente pasa', Ver.verificarHallazgos([h1])[0].estado === 'DIFERENCIA');
+  ok('Agentes: texto con cifra inventada se rechaza', !Ver.verificarTextoContraHallazgos('Diferencia de $ 5.000 entre $ 190.000 y $ 187.000', [h1]).ok);
+  ok('Agentes: texto con cifras respaldadas pasa', Ver.verificarTextoContraHallazgos('El RCV dice $ 190.000 y libros $ 185.000', [h1]).ok);
+  const malo = { id: 'ia', resumir: async () => 'Pagarás $ 999.999 de multa' };
+  const r = await Raz.resumirVerificado(malo, [h1], 'noviembre 2026');
+  ok('Agentes: razonador con cifra no respaldada cae al determinista', r.razonador === 'determinista-1' && (r.rechazado || []).includes(999999));
+  const v: any = { clave: h1.clave, habilidadId: 'x', habilidadVersion: 1, firma: Apr.firmaHallazgo(h1), veredicto: 'NO_CORRESPONDE', motivo: 'ajuste aprobado', periodo: '2026-11', por: 'a', en: '2026-12-01' };
+  const ap = Apr.aplicarVeredictos([h1], [v]);
+  ok('Agentes: veredicto "no corresponde" se aplica y no cuenta para el semáforo', ap[0].veredicto?.motivo === 'ajuste aprobado' && Rev.semaforo(ap) === 'VERDE');
+  const h2 = { ...h1, cifras: [{ etiqueta: 'IVA RCV', valor: 190000, fuente: 'RCV' }, { etiqueta: 'IVA libros', valor: 180000, fuente: 'Mayor' }] };
+  ok('Agentes: si cambian las cifras, el veredicto deja de aplicar', !Apr.aplicarVeredictos([h2], [v])[0].veredicto && Rev.semaforo(Apr.aplicarVeredictos([h2], [v])) === 'ROJO');
+  ok('Agentes: precisión entera por control', Apr.precisionPorHabilidad([v, { ...v, clave: 'b', veredicto: 'CORRECTO' }, { ...v, clave: 'c', veredicto: 'CORRECTO' }]).x.precision === 67);
+
+  const rcv = [
+    { period: '2026-11', tipoRegistro: 'Venta', tipoDoc: '33', folio: '1', montoNeto: 100000, montoIva: 19000, montoExento: 0, montoTotal: 119000, estadoContabilizado: true },
+    { period: '2026-11', tipoRegistro: 'Venta', tipoDoc: '61', folio: '2', montoNeto: 10000, montoIva: 1900, montoExento: 0, montoTotal: 11900, estadoContabilizado: true },
+    { period: '2026-11', tipoRegistro: 'Venta', tipoDoc: '34', folio: '3', montoNeto: 0, montoIva: 0, montoExento: 50000, montoTotal: 50000, estadoContabilizado: true },
+    { period: '2026-11', tipoRegistro: 'Compra', tipoDoc: '33', folio: '9', montoNeto: 50000, montoIva: 9500, montoExento: 0, montoTotal: 59500, estadoContabilizado: false, rutEmisor: '1-9', razonSocialEmisor: 'Prov' },
+  ];
+  const iv = Iva.ivaRcvMes(rcv, '2026-11');
+  ok('Revisor: IVA del RCV (débito 19.000 − NC 1.900; crédito 9.500)', iv.debito === 17100 && iv.credito === 9500);
+  const accounts = [{ id: 'D', code: '2-1-05', name: 'IVA Débito Fiscal', isImputable: true }, { id: 'CR', code: '1-1-06', name: 'IVA Crédito Fiscal', isImputable: true }, { id: 'CL', code: '1-1-04', name: 'Clientes', isImputable: true, rubroIFRS: 'OTROS_ING' }];
+  const vouchers = [
+    { voucherNumber: 1, period: '2026-11', date: '2026-11-30', status: 'Valido', lines: [{ accountId: 'CL', debit: 107100, credit: 0 }, { accountId: 'D', debit: 0, credit: 17100 }, { accountId: 'CL', debit: 0, credit: 90000 }] },
+    { voucherNumber: 2, period: '2026-11', date: '2026-11-30', status: 'Valido', lines: [{ accountId: 'CR', debit: 9000, credit: 0 }, { accountId: 'CL', debit: 0, credit: 9000 }] },
+    { voucherNumber: 3, period: '2026-11', date: '2026-11-30', status: 'Valido', lines: [{ accountId: 'CL', debit: 100, credit: 0 }] },
+  ];
+  const res = Rev.ejecutarRevisor({ periodo: '2026-11', hoy: '2026-12-03', vouchers, accounts, rcv, liquidaciones: [], f29: [{ period: '2026-11', status: 'Borrador', debitoFiscal: { totalDebitoFiscal: 17100 }, creditoFiscal: { creditoDelMes: 9500 } }], parametrosRcv: { ivaDebitoAccountId: 'D', ivaCreditoAccountId: 'CR' }, parametrosF29: null, pareos: [], cierresAnalisis: [] });
+  const hs = res.controles.flatMap(c => c.hallazgos);
+  const por = (clave: string) => hs.find(h => h.clave === clave);
+  ok('Revisor: detecta el comprobante descuadrado (N° 3)', por('libro.cuadratura|2026-11|mes')?.estado === 'DIFERENCIA' && por('libro.cuadratura|2026-11|mes')!.evidencia[0].ref === 'Comprobante N° 3');
+  ok('Revisor: libro del año descuadrado en $100', por('libro.cuadratura|2026-11|anio')?.estado === 'DIFERENCIA');
+  ok('Revisor: RCV con 1 documento sin contabilizar', por('rcv.contabilizado|2026-11|mes')?.estado === 'OBSERVACION');
+  ok('Revisor: IVA débito libros = RCV', por('iva.rcv_libros|2026-11|debito')?.estado === 'OK');
+  ok('Revisor: IVA crédito libros 9.000 vs RCV 9.500 = diferencia', por('iva.rcv_libros|2026-11|credito')?.estado === 'DIFERENCIA' && por('iva.rcv_libros|2026-11|credito')!.titulo.includes('-$500'));
+  ok('Revisor: F29 igual al RCV', por('iva.rcv_f29|2026-11|debito')?.estado === 'OK' && por('iva.rcv_f29|2026-11|credito')?.estado === 'OK');
+  ok('Revisor: cuentas usadas sin rubro IFRS', por('ifrs.rubros|2026-11|anio')?.estado === 'OBSERVACION' && por('ifrs.rubros|2026-11|anio')!.cifras[0].valor === 2);
+  const sinParam = Rev.ejecutarRevisor({ periodo: '2026-11', hoy: '2026-12-03', vouchers, accounts, rcv, liquidaciones: [], f29: [], parametrosRcv: null, parametrosF29: null });
+  const s2 = sinParam.controles.flatMap(c => c.hallazgos);
+  ok('Revisor: sin cuenta de IVA dice qué falta (no supone)', s2.find(h => h.clave === 'iva.rcv_libros|2026-11|debito')?.estado === 'SIN_DATOS');
+  ok('Revisor: sin F29 guardado lo observa', s2.find(h => h.clave === 'iva.rcv_f29|2026-11|existe')?.estado === 'OBSERVACION');
+  ok('Revisor: control con error no detiene la revisión', Rev.ejecutarRevisor({ periodo: '2026-11', hoy: '2026-12-03', vouchers, accounts, rcv, liquidaciones: [], f29: [], parametrosRcv: null, parametrosF29: null }, [{ id: 'roto', version: 1, agente: 'revisor', nombre: 'Roto', descripcion: '', ejecutar: () => { throw new Error('x'); } }]).controles[0].hallazgos[0].estado === 'SIN_DATOS');
+}
+
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

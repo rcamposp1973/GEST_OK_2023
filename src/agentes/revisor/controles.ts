@@ -1,0 +1,258 @@
+// REVISOR · Controles fijos (habilidades versionadas).
+// Cada control usa solo datos de Gest_OK y cálculos ya probados. Si le falta un dato, lo dice (SIN_DATOS).
+// Para mejorar un control: se corrige aquí y se sube su versión. La bitácora guarda qué versión revisó cada mes.
+import type { ContextoRevision, Evidencia, Habilidad, Hallazgo } from '../nucleo/tipos';
+import { ivaRcvMes } from './ivaRcv';
+import { ORIGEN_APERTURA, ORIGEN_CIERRE } from '../../utils/cierreAnio';
+import { cuadratura1879, cuadratura1887 } from '../../utils/cuadraturaRetenciones';
+import { cuentasSinRubro } from '../../utils/ifrsClassification';
+import { resumenCuentas } from '../../utils/analisisMensual';
+
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+export const nombreMes = (p: string) => `${MESES[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}`;
+const pesos = (n: number) => (n < 0 ? '-$' : '$') + Math.abs(Math.round(n)).toLocaleString('es-CL');
+const TOL = 1; // pesos
+const MAX_EVIDENCIA = 12;
+
+const validos = (c: ContextoRevision) => c.vouchers.filter(v => v.status !== 'Anulado');
+const delPeriodo = (c: ContextoRevision) => validos(c).filter(v => (v.period || String(v.date || '').slice(0, 7)) === c.periodo);
+const refComprobante = (v: any): Evidencia => ({ tipo: 'COMPROBANTE', ref: `Comprobante N° ${v.voucherNumber}`, modulo: 'vouchers' });
+const refRcv = (d: any): Evidencia => ({ tipo: 'RCV', ref: `${d.tipoRegistro} tipo ${d.tipoDoc} folio ${d.folio} · ${d.razonSocialEmisor || d.rutEmisor || ''}`.trim(), modulo: 'rcv' });
+const cuentaDe = (c: ContextoRevision, id?: string) => (id ? c.accounts.find(a => a.id === id) : undefined);
+
+function base(h: Habilidad, sub: string, c: ContextoRevision): Pick<Hallazgo, 'habilidadId' | 'habilidadVersion' | 'clave'> {
+  return { habilidadId: h.id, habilidadVersion: h.version, clave: `${h.id}|${c.periodo}|${sub}` };
+}
+
+/** Movimiento neto de una cuenta en el mes (debe − haber), sin aperturas, cierres anuales ni la contabilización del F29. */
+function movimientoCuenta(c: ContextoRevision, cuenta: any): number {
+  let s = 0;
+  for (const v of delPeriodo(c)) {
+    if (v.origin === ORIGEN_APERTURA || v.origin === ORIGEN_CIERRE || v.origin === 'F29') continue;
+    for (const l of v.lines || []) if (l.accountId === cuenta.id || (!l.accountId && l.accountCode === cuenta.code)) s += (Number(l.debit) || 0) - (Number(l.credit) || 0);
+  }
+  return Math.round(s);
+}
+
+// 1 · Comprobantes cuadrados -------------------------------------------------------------------------------
+const cuadratura: Habilidad = {
+  id: 'libro.cuadratura', version: 1, agente: 'revisor', nombre: 'Comprobantes cuadrados',
+  descripcion: 'Cada comprobante del mes suma lo mismo al debe y al haber, y el libro del año queda cuadrado hasta el cierre del mes.',
+  ejecutar(c) {
+    const out: Hallazgo[] = [];
+    const mes = delPeriodo(c);
+    if (!mes.length) return [{ ...base(cuadratura, 'mes', c), estado: 'SIN_DATOS', titulo: 'Sin comprobantes en el mes', detalle: `No hay comprobantes válidos en ${nombreMes(c.periodo)}.`, cifras: [], evidencia: [], devolverA: 'registro', modulo: 'vouchers' }];
+    const desc = mes.filter(v => {
+      const d = (v.lines || []).reduce((s: number, l: any) => s + (Number(l.debit) || 0), 0);
+      const h = (v.lines || []).reduce((s: number, l: any) => s + (Number(l.credit) || 0), 0);
+      return Math.abs(Math.round(d) - Math.round(h)) > TOL || v.status === 'Descuadrado';
+    });
+    out.push(desc.length
+      ? { ...base(cuadratura, 'mes', c), estado: 'DIFERENCIA', titulo: `${desc.length} comprobante(s) descuadrado(s) en el mes`, detalle: 'El debe y el haber no suman lo mismo. Corrígelos antes de cerrar el mes.', cifras: [{ cantidad: true, etiqueta: 'Comprobantes descuadrados', valor: desc.length, fuente: 'Comprobantes del mes' }], evidencia: desc.slice(0, MAX_EVIDENCIA).map(refComprobante), devolverA: 'registro', modulo: 'vouchers' }
+      : { ...base(cuadratura, 'mes', c), estado: 'OK', titulo: 'Comprobantes del mes cuadrados', detalle: `${mes.length} comprobante(s) revisado(s).`, cifras: [{ cantidad: true, etiqueta: 'Comprobantes revisados', valor: mes.length, fuente: 'Comprobantes del mes' }], evidencia: [], devolverA: 'registro', modulo: 'vouchers' });
+    // Libro del año hasta el cierre del mes
+    const anio = c.periodo.slice(0, 4);
+    let debe = 0, haber = 0;
+    validos(c).forEach(v => {
+      const p = v.period || String(v.date || '').slice(0, 7);
+      if (!p.startsWith(anio) || p > c.periodo) return;
+      (v.lines || []).forEach((l: any) => { debe += Number(l.debit) || 0; haber += Number(l.credit) || 0; });
+    });
+    const dif = Math.round(debe) - Math.round(haber);
+    out.push({
+      ...base(cuadratura, 'anio', c), estado: Math.abs(dif) > TOL ? 'DIFERENCIA' : 'OK',
+      titulo: Math.abs(dif) > TOL ? `El libro del año no cuadra por ${pesos(dif)}` : 'Libro del año cuadrado',
+      detalle: `Suma de comprobantes válidos de enero a ${MESES[Number(c.periodo.slice(5, 7)) - 1]} ${anio}.`,
+      cifras: [{ etiqueta: 'Total debe', valor: Math.round(debe), fuente: 'Libro diario' }, { etiqueta: 'Total haber', valor: Math.round(haber), fuente: 'Libro diario' }],
+      evidencia: [], devolverA: 'registro', modulo: 'libroDiario',
+    });
+    return out;
+  },
+};
+
+// 2 · RCV contabilizado --------------------------------------------------------------------------------------
+const rcvPendiente: Habilidad = {
+  id: 'rcv.contabilizado', version: 1, agente: 'revisor', nombre: 'RCV contabilizado',
+  descripcion: 'Todos los documentos del RCV del mes (compras, ventas y honorarios) tienen su comprobante.',
+  ejecutar(c) {
+    const docs = c.rcv.filter(d => d.period === c.periodo && ['Compra', 'Venta', 'Honorario', 'Honorarios'].includes(String(d.tipoRegistro)));
+    if (!docs.length) return [{ ...base(rcvPendiente, 'mes', c), estado: 'SIN_DATOS', titulo: 'Sin RCV cargado para el mes', detalle: `No hay documentos del RCV en ${nombreMes(c.periodo)}. Si la empresa tuvo movimiento, falta bajar el RCV.`, cifras: [], evidencia: [], devolverA: 'registro', modulo: 'rcv' }];
+    const pend = docs.filter(d => !d.estadoContabilizado);
+    return [pend.length
+      ? { ...base(rcvPendiente, 'mes', c), estado: 'OBSERVACION', titulo: `${pend.length} de ${docs.length} documento(s) del RCV sin contabilizar`, detalle: 'Sin su comprobante, los libros y el F29 no van a cuadrar con el RCV.', cifras: [{ cantidad: true, etiqueta: 'Sin contabilizar', valor: pend.length, fuente: 'RCV del mes' }, { cantidad: true, etiqueta: 'Documentos del RCV', valor: docs.length, fuente: 'RCV del mes' }], evidencia: pend.slice(0, MAX_EVIDENCIA).map(refRcv), devolverA: 'registro', modulo: 'rcv' }
+      : { ...base(rcvPendiente, 'mes', c), estado: 'OK', titulo: 'RCV del mes contabilizado', detalle: `${docs.length} documento(s) con comprobante.`, cifras: [{ cantidad: true, etiqueta: 'Documentos del RCV', valor: docs.length, fuente: 'RCV del mes' }], evidencia: [], devolverA: 'registro', modulo: 'rcv' }];
+  },
+};
+
+// 3 · IVA del RCV contra libros --------------------------------------------------------------------------------
+const ivaLibros: Habilidad = {
+  id: 'iva.rcv_libros', version: 1, agente: 'revisor', nombre: 'IVA del RCV contra libros',
+  descripcion: 'El IVA débito y crédito del RCV del mes es igual al movimiento de las cuentas de IVA (sin la contabilización del F29).',
+  ejecutar(c) {
+    const iva = ivaRcvMes(c.rcv, c.periodo);
+    const p = { ...(c.parametrosF29 || {}), ...(c.parametrosRcv || {}) };
+    const out: Hallazgo[] = [];
+    const lado = (sub: 'debito' | 'credito', cuentaId: string | undefined, rcvMonto: number, docs: number) => {
+      const nombre = sub === 'debito' ? 'IVA débito' : 'IVA crédito';
+      const cta = cuentaDe(c, cuentaId);
+      if (!cta) { out.push({ ...base(ivaLibros, sub, c), estado: 'SIN_DATOS', titulo: `${nombre}: falta la cuenta`, detalle: `Define la cuenta de ${nombre} fiscal en los parámetros contables del RCV.`, cifras: [], evidencia: [], devolverA: 'registro', modulo: 'rcvParams' }); return; }
+      const mov = movimientoCuenta(c, cta);
+      const libros = sub === 'debito' ? -mov : mov;
+      if (!docs && !libros) return;
+      const dif = libros - rcvMonto;
+      const usoComun = sub === 'credito' && iva.usoComun > 0;
+      const estado = Math.abs(dif) <= TOL ? 'OK' : usoComun ? 'OBSERVACION' : 'DIFERENCIA';
+      out.push({
+        ...base(ivaLibros, sub, c), estado,
+        titulo: estado === 'OK' ? `${nombre}: libros igual al RCV` : `${nombre}: libros difieren del RCV en ${pesos(dif)}`,
+        detalle: estado === 'OK' ? `Cuenta ${cta.code} ${cta.name}.`
+          : usoComun ? `Hay IVA de uso común en el RCV; revisa si la diferencia es la parte no recuperable según el factor de proporcionalidad. Cuenta ${cta.code} ${cta.name}.`
+          : `Lo contabilizado en la cuenta ${cta.code} ${cta.name} no coincide con el RCV, que es lo que manda. Busca documentos contabilizados con otro monto, en otro mes o en otra cuenta.`,
+        cifras: [
+          { etiqueta: `${nombre} según RCV`, valor: rcvMonto, fuente: 'RCV del mes' },
+          { etiqueta: `${nombre} en libros`, valor: libros, fuente: `Mayor cuenta ${cta.code}` },
+          ...(usoComun ? [{ etiqueta: 'IVA uso común en RCV', valor: iva.usoComun, fuente: 'RCV del mes' }] : []),
+        ],
+        evidencia: [{ tipo: 'CUENTA', ref: `Cuenta ${cta.code} ${cta.name}`, modulo: 'libroMayor' }],
+        devolverA: 'registro', modulo: 'libroMayor',
+      });
+    };
+    lado('debito', p.ivaDebitoAccountId, iva.debito, iva.docsVenta);
+    lado('credito', p.ivaCreditoAccountId, iva.credito, iva.docsCompra);
+    return out;
+  },
+};
+
+// 4 · IVA del RCV contra el F29 ---------------------------------------------------------------------------------
+const ivaF29: Habilidad = {
+  id: 'iva.rcv_f29', version: 1, agente: 'revisor', nombre: 'IVA del RCV contra el F29',
+  descripcion: 'El débito y el crédito del F29 guardado en Gest_OK son los del RCV del mes.',
+  ejecutar(c) {
+    const iva = ivaRcvMes(c.rcv, c.periodo);
+    const d = c.f29.find(x => x.period === c.periodo);
+    if (!d) {
+      if (!iva.docsVenta && !iva.docsCompra) return [];
+      return [{ ...base(ivaF29, 'existe', c), estado: 'OBSERVACION', titulo: 'No hay F29 guardado para el mes', detalle: `El RCV de ${nombreMes(c.periodo)} tiene documentos, pero en Gest_OK no hay F29 de ese mes.`, cifras: [{ cantidad: true, etiqueta: 'Documentos del RCV', valor: iva.docsVenta + iva.docsCompra, fuente: 'RCV del mes' }], evidencia: [], devolverA: 'tributario', modulo: 'formulario29' }];
+    }
+    const ev: Evidencia[] = [{ tipo: 'F29', ref: `F29 ${nombreMes(c.periodo)} (${d.status || 'sin estado'})`, modulo: 'formulario29' }];
+    const out: Hallazgo[] = [];
+    const deb = Math.round(Number(d.debitoFiscal?.totalDebitoFiscal) || 0);
+    const difD = deb - iva.debito;
+    out.push({
+      ...base(ivaF29, 'debito', c), estado: Math.abs(difD) <= TOL ? 'OK' : 'DIFERENCIA',
+      titulo: Math.abs(difD) <= TOL ? 'Débito del F29 igual al RCV' : `Débito del F29 difiere del RCV en ${pesos(difD)}`,
+      detalle: Math.abs(difD) <= TOL ? 'Código 538.' : 'El F29 debe salir del RCV. Si hubo un ajuste manual en el F29, debe tener su respaldo.',
+      cifras: [{ etiqueta: 'Débito según RCV', valor: iva.debito, fuente: 'RCV del mes' }, { etiqueta: 'Débito en F29 (538)', valor: deb, fuente: 'F29 guardado' }],
+      evidencia: ev, devolverA: 'tributario', modulo: 'formulario29',
+    });
+    const credMes = d.creditoFiscal?.creditoDelMes;
+    if (credMes === undefined || credMes === null) {
+      out.push({ ...base(ivaF29, 'credito', c), estado: 'SIN_DATOS', titulo: 'Crédito del F29 sin separar del remanente', detalle: 'El F29 guardado es de una versión anterior y no tiene el crédito del mes por separado. Vuelve a guardarlo para revisarlo.', cifras: [], evidencia: ev, devolverA: 'tributario', modulo: 'formulario29' });
+      return out;
+    }
+    const usoComunF29 = Math.round(Number(d.creditoFiscal?.ivaUsoComunRecuperable) || 0);
+    const esperado = iva.credito + usoComunF29;
+    const cred = Math.round(Number(credMes) || 0);
+    const difC = cred - esperado;
+    out.push({
+      ...base(ivaF29, 'credito', c), estado: Math.abs(difC) <= TOL ? 'OK' : 'DIFERENCIA',
+      titulo: Math.abs(difC) <= TOL ? 'Crédito del F29 igual al RCV' : `Crédito del F29 difiere del RCV en ${pesos(difC)}`,
+      detalle: Math.abs(difC) <= TOL ? 'Crédito del mes, sin remanente anterior.' : 'El crédito del mes del F29 (sin remanente) no coincide con el IVA recuperable del RCV más el uso común proporcional. Si hubo un ajuste manual, debe tener su respaldo.',
+      cifras: [
+        { etiqueta: 'Crédito según RCV', valor: iva.credito, fuente: 'RCV del mes' },
+        ...(usoComunF29 ? [{ etiqueta: 'Uso común proporcional', valor: usoComunF29, fuente: 'F29 guardado' }] : []),
+        { etiqueta: 'Crédito del mes en F29', valor: cred, fuente: 'F29 guardado' },
+      ],
+      evidencia: ev, devolverA: 'tributario', modulo: 'formulario29',
+    });
+    return out;
+  },
+};
+
+// 5 · Remuneraciones centralizadas ---------------------------------------------------------------------------
+const remuneraciones: Habilidad = {
+  id: 'sueldos.centralizacion', version: 1, agente: 'revisor', nombre: 'Remuneraciones centralizadas',
+  descripcion: 'Las liquidaciones del mes están aprobadas y centralizadas en un comprobante.',
+  ejecutar(c) {
+    const slips = c.liquidaciones.filter(s => s.period === c.periodo);
+    if (!slips.length) return [];
+    const borr = slips.filter(s => s.estado === 'BORRADOR');
+    const aprob = slips.length - borr.length;
+    const centr = delPeriodo(c).filter(v => v.origin === 'REMUNERACIONES');
+    const out: Hallazgo[] = [];
+    if (borr.length) out.push({ ...base(remuneraciones, 'borradores', c), estado: 'OBSERVACION', titulo: `${borr.length} liquidación(es) en borrador`, detalle: 'Las liquidaciones en borrador no entran a la centralización, a Previred ni a la DJ 1887.', cifras: [{ cantidad: true, etiqueta: 'En borrador', valor: borr.length, fuente: 'Liquidaciones del mes' }], evidencia: borr.slice(0, MAX_EVIDENCIA).map(s => ({ tipo: 'LIQUIDACION' as const, ref: `Liquidación de ${s.employeeName || s.employeeRut}`, modulo: 'liquidaciones' })), devolverA: 'tributario', modulo: 'liquidaciones' });
+    out.push(aprob && !centr.length
+      ? { ...base(remuneraciones, 'centralizacion', c), estado: 'OBSERVACION', titulo: 'Remuneraciones sin centralizar', detalle: `Hay ${aprob} liquidación(es) aprobada(s) y ningún comprobante de remuneraciones en el mes.`, cifras: [{ cantidad: true, etiqueta: 'Liquidaciones aprobadas', valor: aprob, fuente: 'Liquidaciones del mes' }], evidencia: [], devolverA: 'registro', modulo: 'centralizaciones' }
+      : { ...base(remuneraciones, 'centralizacion', c), estado: 'OK', titulo: 'Remuneraciones centralizadas', detalle: centr.length ? centr.map(v => `Comprobante N° ${v.voucherNumber}`).join(', ') : 'Sin liquidaciones aprobadas.', cifras: [{ cantidad: true, etiqueta: 'Liquidaciones aprobadas', valor: aprob, fuente: 'Liquidaciones del mes' }], evidencia: centr.slice(0, MAX_EVIDENCIA).map(refComprobante), devolverA: 'registro', modulo: 'centralizaciones' });
+    return out;
+  },
+};
+
+// 6 y 7 · Retenciones: liquidaciones / boletas vs F29 vs contabilidad ------------------------------------------
+function retencion(h: Habilidad, c: ContextoRevision, tipo: '1887' | '1879'): Hallazgo[] {
+  const anio = Number(c.periodo.slice(0, 4));
+  const cuentaId = tipo === '1887' ? c.parametrosF29?.impuestoUnicoAccountId : c.parametrosF29?.retencionHonorariosAccountId;
+  const cta = cuentaDe(c, cuentaId);
+  const r = tipo === '1887'
+    ? cuadratura1887(anio, c.liquidaciones.filter(s => s.estado !== 'BORRADOR'), c.f29, c.vouchers, cta)
+    : cuadratura1879(anio, c.rcv, c.f29, c.vouchers, cta);
+  const fila = r.filas.find(f => f.periodo === c.periodo);
+  if (!fila || (!fila.origen && !fila.f29 && !fila.contabilidad)) return [];
+  const nombre = tipo === '1887' ? 'Impuesto único' : 'Retención de honorarios';
+  const etiquetaOrigen = tipo === '1887' ? 'Según liquidaciones' : 'Según boletas del RCV';
+  const codigo = tipo === '1887' ? '48' : '151';
+  const cifras = [
+    { etiqueta: etiquetaOrigen, valor: fila.origen, fuente: tipo === '1887' ? 'Liquidaciones aprobadas' : 'RCV del mes' },
+    ...(fila.f29 !== null ? [{ etiqueta: `F29 código ${codigo}`, valor: fila.f29, fuente: 'F29 guardado' }] : []),
+    ...(fila.contabilidad !== null && cta ? [{ etiqueta: `Cuenta ${cta.code}`, valor: fila.contabilidad, fuente: `Mayor cuenta ${cta.code}` }] : []),
+  ];
+  const sinCuenta = !cta ? ` Falta definir la cuenta de ${nombre.toLowerCase()} en los parámetros del F29, por eso no se comparó con la contabilidad.` : '';
+  const estado = fila.faltaF29 ? 'OBSERVACION' : fila.cuadra ? (cta ? 'OK' : 'OBSERVACION') : 'DIFERENCIA';
+  return [{
+    ...base(h, 'mes', c), estado,
+    titulo: fila.faltaF29 ? `${nombre}: no hay F29 guardado` : fila.cuadra ? `${nombre}: cuadra` : `${nombre}: no cuadra`,
+    detalle: (fila.cuadra ? `Origen, F29 y contabilidad coinciden.` : `Una diferencia aquí la observa después el SII al cruzar la DJ ${tipo} con el F29.`) + sinCuenta,
+    cifras, evidencia: [{ tipo: 'F29', ref: `Cuadratura DJ ${tipo} de ${nombreMes(c.periodo)}`, modulo: 'ddjj' }],
+    devolverA: 'tributario', modulo: 'ddjj',
+  }];
+}
+const ret1887: Habilidad = { id: 'retenciones.1887', version: 1, agente: 'revisor', nombre: 'Impuesto único (DJ 1887)', descripcion: 'El impuesto único de las liquidaciones es igual al código 48 del F29 y a lo contabilizado.', ejecutar: c => retencion(ret1887, c, '1887') };
+const ret1879: Habilidad = { id: 'retenciones.1879', version: 1, agente: 'revisor', nombre: 'Retención de honorarios (DJ 1879)', descripcion: 'La retención de las boletas del RCV es igual al código 151 del F29 y a lo contabilizado.', ejecutar: c => retencion(ret1879, c, '1879') };
+
+// 8 · Rubro IFRS de las cuentas usadas ------------------------------------------------------------------------
+const rubros: Habilidad = {
+  id: 'ifrs.rubros', version: 1, agente: 'revisor', nombre: 'Rubro IFRS de las cuentas',
+  descripcion: 'Las cuentas con movimiento en el año tienen su rubro IFRS asignado (si no, los estados usan el sugerido).',
+  ejecutar(c) {
+    const anio = c.periodo.slice(0, 4);
+    const usadas = new Set<string>();
+    validos(c).forEach(v => {
+      const p = v.period || String(v.date || '').slice(0, 7);
+      if (!p.startsWith(anio) || p > c.periodo) return;
+      (v.lines || []).forEach((l: any) => { if ((Number(l.debit) || 0) || (Number(l.credit) || 0)) { if (l.accountId) usadas.add(l.accountId); if (l.accountCode) usadas.add(l.accountCode); } });
+    });
+    const sin = cuentasSinRubro(c.accounts).filter(a => usadas.has(a.id) || usadas.has(a.code));
+    return [sin.length
+      ? { ...base(rubros, 'anio', c), estado: 'OBSERVACION', titulo: `${sin.length} cuenta(s) con movimiento sin rubro IFRS`, detalle: 'Los estados financieros las presentan con el rubro sugerido por el sistema hasta que se asigne.', cifras: [{ cantidad: true, etiqueta: 'Cuentas sin rubro', valor: sin.length, fuente: 'Plan de cuentas' }], evidencia: sin.slice(0, MAX_EVIDENCIA).map(a => ({ tipo: 'CUENTA' as const, ref: `Cuenta ${a.code} ${a.name}`, modulo: 'accounts' })), devolverA: 'tributario', modulo: 'accounts' }
+      : { ...base(rubros, 'anio', c), estado: 'OK', titulo: 'Cuentas con rubro IFRS asignado', detalle: `${usadas.size ? 'Todas las cuentas usadas en el año tienen rubro.' : 'Sin cuentas con movimiento.'}`, cifras: [], evidencia: [], devolverA: 'tributario', modulo: 'accounts' }];
+  },
+};
+
+// 9 · Meses compuestos que cambiaron -------------------------------------------------------------------------
+const compuestos: Habilidad = {
+  id: 'analisis.compuestos', version: 1, agente: 'revisor', nombre: 'Análisis de cuentas: meses compuestos',
+  descripcion: 'Los meses ya compuestos en el análisis de cuentas no cambiaron después de componerlos.',
+  ejecutar(c) {
+    if (!c.cierresAnalisis || !c.pareos) return [{ ...base(compuestos, 'anio', c), estado: 'SIN_DATOS', titulo: 'No se pudo leer el análisis de cuentas', detalle: 'Faltan los calces o los meses compuestos de la empresa.', cifras: [], evidencia: [], devolverA: 'tesoreria', modulo: 'analisisCuentas' }];
+    const anio = Number(c.periodo.slice(0, 4));
+    const conCierre = new Set(c.cierresAnalisis.filter(x => String(x.periodo || '').startsWith(`${anio}-`)).map(x => x.accountId));
+    if (!conCierre.size) return [];
+    const res = resumenCuentas({ vouchers: c.vouchers, matches: c.pareos, accounts: c.accounts.filter(a => conCierre.has(a.id)), cierres: c.cierresAnalisis, anio, hastaMes: Number(c.periodo.slice(5, 7)) });
+    const cambiaron = res.filter(r => r.revisar.length);
+    return [cambiaron.length
+      ? { ...base(compuestos, 'anio', c), estado: 'OBSERVACION', titulo: `${cambiaron.length} cuenta(s) con meses compuestos que cambiaron`, detalle: 'Después de componer el mes se agregó, modificó o anuló un movimiento. Revisa y vuelve a componer.', cifras: [{ cantidad: true, etiqueta: 'Cuentas por revisar', valor: cambiaron.length, fuente: 'Análisis de cuentas' }], evidencia: cambiaron.slice(0, MAX_EVIDENCIA).map(r => ({ tipo: 'ANALISIS' as const, ref: `Cuenta ${r.code} ${r.name}: ${r.revisar.map(nombreMes).join(', ')}`, modulo: 'analisisCuentas' })), devolverA: 'tesoreria', modulo: 'analisisCuentas' }
+      : { ...base(compuestos, 'anio', c), estado: 'OK', titulo: 'Meses compuestos sin cambios', detalle: `${conCierre.size} cuenta(s) con meses compuestos en ${anio}.`, cifras: [{ cantidad: true, etiqueta: 'Cuentas compuestas', valor: conCierre.size, fuente: 'Análisis de cuentas' }], evidencia: [], devolverA: 'tesoreria', modulo: 'analisisCuentas' }];
+  },
+};
+
+export const CONTROLES_REVISOR: Habilidad[] = [cuadratura, rcvPendiente, ivaLibros, ivaF29, remuneraciones, ret1887, ret1879, rubros, compuestos];

@@ -77,6 +77,7 @@ import EstadoCuentaRutPanel from './EstadoCuentaRutPanel';
 import RelacionadasPanel from './RelacionadasPanel';
 import CuentaPersonalView from './CuentaPersonalView';
 import AlertasView from './AlertasView';
+import EquipoAgentesView from './agentes/EquipoAgentesView';
 import RentabilidadProyectosView from './RentabilidadProyectosView';
 import PagoRemuneracionesView from './PagoRemuneracionesView';
 import VitrinaInformesView from './VitrinaInformesView';
@@ -260,7 +261,7 @@ export default function CompanyAccountingDashboard({
       } catch { setUsuarioAgenteHabilitado(false); }
     })();
   }, [studyId, currentUserEmail]);
-  const [activeTab, setActiveTab] = useState<'gestRta' | 'rentaAnual' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'operativaComercial' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'alertas' | 'rentabilidadProyectos' | 'pagoRemuneraciones' | 'presupuesto' | 'vitrinaInformes' | 'consolidacion' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
+  const [activeTab, setActiveTab] = useState<'gestRta' | 'rentaAnual' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'operativaComercial' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'alertas' | 'rentabilidadProyectos' | 'pagoRemuneraciones' | 'presupuesto' | 'vitrinaInformes' | 'equipoAgentes' | 'consolidacion' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
   const [auxSubTab, setAuxSubTab] = useState<'deudores' | 'acreedores'>('deudores');
   const [employeeSubTab, setEmployeeSubTab] = useState<'employees' | 'contracts' | 'attendance' | 'advances' | 'severance' | 'certificates'>('employees');
   const [payrollTab, setPayrollTab] = useState<'NOMINA' | 'LIQUIDACION_INDIVIDUAL' | 'LRD_DT' | 'PREVIRED' | 'PARAMETROS' | 'CONCEPTOS' | 'RELIQUIDACIONES'>('NOMINA');
@@ -10081,6 +10082,20 @@ export default function CompanyAccountingDashboard({
       )}</PestanaViva>}
       {pestanaViva('consolidacion') && <PestanaViva visible={activeTab === 'consolidacion'}>{(
         <ConsolidacionView studyId={studyId} company={company} auxiliares={auxiliaries} />
+      )}</PestanaViva>}
+      {pestanaViva('equipoAgentes') && <PestanaViva visible={activeTab === 'equipoAgentes'}>{(
+        <EquipoAgentesView
+          studyId={studyId}
+          company={company}
+          vouchers={vouchers}
+          accounts={accounts}
+          rcvDocuments={rcvDocuments}
+          payrollSlips={payrollSlips}
+          rcvParams={rcvParams as any}
+          puedeRevisar={currentUserRole === UserRole.SUPER_USER || currentUserRole === UserRole.STUDY_ADMIN || currentUserRole === UserRole.ACCOUNTANT}
+          usuario={currentUserEmail || ''}
+          onAbrirModulo={(m) => handleOpenModuleInTab(m as any)}
+        />
       )}</PestanaViva>}
       {pestanaViva('vitrinaInformes') && <PestanaViva visible={activeTab === 'vitrinaInformes'}>{(
         <VitrinaInformesView

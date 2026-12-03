@@ -533,6 +533,15 @@ const CATALOGO_COMPLETO: CockpitModuleItem[] = [
     description: 'Suma de las empresas del grupo con eliminación de saldos y operaciones entre ellas (NIIF 10)'
   },
   {
+    id: 'equipoAgentes',
+    label: 'Equipo de Agentes',
+    shortLabel: 'Agentes',
+    category: 'FINANZAS',
+    icon: ShieldCheck,
+    colorScheme: 'indigo',
+    description: 'Registro, Tesorería, Tributario y Revisor: preparan y revisan con evidencia; el contador aprueba. Hoy opera el Revisor.'
+  },
+  {
     id: 'vitrinaInformes',
     label: 'Vitrina de Informes',
     shortLabel: 'Vitrina',

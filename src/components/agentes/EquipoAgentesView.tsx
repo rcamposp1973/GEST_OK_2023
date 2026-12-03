@@ -1,0 +1,345 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { collection, doc, getDocs, limit, orderBy, query, setDoc, addDoc } from 'firebase/firestore';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import { ShieldCheck, Play, Download, ChevronDown, ChevronRight, Check, X, Users } from 'lucide-react';
+import { db } from '../../lib/firebase';
+import type { Company } from '../../types';
+import { EQUIPO, habilidadesDe } from '../../agentes/equipo';
+import type { Cifra, EstadoHallazgo, IdAgente } from '../../agentes/nucleo/tipos';
+import { aplicarVeredictos, firmaHallazgo, idVeredicto, precisionPorHabilidad, type HallazgoRevisado, type Veredicto } from '../../agentes/nucleo/aprendizaje';
+import { razonadorDeterminista, resumirVerificado } from '../../agentes/nucleo/razonador';
+import { conteo, ejecutarRevisor, semaforo, type ResultadoRevision, type Semaforo } from '../../agentes/revisor/revisor';
+import { nombreMes } from '../../agentes/revisor/controles';
+import { formatearRut } from '../../utils/rutFormato';
+
+// EQUIPO DE AGENTES · Pantalla del equipo y del Revisor (el primero en operar).
+// El Revisor solo lee: corre controles fijos, entrega un informe con semáforo y devuelve cada observación
+// a quien preparó ese trabajo. No corrige, no aprueba y no oculta nada.
+
+interface Props {
+  studyId: string;
+  company: Company;
+  vouchers: any[];
+  accounts: any[];
+  rcvDocuments: any[];
+  payrollSlips: any[];
+  rcvParams: Record<string, any> | null;
+  puedeRevisar: boolean;
+  usuario: string;
+  onAbrirModulo: (m: string) => void;
+}
+
+const hoySantiago = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const mesAnterior = (hoy: string) => { const y = +hoy.slice(0, 4), m = +hoy.slice(5, 7); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
+const valorCifra = (c: Cifra) => c.cantidad ? Math.round(c.valor).toLocaleString('es-CL') : (c.valor < 0 ? '-$' : '$') + Math.abs(Math.round(c.valor)).toLocaleString('es-CL');
+const fechaHora = (iso: string, conHora = true) => { try { return new Date(iso).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: 'numeric', ...(conHora ? { hour: '2-digit', minute: '2-digit' } : {}) }); } catch { return iso; } };
+const NOMBRE_AGENTE: Record<IdAgente, string> = { registro: 'Registro', tesoreria: 'Tesorería', tributario: 'Tributario y cierre', revisor: 'Revisor' };
+
+const ESTILO_ESTADO: Record<EstadoHallazgo, { txt: string; cls: string }> = {
+  OK: { txt: 'Bien', cls: 'bg-emerald-100 text-emerald-800' },
+  OBSERVACION: { txt: 'Observación', cls: 'bg-amber-100 text-amber-900' },
+  DIFERENCIA: { txt: 'Diferencia', cls: 'bg-rose-100 text-rose-800' },
+  SIN_DATOS: { txt: 'Sin datos', cls: 'bg-slate-200 text-slate-700' },
+};
+const ESTILO_SEMAFORO: Record<Semaforo, { txt: string; cls: string }> = {
+  VERDE: { txt: 'Todo en verde', cls: 'bg-emerald-50 border-emerald-200 text-emerald-900' },
+  AMARILLO: { txt: 'Hay observaciones para mirar', cls: 'bg-amber-50 border-amber-200 text-amber-900' },
+  ROJO: { txt: 'Hay diferencias que corregir antes de aprobar', cls: 'bg-rose-50 border-rose-200 text-rose-900' },
+};
+
+function periodosDisponibles(hoy: string): string[] {
+  const out: string[] = [];
+  let y = +hoy.slice(0, 4), m = +hoy.slice(5, 7);
+  for (let i = 0; i < 24; i++) { out.push(`${y}-${String(m).padStart(2, '0')}`); m--; if (!m) { m = 12; y--; } }
+  return out;
+}
+
+export function pdfRevision(r: ResultadoRevision, hs: HallazgoRevisado[], resumen: string, empresa: { name?: string; rut?: string }): jsPDF {
+  const d = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+  const W = d.internal.pageSize.getWidth(), H = d.internal.pageSize.getHeight();
+  d.setFont('helvetica', 'bold'); d.setFontSize(10); d.text((empresa.name || '').toUpperCase(), 18, 16);
+  d.setFont('helvetica', 'normal'); d.setFontSize(8.5); d.text(`RUT ${formatearRut(empresa.rut || '')}`, 18, 20.5);
+  d.setFont('helvetica', 'bold'); d.setFontSize(12); d.text('INFORME DE REVISIÓN', W / 2, 32, { align: 'center' });
+  d.setFont('helvetica', 'normal'); d.setFontSize(9); d.text(`Período ${nombreMes(r.periodo)}`, W / 2, 37, { align: 'center' });
+  const lineas = d.splitTextToSize(resumen, W - 36);
+  d.text(lineas, 18, 45);
+  autoTable(d, {
+    startY: 47 + lineas.length * 4,
+    head: [['Estado', 'Control', 'Cifras', 'Devuelto a']],
+    body: hs.map(h => [
+      ESTILO_ESTADO[h.estado].txt + (h.veredicto ? `\n(${h.veredicto.veredicto === 'CORRECTO' ? 'confirmada' : 'no corresponde'})` : ''),
+      `${h.titulo}\n${h.detalle}${h.evidencia.length ? '\n' + h.evidencia.map(e => '• ' + e.ref).join('\n') : ''}`,
+      h.cifras.map(c => `${c.etiqueta}: ${valorCifra(c)}`).join('\n'),
+      h.devolverA ? NOMBRE_AGENTE[h.devolverA] : '',
+    ]),
+    theme: 'grid', margin: { left: 18, right: 18, bottom: 18 },
+    styles: { font: 'helvetica', fontSize: 7.8, cellPadding: 1.6, valign: 'top' },
+    headStyles: { fillColor: [30, 41, 59], textColor: 255 },
+    columnStyles: { 0: { cellWidth: 22, fontStyle: 'bold' }, 2: { cellWidth: 52 }, 3: { cellWidth: 24 } },
+    didParseCell: x => {
+      if (x.section !== 'body' || x.column.index !== 0) return;
+      const e = hs[x.row.index]?.estado;
+      if (e === 'DIFERENCIA') x.cell.styles.textColor = [190, 18, 60];
+      else if (e === 'OBSERVACION') x.cell.styles.textColor = [180, 83, 9];
+      else if (e === 'OK') x.cell.styles.textColor = [4, 120, 87];
+    },
+  });
+  const n = d.getNumberOfPages();
+  for (let i = 1; i <= n; i++) { d.setPage(i); d.setFontSize(7); d.setTextColor(150); d.text(`Página ${i} de ${n} · Revisor de Gest_OK · Las cifras salen de los datos de la empresa; el contador aprueba.`, W / 2, H - 8, { align: 'center' }); }
+  return d;
+}
+
+export default function EquipoAgentesView(p: Props) {
+  const hoy = useMemo(hoySantiago, []);
+  const periodos = useMemo(() => periodosDisponibles(hoy), [hoy]);
+  const [periodo, setPeriodo] = useState(() => mesAnterior(hoy));
+  const [corriendo, setCorriendo] = useState(false);
+  const [error, setError] = useState('');
+  const [resultado, setResultado] = useState<ResultadoRevision | null>(null);
+  const [resumen, setResumen] = useState('');
+  const [veredictos, setVeredictos] = useState<Veredicto[]>([]);
+  const [bitacora, setBitacora] = useState<any[]>([]);
+  const [abiertos, setAbiertos] = useState<Record<string, boolean>>({});
+  const [motivo, setMotivo] = useState<Record<string, string>>({});
+  const [verEquipo, setVerEquipo] = useState(false);
+
+  const base = useMemo(() => p.studyId ? ['studies', p.studyId, 'companies', p.company.id] as const : null, [p.studyId, p.company.id]);
+
+  useEffect(() => {
+    if (!base) return;
+    let vivo = true;
+    Promise.all([
+      getDocs(collection(db, ...base, 'agentesAprendizaje')),
+      getDocs(query(collection(db, ...base, 'agentesBitacora'), orderBy('en', 'desc'), limit(12))),
+    ]).then(([v, b]) => {
+      if (!vivo) return;
+      setVeredictos(v.docs.map(x => x.data() as Veredicto));
+      setBitacora(b.docs.map(x => x.data()));
+    }).catch(() => {});
+    return () => { vivo = false; };
+  }, [base]);
+
+  const hallazgos: HallazgoRevisado[] = useMemo(
+    () => resultado ? aplicarVeredictos(resultado.controles.flatMap(c => c.hallazgos), veredictos) : [],
+    [resultado, veredictos]);
+  const sem = resultado ? semaforo(hallazgos) : null;
+  const cnt = resultado ? conteo(hallazgos) : null;
+  const precision = useMemo(() => precisionPorHabilidad(veredictos), [veredictos]);
+
+  async function revisar() {
+    if (!base) { setError('No hay estudio seleccionado.'); return; }
+    setCorriendo(true); setError('');
+    try {
+      const [f29, pareos, cierres, ver] = await Promise.all([
+        getDocs(collection(db, ...base, 'f29Declarations')),
+        getDocs(collection(db, ...base, 'accountMatches')),
+        getDocs(collection(db, ...base, 'analisisMensual')),
+        getDocs(collection(db, ...base, 'agentesAprendizaje')),
+      ]);
+      const vs = ver.docs.map(x => x.data() as Veredicto);
+      setVeredictos(vs);
+      const r = ejecutarRevisor({
+        periodo, hoy,
+        vouchers: p.vouchers, accounts: p.accounts, rcv: p.rcvDocuments, liquidaciones: p.payrollSlips,
+        f29: f29.docs.map(x => x.data()),
+        parametrosRcv: p.rcvParams, parametrosF29: (p.company as any).f29AccountParams || null,
+        pareos: pareos.docs.map(x => ({ ...(x.data() as any), id: x.id })).filter(m => m.status !== 'DESCALZADO'),
+        cierresAnalisis: cierres.docs.map(x => ({ ...(x.data() as any), id: x.id })),
+      });
+      const hs = aplicarVeredictos(r.controles.flatMap(c => c.hallazgos), vs);
+      const res = await resumirVerificado(razonadorDeterminista, hs, nombreMes(periodo));
+      setResultado(r); setResumen(res.texto);
+      setAbiertos(Object.fromEntries(r.controles.map(c => [c.habilidad.id, c.hallazgos.some(h => h.estado !== 'OK')])));
+      if (p.puedeRevisar) {
+        const registro = {
+          agente: 'revisor', periodo, en: new Date().toISOString(), por: p.usuario, razonador: res.razonador,
+          semaforo: semaforo(hs), conteo: conteo(hs),
+          controles: r.controles.map(c => ({ id: c.habilidad.id, version: c.habilidad.version, estados: c.hallazgos.map(h => h.estado) })),
+        };
+        addDoc(collection(db, ...base, 'agentesBitacora'), registro).then(() => setBitacora(b => [registro, ...b].slice(0, 12))).catch(() => {});
+      }
+    } catch (e: any) {
+      setError(`No se pudo completar la revisión: ${e?.message || e}`);
+    } finally { setCorriendo(false); }
+  }
+
+  async function marcar(h: HallazgoRevisado, tipo: Veredicto['veredicto']) {
+    if (!base) return;
+    const m = (motivo[h.clave] || '').trim();
+    if (tipo === 'NO_CORRESPONDE' && m.length < 5) { setError('Para marcar "No corresponde" escribe el motivo (lo verá quien revise después).'); return; }
+    const v: Veredicto = { clave: h.clave, habilidadId: h.habilidadId, habilidadVersion: h.habilidadVersion, firma: firmaHallazgo(h), veredicto: tipo, motivo: m, periodo, por: p.usuario, en: new Date().toISOString() };
+    try {
+      await setDoc(doc(db, ...base, 'agentesAprendizaje', idVeredicto(h.clave)), v);
+      setVeredictos(prev => [...prev.filter(x => x.clave !== v.clave), v]);
+      setError('');
+    } catch (e: any) { setError(`No se pudo guardar: ${e?.message || e}`); }
+  }
+
+  // (después de todos los hooks) Los agentes trabajan para el equipo contable; el cliente ve los informes en la Vitrina.
+  if (!p.puedeRevisar) return (
+    <div className="bg-white border border-slate-200 rounded-2xl p-4 text-xs text-slate-600">
+      El equipo de agentes lo usa el equipo contable. Los informes habilitados para ti están en la Vitrina.
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2"><Users className="w-4 h-4" /> Equipo de agentes</h3>
+            <p className="text-xs text-slate-600 max-w-3xl">Cuatro cargos de un departamento contable. Preparan y revisan; el contador aprueba. Ninguno contabiliza, declara, emite ni paga. Cada cifra sale de los datos de la empresa y lleva su respaldo.</p>
+          </div>
+          <button type="button" onClick={() => setVerEquipo(v => !v)} className="text-xs font-bold text-slate-700 flex items-center gap-1">
+            {verEquipo ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />} {verEquipo ? 'Ocultar cargos' : 'Ver cargos'}
+          </button>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+          {EQUIPO.map(a => (
+            <div key={a.id} className={`border rounded-xl p-3 ${a.estado === 'ACTIVO' ? 'border-indigo-300 bg-indigo-50/50' : 'border-slate-200 bg-slate-50'}`}>
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-sm font-bold text-slate-900">{a.nombre}</span>
+                <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${a.estado === 'ACTIVO' ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-600'}`}>{a.estado === 'ACTIVO' ? 'Activo' : 'En preparación'}</span>
+              </div>
+              <p className="text-[11px] text-slate-600">{a.cargo} · {habilidadesDe(a.id).length} control(es)</p>
+              {verEquipo && (
+                <div className="mt-2 space-y-1.5 text-[11px]">
+                  <ul className="list-disc pl-4 text-slate-700">{a.responsabilidades.map(r => <li key={r}>{r}</li>)}</ul>
+                  <p className="font-semibold text-rose-800">Nunca:</p>
+                  <ul className="list-disc pl-4 text-rose-800">{a.nuncaHace.map(r => <li key={r}>{r}</li>)}</ul>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-indigo-600" /> Revisor</h3>
+            <p className="text-xs text-slate-600 max-w-3xl">Revisa el mes con {habilidadesDe('revisor').length} controles fijos. Solo lee: no cambia ningún dato. Lo que falte lo informa como "sin datos" en vez de suponer.</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select value={periodo} onChange={e => setPeriodo(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm">
+              {periodos.map(x => <option key={x} value={x}>{nombreMes(x)}</option>)}
+            </select>
+            <button type="button" disabled={corriendo} onClick={revisar} className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50">
+              <Play className="w-3.5 h-3.5" /> {corriendo ? 'Revisando…' : 'Revisar el mes'}
+            </button>
+            {resultado && (
+              <button type="button" onClick={() => {
+                const rut = (p.company.rut || '').replace(/[^0-9kK]/g, '');
+                pdfRevision(resultado, hallazgos, resumen, { name: p.company.name, rut: p.company.rut }).save(`Revision_${rut}_${resultado.periodo}.pdf`);
+              }} className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold flex items-center gap-1.5">
+                <Download className="w-3.5 h-3.5" /> Descargar informe
+              </button>
+            )}
+          </div>
+        </div>
+
+        {error && <p className="text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">{error}</p>}
+
+        {resultado && sem && cnt && (
+          <>
+            <div className={`border rounded-xl px-3 py-2 ${ESTILO_SEMAFORO[sem].cls}`}>
+              <p className="text-sm font-bold">{ESTILO_SEMAFORO[sem].txt} · {nombreMes(resultado.periodo)}</p>
+              <p className="text-xs">{resumen}</p>
+              <p className="text-[11px] mt-1 opacity-80">{cnt.DIFERENCIA} diferencia(s) · {cnt.OBSERVACION} observación(es) · {cnt.SIN_DATOS} sin datos · {cnt.OK} bien</p>
+            </div>
+            <ul className="space-y-2">
+              {resultado.controles.map(c => {
+                const hs = hallazgos.filter(h => h.habilidadId === c.habilidad.id);
+                const peor = hs.some(h => h.estado === 'DIFERENCIA') ? 'DIFERENCIA' : hs.some(h => h.estado === 'OBSERVACION') ? 'OBSERVACION' : hs.some(h => h.estado === 'SIN_DATOS') ? 'SIN_DATOS' : 'OK';
+                const abierto = !!abiertos[c.habilidad.id];
+                return (
+                  <li key={c.habilidad.id} className="border border-slate-200 rounded-xl">
+                    <button type="button" onClick={() => setAbiertos(a => ({ ...a, [c.habilidad.id]: !abierto }))} className="w-full flex items-center gap-2 px-3 py-2 text-left">
+                      {abierto ? <ChevronDown className="w-4 h-4 shrink-0" /> : <ChevronRight className="w-4 h-4 shrink-0" />}
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-sm font-semibold text-slate-900">{c.habilidad.nombre}</span>
+                        <span className="block text-[11px] text-slate-500">{c.habilidad.descripcion}</span>
+                      </span>
+                      {hs.length ? <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${ESTILO_ESTADO[peor].cls}`}>{ESTILO_ESTADO[peor].txt}</span>
+                        : <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-500">No aplica este mes</span>}
+                    </button>
+                    {abierto && hs.length > 0 && (
+                      <div className="px-3 pb-3 space-y-2">
+                        {hs.map(h => (
+                          <div key={h.clave} className={`border rounded-lg p-2.5 text-xs ${h.veredicto?.veredicto === 'NO_CORRESPONDE' ? 'opacity-60 border-dashed' : 'border-slate-200'}`}>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${ESTILO_ESTADO[h.estado].cls}`}>{ESTILO_ESTADO[h.estado].txt}</span>
+                              <span className="font-semibold text-slate-900">{h.titulo}</span>
+                              {h.devolverA && h.estado !== 'OK' && <span className="text-[10px] text-slate-500">Devuelto a {NOMBRE_AGENTE[h.devolverA]}</span>}
+                            </div>
+                            <p className="text-slate-700 mt-1">{h.detalle}</p>
+                            {h.cifras.length > 0 && (
+                              <table className="mt-1.5 text-[11px]"><tbody>
+                                {h.cifras.map(x => <tr key={x.etiqueta}><td className="pr-3 text-slate-600">{x.etiqueta}</td><td className="pr-3 text-right font-mono tabular-nums">{valorCifra(x)}</td><td className="text-slate-400">{x.fuente}</td></tr>)}
+                              </tbody></table>
+                            )}
+                            {h.evidencia.length > 0 && (
+                              <ul className="mt-1.5 space-y-0.5">
+                                {h.evidencia.map(e => (
+                                  <li key={e.ref} className="flex items-center gap-2 text-[11px] text-slate-700">
+                                    <span>• {e.ref}</span>
+                                    {e.modulo && <button type="button" onClick={() => p.onAbrirModulo(e.modulo!)} className="text-indigo-700 font-bold">Ir</button>}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            {h.veredicto && (
+                              <p className="mt-1.5 text-[11px] text-slate-600">
+                                {h.veredicto.veredicto === 'CORRECTO' ? 'Confirmada' : 'Marcada "no corresponde"'} por {h.veredicto.por} el {fechaHora(h.veredicto.en, false)}{h.veredicto.motivo ? `: ${h.veredicto.motivo}` : ''}.
+                              </p>
+                            )}
+                            {p.puedeRevisar && h.estado !== 'OK' && (
+                              <div className="mt-2 flex flex-wrap items-center gap-2">
+                                <button type="button" onClick={() => marcar(h, 'CORRECTO')} className="px-2 py-1 rounded border border-emerald-300 text-emerald-800 font-bold flex items-center gap-1"><Check className="w-3 h-3" /> Observación correcta</button>
+                                <input value={motivo[h.clave] || ''} onChange={e => setMotivo(m => ({ ...m, [h.clave]: e.target.value }))} placeholder="Motivo si no corresponde" className="border border-slate-300 rounded px-2 py-1 text-[11px] flex-1 min-w-[10rem]" />
+                                <button type="button" onClick={() => marcar(h, 'NO_CORRESPONDE')} className="px-2 py-1 rounded border border-slate-300 text-slate-700 font-bold flex items-center gap-1"><X className="w-3 h-3" /> No corresponde</button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-4">
+        <div className="bg-white border border-slate-200 rounded-2xl p-4">
+          <h4 className="text-xs font-bold text-slate-900">Lo que el Revisor aprende de ti</h4>
+          <p className="text-[11px] text-slate-600 mb-2">Precisión de cada control según lo que marcaste. Sirve para mejorar los controles y decidir más adelante qué tareas pueden ganar autonomía.</p>
+          {Object.keys(precision).length === 0 ? <p className="text-[11px] text-slate-500">Aún no marcas observaciones.</p> : (
+            <table className="w-full text-[11px]"><thead><tr className="text-left text-slate-500"><th>Control</th><th className="text-right">Correctas</th><th className="text-right">No corresponde</th><th className="text-right">Precisión</th></tr></thead>
+              <tbody>{Object.entries(precision).map(([id, x]) => (
+                <tr key={id} className="border-t border-slate-100"><td>{habilidadesDe('revisor').find(h => h.id === id)?.nombre || id}</td><td className="text-right">{x.correctas}</td><td className="text-right">{x.noCorresponde}</td><td className="text-right font-bold">{x.precision === null ? '—' : `${x.precision}%`}</td></tr>
+              ))}</tbody></table>
+          )}
+        </div>
+        <div className="bg-white border border-slate-200 rounded-2xl p-4">
+          <h4 className="text-xs font-bold text-slate-900">Bitácora</h4>
+          <p className="text-[11px] text-slate-600 mb-2">Cada revisión queda registrada con quién la pidió y la versión de cada control.</p>
+          {bitacora.length === 0 ? <p className="text-[11px] text-slate-500">Sin revisiones registradas.</p> : (
+            <ul className="space-y-1 text-[11px]">
+              {bitacora.map((b, i) => (
+                <li key={i} className="flex flex-wrap gap-2 border-t border-slate-100 pt-1">
+                  <span className="font-semibold">{nombreMes(b.periodo)}</span>
+                  <span className={b.semaforo === 'ROJO' ? 'text-rose-700' : b.semaforo === 'AMARILLO' ? 'text-amber-700' : 'text-emerald-700'}>{ESTILO_SEMAFORO[b.semaforo as Semaforo]?.txt || b.semaforo}</span>
+                  <span className="text-slate-500">{fechaHora(String(b.en || ''))} · {b.por}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -57,7 +57,7 @@ import ComprasView from './ComprasView';
 import VentasView from './VentasView';
 import { getNextVoucherNumber } from '../utils/voucherCounter';
 import { exigirCuadre } from '../utils/capaContable';
-import { separarDtesXml, idDteXml } from '../utils/dteXmlImport';
+import { separarDtesXml, leerArchivosFacturador, idDteXml } from '../utils/dteXmlImport';
 import { detalleDelXml, proponerContabilizacion, aprender, lineaDeGasto, glosaDesdeDetalle } from '../utils/aprendizajeCompras';
 import { claveDte, ordenarParaConservar, revisarDuplicados, documentoRcvDelXml } from '../utils/rcvDuplicados';
 import AgenteReclasificadorView from './AgenteReclasificadorView';
@@ -4013,10 +4013,17 @@ export default function CompanyAccountingDashboard({
       let guardados = 0;
       let yaEstaban = 0;
       const nuevosIdx: Record<string, string> = {};
-      for (const f of archivos) {
-        const dtes = separarDtesXml(await f.text(), company.rut || '');
+      // XML sueltos o ZIP del software del cliente; respeta la codificación del XML (ISO-8859-1)
+      const { xmls, omitidos } = await leerArchivosFacturador(archivos);
+      const vistos = new Set<string>();
+      let repetidosEnCarga = 0;
+      for (const f of xmls) {
+        const dtes = separarDtesXml(f.texto, company.rut || '');
         for (const x of dtes) {
-          if (!x.lado) { ajenos.push(`${f.name} folio ${x.folio}`); continue; }
+          if (!x.lado) { ajenos.push(`${f.nombre} folio ${x.folio}`); continue; }
+          const idUnico = idDteXml(x.rutEmisor, x.tipo, x.folio);
+          if (vistos.has(idUnico)) { repetidosEnCarga++; continue; }
+          vistos.add(idUnico);
           const tipoRegistro = x.lado === 'EMITIDO' ? 'Venta' : 'Compra';
           const enRcv = documentoRcvDelXml(rcv, { tipoRegistro, rutEmisor: x.rutEmisor, rutReceptor: x.rutReceptor, tipoDoc: x.tipo, folio: x.folio });
           const periodo = enRcv?.period || x.fecha.slice(0, 7);
@@ -4044,6 +4051,8 @@ export default function CompanyAccountingDashboard({
         (porMes ? `Asociados a su documento del RCV (en el mes del RCV):\n${porMes}\n\n` : '') +
         (sinRcv.length ? `Sin documento en el RCV (${sinRcv.length}): el XML queda guardado, pero no se agrega al RCV. Carga o sincroniza el RCV de ese mes y se verá con "Ver".\n${sinRcv.slice(0, 10).join('\n')}${sinRcv.length > 10 ? '\n…' : ''}\n\n` : '') +
         (ajenos.length ? `No son de esta empresa (${ajenos.length}): ${ajenos.slice(0, 5).join(', ')}${ajenos.length > 5 ? '…' : ''}\n\n` : '') +
+        (repetidosEnCarga ? `Repetidos dentro de lo cargado (${repetidosEnCarga}): se guardó una sola vez.\n\n` : '') +
+        (omitidos.length ? `Archivos que no son XML ni ZIP, omitidos (${omitidos.length}): ${omitidos.slice(0, 5).join(', ')}${omitidos.length > 5 ? '…' : ''}\n\n` : '') +
         (guardados ? 'Cada documento se ve con el botón "Ver" junto a su folio en el RCV.' : 'No se encontraron documentos DTE en los archivos.'));
       // Restos de cargas anteriores: la misma factura creada desde el XML en otro mes
       const restos = rcv.filter(d => (d as any).origenDocumento === 'FACTURADOR_EXTERNO' && !(d.estadoContabilizado || d.voucherId)
@@ -6968,18 +6977,40 @@ export default function CompanyAccountingDashboard({
               <div className="pt-3.5">
                 <label
                   className="cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs px-3 py-2 rounded-lg border border-slate-300 transition-all flex items-center gap-1.5"
-                  title="Cargar los XML de DTE emitidos o recibidos de cualquier facturador (Bsale, Nubox, Haulmer, SimpleFactura...). Cada XML se asocia a su documento del RCV, en el mes del RCV, y se ve con el botón Ver. No agrega documentos al RCV."
+                  title="Cargar los XML (sueltos o en ZIP) de DTE emitidos o recibidos de cualquier facturador (Bsale, Nubox, Defontana, Haulmer, SimpleFactura...). Cada XML se asocia a su documento del RCV, en el mes del RCV, y se ve con el botón Ver. No agrega documentos al RCV."
                 >
                   <span>Cargar XML de facturador</span>
                   <input
                     type="file"
-                    accept=".xml,text/xml,application/xml"
+                    accept=".xml,.zip,text/xml,application/xml,application/zip"
                     multiple
                     className="hidden"
                     onChange={async (e) => {
                       const archivos = Array.from(e.target.files || []);
                       e.target.value = '';
                       if (archivos.length === 0) return;
+                      if (isReadOnly) { alert('Modo Solo Lectura: no puede cargar documentos.'); return; }
+                      await cargarXmlFacturador(archivos);
+                    }}
+                  />
+                </label>
+              </div>
+
+              <div className="pt-3.5">
+                <label
+                  className="cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs px-3 py-2 rounded-lg border border-slate-300 transition-all flex items-center gap-1.5"
+                  title="Elegir una carpeta completa (con subcarpetas) exportada desde el software de facturación: se leen todos sus XML y ZIP."
+                >
+                  <span>Cargar carpeta</span>
+                  <input
+                    type="file"
+                    multiple
+                    className="hidden"
+                    {...({ webkitdirectory: '', directory: '' } as any)}
+                    onChange={async (e) => {
+                      const archivos = Array.from(e.target.files || []).filter(f => /\.(xml|zip)$/i.test(f.name));
+                      e.target.value = '';
+                      if (archivos.length === 0) { alert('La carpeta no tiene archivos XML ni ZIP.'); return; }
                       if (isReadOnly) { alert('Modo Solo Lectura: no puede cargar documentos.'); return; }
                       await cargarXmlFacturador(archivos);
                     }}

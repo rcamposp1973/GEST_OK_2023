@@ -1315,4 +1315,18 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok('DDJJ 1879: retención actualizada y mes marcado', h.filas.length === 1 && h.filas[0].retencionActualizada === Math.round(15250 * f[2]!) && h.filas[0].meses[2] && !h.filas[0].meses[3]);
 }
 
+// ── XML del software del cliente: ZIP y codificación ──
+{
+  const X = await import('../src/utils/dteXmlImport');
+  const JSZip = (await import('jszip')).default;
+  const latin = Uint8Array.from([...Buffer.from('<?xml version="1.0" encoding="ISO-8859-1"?><a>'), 0xd1, 0x61, 0x6e, 0x64, 0xfa, ...Buffer.from('</a>')]);
+  ok('XML: ISO-8859-1 conserva ñ y tildes', X.decodificarXml(latin).includes('Ñandú'));
+  const interno = new JSZip(); interno.file('b.xml', '<b/>');
+  const zip = new JSZip(); zip.file('a.xml', latin); zip.file('nota.pdf', 'x'); zip.file('sub.zip', await interno.generateAsync({ type: 'uint8array' }));
+  const bytes = await zip.generateAsync({ type: 'uint8array' });
+  const r = await X.leerArchivosFacturador([new File([bytes], 'export.zip'), new File(['<c/>'], 'c.xml')]);
+  ok('XML: lee ZIP, ZIP dentro de ZIP y sueltos', r.xmls.length === 3 && r.xmls.some(x => x.texto.includes('Ñandú')));
+  ok('XML: informa lo omitido', r.omitidos.length === 1 && r.omitidos[0] === 'nota.pdf');
+}
+
 console.log(fallos?`\n${fallos} FALLAS`:'\nTodas las pruebas OK'); process.exit(fallos?1:0);

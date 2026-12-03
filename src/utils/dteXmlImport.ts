@@ -69,3 +69,39 @@ export function separarDtesXml(xmlTexto: string, rutEmpresa: string): DteXmlSuel
 /** Id del XML guardado: el mismo que usa la descarga desde el SII (cuerpo del RUT emisor, tipo y folio). */
 export const idDteXml = (rutEmisor: string, tipo: string, folio: string) =>
   `${limpiaRut(rutEmisor).slice(0, -1)}_${String(tipo).trim()}_${String(folio).replace(/[^0-9]/g, '')}`;
+
+/** Texto de un XML respetando su codificación declarada (los DTE del SII suelen venir en ISO-8859-1; leerlos como UTF-8 rompe tildes y ñ). */
+export function decodificarXml(bytes: Uint8Array): string {
+  const cabecera = new TextDecoder('ascii').decode(bytes.slice(0, 200));
+  const m = /encoding\s*=\s*["']([^"']+)["']/i.exec(cabecera);
+  const enc = (m?.[1] || 'utf-8').toLowerCase();
+  try { return new TextDecoder(enc === 'iso-8859-1' || enc === 'latin1' ? 'windows-1252' : enc).decode(bytes); }
+  catch { return new TextDecoder('utf-8').decode(bytes); }
+}
+
+export interface ArchivoXmlLeido { nombre: string; texto: string }
+
+/**
+ * Archivos que entrega el software de facturación del cliente (Bsale, Nubox, Defontana, SimpleFactura, etc.):
+ * XML sueltos, o ZIP con XML adentro (incluso ZIP dentro de ZIP). Lo que no es XML se informa como omitido.
+ */
+export async function leerArchivosFacturador(archivos: File[]): Promise<{ xmls: ArchivoXmlLeido[]; omitidos: string[] }> {
+  const xmls: ArchivoXmlLeido[] = [];
+  const omitidos: string[] = [];
+  const procesar = async (nombre: string, bytes: Uint8Array, nivel: number): Promise<void> => {
+    const n = nombre.toLowerCase();
+    if (n.endsWith('.xml')) { xmls.push({ nombre, texto: decodificarXml(bytes) }); return; }
+    if (n.endsWith('.zip') && nivel < 3) {
+      const JSZip = (await import('jszip')).default;
+      const zip = await JSZip.loadAsync(bytes);
+      for (const entrada of Object.values(zip.files)) {
+        if (entrada.dir || /(^|\/)(__MACOSX|\.)/.test(entrada.name)) continue;
+        await procesar(entrada.name, await entrada.async('uint8array'), nivel + 1);
+      }
+      return;
+    }
+    omitidos.push(nombre);
+  };
+  for (const f of archivos) await procesar(f.name, new Uint8Array(await f.arrayBuffer()), 0);
+  return { xmls, omitidos };
+}

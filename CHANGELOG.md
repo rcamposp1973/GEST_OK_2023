@@ -10,7 +10,7 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 ---
 
 ## 1.39.13 — 2026-12-03
-- Agentes de IA congelados (fuera de operación) por decisión del dueño: agente de reclasificación, Agente 1 conciliador IA, centros agénticos 2040 y copiloto IA de los cuadernos. No se ven, no se abren y el servidor rechaza sus llamadas. Interruptor único: `src/utils/agentesCongelados.ts` y `AGENTES_CONGELADOS_SRV` en `api/index.ts`.
+- Agentes de IA congelados (fuera de operación) por decisión del dueño: agente de reclasificación, Agente 1 conciliador IA, centros agénticos 2040 y copiloto IA de los cuadernos; el formato agéntico 2040 se comporta como el normal. No se ven, no se abren y el servidor rechaza sus llamadas. Interruptor único: `src/utils/agentesCongelados.ts` y `AGENTES_CONGELADOS_SRV` en `api/index.ts`.
 
 ---
 

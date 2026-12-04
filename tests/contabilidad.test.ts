@@ -1449,7 +1449,15 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok('Revisor: IVA débito libros = RCV', por('iva.rcv_libros|2026-11|debito')?.estado === 'OK');
   ok('Revisor: IVA crédito libros 9.000 vs RCV 9.500 = diferencia', por('iva.rcv_libros|2026-11|credito')?.estado === 'DIFERENCIA' && por('iva.rcv_libros|2026-11|credito')!.titulo.includes('-$500'));
   ok('Revisor: F29 igual al RCV', por('iva.rcv_f29|2026-11|debito')?.estado === 'OK' && por('iva.rcv_f29|2026-11|credito')?.estado === 'OK');
-  ok('Revisor: cuentas usadas sin rubro IFRS', por('ifrs.rubros|2026-11|anio')?.estado === 'OBSERVACION' && por('ifrs.rubros|2026-11|anio')!.cifras[0].valor === 2);
+  ok('Revisor: cuentas de IVA sin rubro asignado no se observan (el sistema las deduce)', por('ifrs.rubros|2026-11|anio')?.estado === 'OK');
+  {
+    const acc2 = [...accounts, { id: 'RARA', code: '1-1-99', name: 'Cuenta X', type: 'Activo', isImputable: true }];
+    const v2 = [...vouchers, { voucherNumber: 4, period: '2026-11', date: '2026-11-30', status: 'Valido', lines: [{ accountId: 'RARA', debit: 10, credit: 0 }, { accountId: 'CL', debit: 0, credit: 10 }] }];
+    const rr = Rev.ejecutarRevisor({ periodo: '2026-11', hoy: '2026-12-03', vouchers: v2, accounts: acc2, rcv, liquidaciones: [], f29: [], parametrosRcv: null, parametrosF29: null }).controles.flatMap(c => c.hallazgos).find(h => h.clave === 'ifrs.rubros|2026-11|anio');
+    ok('Revisor: cuenta que el sistema no puede clasificar = rubro dudoso', rr?.estado === 'OBSERVACION' && rr.cifras[0].valor === 1 && rr.evidencia[0].clave === 'RARA');
+    const conDesc = Rev.ejecutarRevisor({ periodo: '2026-11', hoy: '2026-12-03', vouchers: v2, accounts: acc2, rcv, liquidaciones: [], f29: [], parametrosRcv: null, parametrosF29: null, descartados: new Map([['ifrs.rubros#RARA', { habilidadId: 'ifrs.rubros', clave: 'RARA', motivo: 'el genérico está bien', por: 'x', en: '2026-12-03' }]]) }).controles.flatMap(c => c.hallazgos).find(h => h.clave === 'ifrs.rubros|2026-11|anio');
+    ok('Agentes aprenden: un elemento descartado ya no se cuenta y queda constancia', conDesc?.estado === 'OK' && conDesc.detalle.includes('1 elemento(s) descartado(s)'));
+  }
   const sinParam = Rev.ejecutarRevisor({ periodo: '2026-11', hoy: '2026-12-03', vouchers, accounts, rcv, liquidaciones: [], f29: [], parametrosRcv: null, parametrosF29: null });
   const s2 = sinParam.controles.flatMap(c => c.hallazgos);
   ok('Revisor: sin cuenta de IVA dice qué falta (no supone)', s2.find(h => h.clave === 'iva.rcv_libros|2026-11|debito')?.estado === 'SIN_DATOS');
@@ -1458,10 +1466,10 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     const T = await import('../src/agentes/tesoreria/controles');
     const accsT = [{ id: 'B', code: '1-1-01-02', name: 'Banco Santander', isImputable: true, requiereConciliacionBancaria: true }, { id: 'CL', code: '1-1-04', name: 'Clientes', isImputable: true }, { id: 'V', code: '3-1-01', name: 'Ventas', isImputable: true }];
     const vT = [
-      { id: 'v1', voucherNumber: 10, period: '2026-07', date: '2026-07-10', status: 'Valido', lines: [{ accountId: 'CL', debit: 50000, credit: 0, auxiliaryRut: '1-9', auxiliaryName: 'Ana', documentRef: '100' }, { accountId: 'V', debit: 0, credit: 50000 }] },
-      { id: 'v2', voucherNumber: 11, period: '2026-11', date: '2026-11-05', status: 'Valido', lines: [{ accountId: 'CL', debit: 70000, credit: 0, auxiliaryRut: '2-7', auxiliaryName: 'Beto', documentRef: '200' }, { accountId: 'V', debit: 0, credit: 70000 }] },
-      { id: 'v3', voucherNumber: 12, period: '2026-11', date: '2026-11-20', status: 'Valido', lines: [{ accountId: 'B', debit: 70000, credit: 0 }, { accountId: 'CL', debit: 0, credit: 70000, auxiliaryRut: '2-7', auxiliaryName: 'Beto' }] },
-      { id: 'v4', voucherNumber: 13, period: '2026-11', date: '2026-11-21', status: 'Valido', lines: [{ accountId: 'B', debit: 5000, credit: 0 }, { accountId: 'CL', debit: 0, credit: 5000, auxiliaryRut: '3-5', auxiliaryName: 'Caro' }] },
+      { id: 'v1', voucherNumber: 10, period: '2026-07', date: '2026-07-10', status: 'Valido', lines: [{ accountId: 'CL', debit: 50000, credit: 0, auxiliaryRut: '12345678-5', auxiliaryName: 'Ana', documentRef: '100' }, { accountId: 'V', debit: 0, credit: 50000 }] },
+      { id: 'v2', voucherNumber: 11, period: '2026-11', date: '2026-11-05', status: 'Valido', lines: [{ accountId: 'CL', debit: 70000, credit: 0, auxiliaryRut: '23456789-6', auxiliaryName: 'Beto', documentRef: '200' }, { accountId: 'V', debit: 0, credit: 70000 }] },
+      { id: 'v3', voucherNumber: 12, period: '2026-11', date: '2026-11-20', status: 'Valido', lines: [{ accountId: 'B', debit: 70000, credit: 0 }, { accountId: 'CL', debit: 0, credit: 70000, auxiliaryRut: '23456789-6', auxiliaryName: 'Beto' }] },
+      { id: 'v4', voucherNumber: 13, period: '2026-11', date: '2026-11-21', status: 'Valido', lines: [{ accountId: 'B', debit: 5000, credit: 0 }, { accountId: 'CL', debit: 0, credit: 5000, auxiliaryRut: '13579246-3', auxiliaryName: 'Caro' }] },
     ];
     const conc = [{ id: 'B_2026-11', period: '2026-11', bankAccountId: 'B', bankAccountCode: '1-1-01-02', bankFinalBalance: 75000, bookFinalBalance: 70000, difference: 0, status: 'Cuadrado', lines: [
       { date: '2026-11-20', description: 'TRANSF BETO', charge: 0, deposit: 70000, matchedStatus: 'Conciliado' },
@@ -1472,13 +1480,19 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     const pT = (k: string) => resT.find(h => h.clave === k);
     ok('Tesorería: cartola con 1 cargo sin explicar ($3.000)', pT('banco.pendientes|2026-11|B')?.estado === 'OBSERVACION' && pT('banco.pendientes|2026-11|B')!.cifras.find(x => x.etiqueta === 'Cargos sin explicar')?.valor === 3000);
     ok('Tesorería: calce sugerido Beto 70.000 (mismo RUT y monto)', pT('calce.sugerido|2026-11|clientes')?.evidencia[0].ref.includes('N° 11') === true && pT('calce.sugerido|2026-11|clientes')!.evidencia[0].ref.includes('N° 12'));
-    ok('Tesorería: partida de Ana con más de 90 días', pT('saldos.auxiliares|2026-11|clientes|antiguas')?.cifras[1].valor === 50000);
+    ok('Tesorería: partida de Ana con más de 90 días (resumida por RUT)', pT('saldos.auxiliares|2026-11|clientes|antiguas')?.cifras[2].valor === 50000 && pT('saldos.auxiliares|2026-11|clientes|antiguas')!.evidencia[0].ref.includes('Ana (12345678-5) · 1 partida(s)'));
     ok('Tesorería: Caro con saldo al revés', pT('saldos.auxiliares|2026-11|clientes|reves')?.evidencia[0].ref.includes('Caro') === true);
     ok('Tesorería: falta cuenta de proveedores = sin datos', pT('saldos.auxiliares|2026-11|proveedores')?.estado === 'SIN_DATOS');
     const rv = Rev.ejecutarRevisor(ctxT).controles.flatMap(c => c.hallazgos).find(h => h.clave === 'banco.mayor|2026-11|B');
     ok('Revisor: banco cuadrado pero el mayor cambió después de conciliar (70.000 → 75.000)', rv?.estado === 'OBSERVACION' && rv.cifras.some(x => x.valor === 75000));
+    const conDescCalce = Rev.ejecutarAgente('tesoreria', { ...ctxT, descartados: new Map([['calce.sugerido#v2:0>v3:1', { habilidadId: 'calce.sugerido', clave: 'v2:0>v3:1', motivo: 'son documentos distintos', por: 'x', en: '2026-12-03' }]]) }).controles.flatMap(c => c.hallazgos);
+    ok('Tesorería aprende: calce descartado no se vuelve a sugerir', !conDescCalce.some(h => h.clave === 'calce.sugerido|2026-11|clientes'));
+    ok('Tesorería: calce dentro del mismo comprobante va aparte', T.calcesPosibles([{ voucherId: 'ap', lineIndex: 0, auxiliaryRut: '12345678-5', debit: 5, credit: 0 } as any, { voucherId: 'ap', lineIndex: 1, auxiliaryRut: '12345678-5', debit: 0, credit: 5 } as any])[0].mismoComprobante === true);
+    ok('Tesorería: RUT genéricos (VARIOS, 99-K, 66.666.666-6)', T.esRutGenerico('99-K') && T.esRutGenerico('66.666.666-6') && T.esRutGenerico('12345678-5', 'VARIOS') && !T.esRutGenerico('12.627.835-7', 'PAGO/ABONO TEF'));
+    const sinCartola = Rev.ejecutarRevisor({ ...ctxT, conciliaciones: [{ ...conc[0], lines: [], bankFinalBalance: 0, difference: -75000 }] }).controles.flatMap(c => c.hallazgos).find(h => h.clave === 'banco.mayor|2026-11|B');
+    ok('Revisor: conciliación sin cartola lo dice (no "descuadrada")', sinCartola?.estado === 'OBSERVACION' && sinCartola.titulo.includes('sin cartola'));
     ok('Tesorería: dos parejas posibles no se sugieren (ambiguo)', T.calcesPosibles([
-      { auxiliaryRut: '1', debit: 10, credit: 0 } as any, { auxiliaryRut: '1', debit: 10, credit: 0 } as any, { auxiliaryRut: '1', debit: 0, credit: 10 } as any]).length === 0);
+      { auxiliaryRut: '12345678-5', debit: 10, credit: 0 } as any, { auxiliaryRut: '12345678-5', debit: 10, credit: 0 } as any, { auxiliaryRut: '12345678-5', debit: 0, credit: 10 } as any]).length === 0);
   }
   {
     const accsR = [{ id: 'ARR', code: '4-1-05', name: 'Arriendos', isImputable: true }, { id: 'CR', code: '1-1-06', name: 'IVA CF', isImputable: true }, { id: 'PRV', code: '2-1-01', name: 'Proveedores', isImputable: true }];
@@ -1505,6 +1519,10 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     ok('Registro: misma factura contabilizada dos veces (RUT con y sin puntos)', pR('rcv.duplicados|2026-11|contabilizados')?.estado === 'DIFERENCIA');
     ok('Registro: comprobante en otro mes que el RCV', pR('rcv.periodo_comprobante|2026-11|mes')?.estado === 'DIFERENCIA' && pR('rcv.periodo_comprobante|2026-11|mes')!.evidencia[0].ref.includes('N° 3'));
     ok('Registro: XML sin RCV y RCV sin XML', pR('xml.cruce|2026-11|xml_sin_rcv')?.evidencia[0].ref.includes('folio 9') === true && pR('xml.cruce|2026-11|rcv_sin_xml')?.cifras[0].valor === 2);
+    const soloCompras = Rev.ejecutarAgente('registro', { ...ctxR, rcv: [...rcvR, { id: 'v1', period: '2026-11', tipoRegistro: 'Venta', tipoDoc: '33', folio: '900', rutEmisor: '1-9', estadoContabilizado: true }] }).controles.flatMap(c => c.hallazgos).find(h => h.clave === 'xml.cruce|2026-11|rcv_sin_xml');
+    ok('Registro: si solo se cargan XML de compras, no exige XML de ventas', soloCompras?.cifras[0].valor === 2 && !soloCompras.evidencia.some(e => e.ref.includes('folio 900')));
+    const conDescProv = Rev.ejecutarAgente('registro', { ...ctxR, descartados: new Map([['compras.cuenta_propuesta#prov|761111111', { habilidadId: 'compras.cuenta_propuesta', clave: 'prov|761111111', motivo: 'cambió de contrato', por: 'x', en: '2026-12-03' }]]) }).controles.flatMap(c => c.hallazgos);
+    ok('Registro aprende: proveedor descartado pasa a "decide tú"', !conDescProv.some(h => h.clave === 'compras.cuenta_propuesta|2026-11|con_historial') && conDescProv.find(h => h.clave === 'compras.cuenta_propuesta|2026-11|sin_historial')!.cifras[0].valor === 2);
     ok('Registro: sin XML cargados no aplica el cruce', !Rev.ejecutarAgente('registro', { ...ctxR, xmlIndice: null }).controles.flatMap(c => c.hallazgos).some(h => h.habilidadId === 'xml.cruce'));
   }
   {

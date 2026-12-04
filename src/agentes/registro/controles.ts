@@ -4,8 +4,9 @@ import type { ContextoRevision, Evidencia, Habilidad, Hallazgo } from '../nucleo
 import { claveDte, revisarDuplicados } from '../../utils/rcvDuplicados';
 import { idDteXml } from '../../utils/dteXmlImport';
 import { nombreMes } from '../nucleo/formato';
+import { estaDescartado, notaDescartados, separarDescartados } from '../nucleo/aprendizaje';
 
-const MAX_EVIDENCIA = 12;
+const MAX_EVIDENCIA = 60;
 const TIPOS_ELECTRONICOS = new Set(['33', '34', '43', '46', '52', '56', '61', '110', '111', '112']);
 
 function base(h: Habilidad, sub: string, c: ContextoRevision): Pick<Hallazgo, 'habilidadId' | 'habilidadVersion' | 'clave'> {
@@ -71,23 +72,27 @@ const periodoComprobante: Habilidad = {
 
 // 3 · XML contra RCV ----------------------------------------------------------------------------------------------
 const xmlRcv: Habilidad = {
-  id: 'xml.cruce', version: 1, agente: 'registro', nombre: 'XML contra RCV',
-  descripcion: 'Si la empresa carga XML: XML sin documento en el RCV, y documentos electrónicos del RCV sin su XML.',
+  id: 'xml.cruce', version: 2, agente: 'registro', nombre: 'XML contra RCV',
+  descripcion: 'Si la empresa carga XML: XML sin documento en el RCV, y documentos electrónicos del RCV sin su XML, solo del lado que la empresa carga (compras, ventas o ambos).',
   ejecutar(c) {
     if (!c.xmlIndice) return [];
     const xmlMes = Object.entries(c.xmlIndice).filter(([, p]) => p === c.periodo).map(([id]) => id);
     if (!xmlMes.length) return [];
     const rutEmp = c.empresaRut || '';
     const idDoc = (d: any) => idDteXml(d.tipoRegistro === 'Venta' ? rutEmp : d.rutEmisor, String(d.tipoDoc), String(d.folio));
-    const docs = c.rcv.filter(d => d.period === c.periodo && (d.tipoRegistro === 'Compra' || d.tipoRegistro === 'Venta') && TIPOS_ELECTRONICOS.has(String(d.tipoDoc).trim()) && !esResumenBoleta(d));
+    // Lados que la empresa carga: si en el mes solo hay XML de compras, no se exigen XML de ventas (y al revés).
+    const rutEmpNorm = String(rutEmp).replace(/[^0-9kK]/g, '').slice(0, -1).replace(/^0+/, '');
+    const ladoVentas = xmlMes.some(id => id.split('_')[0].replace(/^0+/, '') === rutEmpNorm);
+    const ladoCompras = xmlMes.some(id => id.split('_')[0].replace(/^0+/, '') !== rutEmpNorm);
+    const docs = c.rcv.filter(d => d.period === c.periodo && ((d.tipoRegistro === 'Compra' && ladoCompras) || (d.tipoRegistro === 'Venta' && ladoVentas)) && TIPOS_ELECTRONICOS.has(String(d.tipoDoc).trim()) && !esResumenBoleta(d));
     const idsRcv = new Set(docs.map(idDoc));
     const todos = new Set(Object.keys(c.xmlIndice));
     const xmlSinRcv = xmlMes.filter(id => !idsRcv.has(id));
-    const rcvSinXml = docs.filter(d => !todos.has(idDoc(d)));
+    const { vigentes: rcvSinXml, descartados: dSinXml } = separarDescartados(c, xmlRcv.id, docs.filter(d => !todos.has(idDoc(d))), d => `doc|${idDoc(d)}`);
     const out: Hallazgo[] = [];
     const leerId = (id: string) => { const [rut, tipo, folio] = id.split('_'); return `XML tipo ${tipo} folio ${folio} · emisor ${rut}`; };
     if (xmlSinRcv.length) out.push({ ...base(xmlRcv, 'xml_sin_rcv', c), estado: 'OBSERVACION', titulo: `${xmlSinRcv.length} XML sin documento en el RCV`, detalle: 'Manda el RCV: estos XML no se contabilizan hasta que el documento aparezca en el RCV. Sincroniza el RCV o revisa si el documento fue rechazado o es de otro mes.', cifras: [{ cantidad: true, etiqueta: 'XML sin RCV', valor: xmlSinRcv.length, fuente: 'XML cargados' }], evidencia: xmlSinRcv.slice(0, MAX_EVIDENCIA).map(id => ({ tipo: 'RCV' as const, ref: leerId(id), modulo: 'rcv' })), devolverA: 'registro', modulo: 'rcv' });
-    if (rcvSinXml.length) out.push({ ...base(xmlRcv, 'rcv_sin_xml', c), estado: 'OBSERVACION', titulo: `${rcvSinXml.length} documento(s) del RCV sin su XML`, detalle: 'Sin el XML no se ve el detalle de lo comprado o vendido, y la contabilización no puede usar las reglas del proveedor.', cifras: [{ cantidad: true, etiqueta: 'Documentos sin XML', valor: rcvSinXml.length, fuente: 'RCV del mes' }], evidencia: rcvSinXml.slice(0, MAX_EVIDENCIA).map(refDoc), devolverA: 'registro', modulo: 'rcv' });
+    if (rcvSinXml.length) out.push({ ...base(xmlRcv, 'rcv_sin_xml', c), estado: 'OBSERVACION', titulo: `${rcvSinXml.length} documento(s) del RCV sin su XML`, detalle: `Solo del lado que la empresa carga (${ladoCompras && ladoVentas ? 'compras y ventas' : ladoCompras ? 'compras' : 'ventas'}). Sin el XML no se ve el detalle de lo comprado o vendido, y la contabilización no puede usar las reglas del proveedor.${notaDescartados(dSinXml.length)}`, cifras: [{ cantidad: true, etiqueta: 'Documentos sin XML', valor: rcvSinXml.length, fuente: 'RCV del mes' }], evidencia: rcvSinXml.slice(0, MAX_EVIDENCIA).map(d => ({ ...refDoc(d), clave: `doc|${idDoc(d)}` })), devolverA: 'registro', modulo: 'rcv' });
     if (!out.length) out.push({ ...base(xmlRcv, 'mes', c), estado: 'OK', titulo: 'XML y RCV coinciden', detalle: `${xmlMes.length} XML del mes, todos con su documento en el RCV.`, cifras: [{ cantidad: true, etiqueta: 'XML del mes', valor: xmlMes.length, fuente: 'XML cargados' }], evidencia: [], devolverA: 'registro', modulo: 'rcv' });
     return out;
   },
@@ -115,7 +120,7 @@ export function historialCuentasProveedor(c: ContextoRevision): Map<string, Map<
 }
 
 const propuesta: Habilidad = {
-  id: 'compras.cuenta_propuesta', version: 1, agente: 'registro', nombre: 'Cuenta propuesta para compras pendientes',
+  id: 'compras.cuenta_propuesta', version: 2, agente: 'registro', nombre: 'Cuenta propuesta para compras pendientes',
   descripcion: 'Para cada compra del mes sin contabilizar, la cuenta que siempre se usó con ese proveedor (al menos 2 veces y sin excepciones). Si no hay historial claro, lo dice.',
   ejecutar(c) {
     const pend = c.rcv.filter(d => d.period === c.periodo && d.tipoRegistro === 'Compra' && !contabilizado(d) && !d.purchaseOrderId);
@@ -126,7 +131,9 @@ const propuesta: Habilidad = {
       const m = hist.get(String(d.rutEmisor || '').replace(/[^0-9kK]/g, '').toUpperCase());
       const usos = m ? [...m.entries()] : [];
       const total = usos.reduce((s, [, n]) => s + n, 0);
-      const cta = usos.length === 1 && total >= 2 ? c.accounts.find(a => a.id === usos[0][0]) : undefined;
+      // Si el contador dijo que la propuesta de este proveedor no corresponde, ya no se propone: decide él.
+      const rutProv = String(d.rutEmisor || '').replace(/[^0-9kK]/g, '').toUpperCase();
+      const cta = usos.length === 1 && total >= 2 && !estaDescartado(c, propuesta.id, `prov|${rutProv}`) ? c.accounts.find(a => a.id === usos[0][0]) : undefined;
       if (cta) con.push({ d, cta, n: total }); else sin.push(d);
     }
     const out: Hallazgo[] = [];
@@ -134,7 +141,7 @@ const propuesta: Habilidad = {
       ...base(propuesta, 'con_historial', c), estado: 'OBSERVACION', titulo: `${con.length} compra(s) con cuenta propuesta`,
       detalle: 'Propuesta según el historial del proveedor. Se contabilizan desde el RCV; si la regla de la ficha del proveedor dice otra cosa, manda la ficha.',
       cifras: [{ cantidad: true, etiqueta: 'Compras con propuesta', valor: con.length, fuente: 'Historial de comprobantes' }],
-      evidencia: con.slice(0, MAX_EVIDENCIA).map(x => ({ tipo: 'RCV' as const, ref: `Folio ${x.d.folio} de ${x.d.razonSocialEmisor || x.d.rutEmisor} → ${x.cta.code} ${x.cta.name} (usada ${x.n} de ${x.n} veces)`, modulo: 'rcv' })),
+      evidencia: con.slice(0, MAX_EVIDENCIA).map(x => ({ tipo: 'RCV' as const, ref: `Folio ${x.d.folio} de ${x.d.razonSocialEmisor || x.d.rutEmisor} → ${x.cta.code} ${x.cta.name} (usada ${x.n} de ${x.n} veces)`, modulo: 'rcv', clave: `prov|${String(x.d.rutEmisor || '').replace(/[^0-9kK]/g, '').toUpperCase()}` })),
       devolverA: 'registro', modulo: 'rcv',
     });
     if (sin.length) out.push({

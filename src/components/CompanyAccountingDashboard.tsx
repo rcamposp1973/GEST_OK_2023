@@ -10177,6 +10177,7 @@ export default function CompanyAccountingDashboard({
           rcvDocuments={rcvDocuments}
           payrollSlips={payrollSlips}
           rcvParams={rcvParams as any}
+          auxiliaries={auxiliaries}
           puedeRevisar={currentUserRole === UserRole.SUPER_USER || currentUserRole === UserRole.STUDY_ADMIN || currentUserRole === UserRole.ACCOUNTANT}
           usuario={currentUserEmail || ''}
           onAbrirModulo={(m) => handleOpenModuleInTab(m as any)}

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { collection, doc, getDoc, getDocs, limit, orderBy, query, setDoc, addDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, setDoc, addDoc } from 'firebase/firestore';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { ShieldCheck, Play, Download, ChevronDown, ChevronRight, Check, X, Users } from 'lucide-react';
@@ -7,9 +7,11 @@ import { db } from '../../lib/firebase';
 import type { Company } from '../../types';
 import { EQUIPO, HABILIDADES, habilidadesDe } from '../../agentes/equipo';
 import type { Cifra, EstadoHallazgo, IdAgente } from '../../agentes/nucleo/tipos';
-import { aplicarVeredictos, firmaHallazgo, idVeredicto, precisionPorHabilidad, type HallazgoRevisado, type Veredicto } from '../../agentes/nucleo/aprendizaje';
+import { aplicarVeredictos, claveDescarte, firmaHallazgo, idDescarte, idVeredicto, precisionPorHabilidad, type HallazgoRevisado, type Veredicto } from '../../agentes/nucleo/aprendizaje';
+import type { Descarte, Evidencia } from '../../agentes/nucleo/tipos';
+import { loadJuniorGlossRules } from '../../utils/juniorGlossEngine';
 import { razonadorDeterminista, resumirVerificado } from '../../agentes/nucleo/razonador';
-import { conteo, ejecutarAgente, semaforo, type ResultadoRevision, type Semaforo } from '../../agentes/revisor/revisor';
+import { conteo, ejecutarRevisor, semaforo, type ResultadoRevision, type Semaforo } from '../../agentes/revisor/revisor';
 import { nombreMes } from '../../agentes/revisor/controles';
 import { formatearRut } from '../../utils/rutFormato';
 
@@ -25,6 +27,7 @@ interface Props {
   rcvDocuments: any[];
   payrollSlips: any[];
   rcvParams: Record<string, any> | null;
+  auxiliaries?: any[];
   puedeRevisar: boolean;
   usuario: string;
   onAbrirModulo: (m: string) => void;
@@ -34,13 +37,15 @@ const hoySantiago = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/
 const mesAnterior = (hoy: string) => { const y = +hoy.slice(0, 4), m = +hoy.slice(5, 7); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
 const valorCifra = (c: Cifra) => c.cantidad ? Math.round(c.valor).toLocaleString('es-CL') : (c.valor < 0 ? '-$' : '$') + Math.abs(Math.round(c.valor)).toLocaleString('es-CL');
 const fechaHora = (iso: string, conHora = true) => { try { return new Date(iso).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: 'numeric', ...(conHora ? { hour: '2-digit', minute: '2-digit' } : {}) }); } catch { return iso; } };
-const PANEL: Partial<Record<IdAgente, { boton: string; corriendo: string; desc: string; pdf: string; archivo: string }>> = {
+const PANEL: Partial<Record<Seleccion, { boton: string; corriendo: string; desc: string; pdf: string; archivo: string }>> = {
   revisor: { boton: 'Revisar el mes', corriendo: 'Revisando…', pdf: 'INFORME DE REVISIÓN', archivo: 'Revision', desc: 'Revisa el mes con controles fijos. Solo lee: no cambia ningún dato. Lo que falte lo informa como "sin datos" en vez de suponer.' },
+  todos: { boton: 'Revisar todo el mes', corriendo: 'Revisando…', pdf: 'EQUIPO DE AGENTES: INFORME DEL MES', archivo: 'Equipo', desc: 'Corre los cuatro agentes de una vez (Registro, Tesorería, Tributario y Revisor) y entrega un solo informe, agrupado por quien debe resolver cada punto.' },
   registro: { boton: 'Preparar el mes', corriendo: 'Preparando…', pdf: 'REGISTRO: PENDIENTES Y PROPUESTAS', archivo: 'Registro', desc: 'Prepara el registro del mes: cuenta propuesta para las compras pendientes, duplicados, comprobantes en otro mes y cruce XML contra RCV. Propone; contabilizar lo hace una persona desde el RCV.' },
   tributario: { boton: 'Preparar el mes', corriendo: 'Preparando…', pdf: 'TRIBUTARIO Y CIERRE: PENDIENTES', archivo: 'Tributario', desc: 'Ordena lo tributario del mes: estado y vencimiento del F29, cuadratura del año para las DJ 1887 y 1879, y depreciación al cierre. Nunca presenta al SII ni a Previred.' },
   tesoreria: { boton: 'Preparar el mes', corriendo: 'Preparando…', pdf: 'TESORERÍA: PENDIENTES Y PROPUESTAS', archivo: 'Tesoreria', desc: 'Prepara el trabajo de tesorería: movimientos de cartola sin explicar, saldos de clientes y proveedores, y calces sugeridos. Propone; los calces y conciliaciones los confirma una persona en su módulo.' },
 };
-const NOMBRE_AGENTE: Record<IdAgente, string> = { registro: 'Registro', tesoreria: 'Tesorería', tributario: 'Tributario y cierre', revisor: 'Revisor' };
+type Seleccion = IdAgente | 'todos';
+const NOMBRE_AGENTE: Record<Seleccion, string> = { registro: 'Registro', tesoreria: 'Tesorería', tributario: 'Tributario y cierre', revisor: 'Revisor', todos: 'Todo el equipo' };
 
 const ESTILO_ESTADO: Record<EstadoHallazgo, { txt: string; cls: string }> = {
   OK: { txt: 'Bien', cls: 'bg-emerald-100 text-emerald-800' },
@@ -81,7 +86,7 @@ export function pdfRevision(r: ResultadoRevision, hs: HallazgoRevisado[], resume
     head: [['Estado', 'Control', 'Cifras', 'Devuelto a']],
     body: filas.map(h => 'noAplica' in h ? ['No aplica', `${h.noAplica}\n${h.descripcion}`, '', ''] : [
       ESTILO_ESTADO[h.estado].txt + (h.veredicto ? `\n(${h.veredicto.veredicto === 'CORRECTO' ? 'confirmada' : 'no corresponde'})` : ''),
-      `${h.titulo}\n${h.detalle}${h.evidencia.length ? '\n' + h.evidencia.map(e => '• ' + e.ref).join('\n') : ''}`,
+      `${h.titulo}\n${h.detalle}${h.evidencia.length ? '\n' + h.evidencia.slice(0, 12).map(e => '• ' + e.ref).join('\n') + (h.evidencia.length > 12 ? `\n… y ${h.evidencia.length - 12} más (ver en pantalla)` : '') : ''}`,
       h.cifras.map(c => `${c.etiqueta}: ${valorCifra(c)}`).join('\n'),
       h.devolverA ? NOMBRE_AGENTE[h.devolverA] : '',
     ]),
@@ -116,8 +121,12 @@ export default function EquipoAgentesView(p: Props) {
   const [bitacora, setBitacora] = useState<any[]>([]);
   const [abiertos, setAbiertos] = useState<Record<string, boolean>>({});
   const [motivo, setMotivo] = useState<Record<string, string>>({});
+  const [descartes, setDescartes] = useState<Descarte[]>([]);
+  const [descartando, setDescartando] = useState<{ h: string; clave: string; texto: string } | null>(null);
+  const [verTodas, setVerTodas] = useState<Record<string, boolean>>({});
   const [verEquipo, setVerEquipo] = useState(false);
-  const [agenteSel, setAgenteSel] = useState<IdAgente>('revisor');
+  const [agenteSel, setAgenteSel] = useState<Seleccion>('revisor');
+  const habilidadesSel = agenteSel === 'todos' ? HABILIDADES : habilidadesDe(agenteSel);
   const panel = PANEL[agenteSel] || PANEL.revisor!;
 
   const base = useMemo(() => p.studyId ? ['studies', p.studyId, 'companies', p.company.id] as const : null, [p.studyId, p.company.id]);
@@ -130,7 +139,8 @@ export default function EquipoAgentesView(p: Props) {
       getDocs(query(collection(db, ...base, 'agentesBitacora'), orderBy('en', 'desc'), limit(12))),
     ]).then(([v, b]) => {
       if (!vivo) return;
-      setVeredictos(v.docs.map(x => x.data() as Veredicto));
+      setVeredictos(v.docs.map(x => x.data() as any).filter(x => x.tipo !== 'DESCARTE') as Veredicto[]);
+      setDescartes(v.docs.map(x => x.data() as any).filter(x => x.tipo === 'DESCARTE') as Descarte[]);
       setBitacora(b.docs.map(x => x.data()));
     }).catch(() => {});
     return () => { vivo = false; };
@@ -156,9 +166,12 @@ export default function EquipoAgentesView(p: Props) {
         getDoc(doc(db, ...base, 'indices', 'dteXml')).catch(() => null),
         getDocs(collection(db, ...base, 'fixedAssets')).catch(() => null),
       ]);
-      const vs = ver.docs.map(x => x.data() as Veredicto);
-      setVeredictos(vs);
-      const r = ejecutarAgente(agenteSel, {
+      const todos = ver.docs.map(x => x.data() as any);
+      const vs = todos.filter(x => x.tipo !== 'DESCARTE') as Veredicto[];
+      const ds = todos.filter(x => x.tipo === 'DESCARTE') as Descarte[];
+      setVeredictos(vs); setDescartes(ds);
+      const reglas = agenteSel === 'tesoreria' || agenteSel === 'todos' ? await loadJuniorGlossRules(p.studyId, p.company.id).catch(() => []) : [];
+      const r = ejecutarRevisor({
         periodo, hoy,
         vouchers: p.vouchers, accounts: p.accounts, rcv: p.rcvDocuments, liquidaciones: p.payrollSlips,
         f29: f29.docs.map(x => x.data()),
@@ -169,7 +182,9 @@ export default function EquipoAgentesView(p: Props) {
         empresaRut: p.company.rut,
         activosFijos: activos ? activos.docs.map(x => x.data()) : undefined,
         xmlIndice: idx && idx.exists() ? ((idx.data() as any).ids || null) : null,
-      });
+        reglasGlosa: reglas, auxiliares: p.auxiliaries || [],
+        descartados: new Map(ds.map(d => [claveDescarte(d.habilidadId, d.clave), d])),
+      }, habilidadesSel);
       const hs = aplicarVeredictos(r.controles.flatMap(c => c.hallazgos), vs);
       const res = await resumirVerificado(razonadorDeterminista, hs, agenteSel === 'revisor' ? `Revisión de ${nombreMes(periodo)}` : `${NOMBRE_AGENTE[agenteSel]}, ${nombreMes(periodo)}`);
       setResultado(r); setResumen(res.texto);
@@ -197,6 +212,26 @@ export default function EquipoAgentesView(p: Props) {
       setVeredictos(prev => [...prev.filter(x => x.clave !== v.clave), v]);
       setError('');
     } catch (e: any) { setError(`No se pudo guardar: ${e?.message || e}`); }
+  }
+
+  /** Descartar un elemento: el agente lo aprende y no lo vuelve a contar (en ningún mes). */
+  async function descartar(h: HallazgoRevisado, e: Evidencia, texto: string) {
+    if (!base || !e.clave) return;
+    if (texto.trim().length < 5) { setError('Escribe el motivo (al menos 5 letras): queda registrado y lo ve quien revise después.'); return; }
+    const d: Descarte & { tipo: 'DESCARTE' } = { tipo: 'DESCARTE', habilidadId: h.habilidadId, clave: e.clave, motivo: texto.trim(), por: p.usuario, en: new Date().toISOString(), ref: e.ref };
+    try {
+      await setDoc(doc(db, ...base, 'agentesAprendizaje', idDescarte(h.habilidadId, e.clave)), d);
+      setDescartes(prev => [...prev.filter(x => !(x.habilidadId === d.habilidadId && x.clave === d.clave)), d]);
+      setDescartando(null); setError('');
+      await revisar();
+    } catch (err: any) { setError(`No se pudo guardar: ${err?.message || err}`); }
+  }
+  async function reconsiderar(d: Descarte) {
+    if (!base) return;
+    try {
+      await deleteDoc(doc(db, ...base, 'agentesAprendizaje', idDescarte(d.habilidadId, d.clave)));
+      setDescartes(prev => prev.filter(x => !(x.habilidadId === d.habilidadId && x.clave === d.clave)));
+    } catch (err: any) { setError(`No se pudo quitar: ${err?.message || err}`); }
   }
 
   // (después de todos los hooks) Los agentes trabajan para el equipo contable; el cliente ve los informes en la Vitrina.
@@ -241,13 +276,17 @@ export default function EquipoAgentesView(p: Props) {
             </div>
           ))}
         </div>
+        <button type="button" onClick={() => { if (agenteSel !== 'todos') { setAgenteSel('todos'); setResultado(null); setResumen(''); setError(''); } }}
+          className={`w-full text-left border rounded-xl px-3 py-2 text-xs font-bold ${agenteSel === 'todos' ? 'ring-2 ring-indigo-500 border-indigo-300 bg-indigo-50' : 'border-slate-200 hover:bg-slate-50'}`}>
+          Todo el equipo: correr los cuatro agentes juntos y ver un solo informe
+        </button>
       </div>
 
       <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-indigo-600" /> {NOMBRE_AGENTE[agenteSel]}</h3>
-            <p className="text-xs text-slate-600 max-w-3xl">{panel.desc} {habilidadesDe(agenteSel).length} tarea(s).</p>
+            <p className="text-xs text-slate-600 max-w-3xl">{panel.desc} {habilidadesSel.length} tarea(s).</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <select value={periodo} onChange={e => setPeriodo(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm">
@@ -286,7 +325,7 @@ export default function EquipoAgentesView(p: Props) {
                     <button type="button" onClick={() => setAbiertos(a => ({ ...a, [c.habilidad.id]: !abierto }))} className="w-full flex items-center gap-2 px-3 py-2 text-left">
                       {abierto ? <ChevronDown className="w-4 h-4 shrink-0" /> : <ChevronRight className="w-4 h-4 shrink-0" />}
                       <span className="flex-1 min-w-0">
-                        <span className="block text-sm font-semibold text-slate-900">{c.habilidad.nombre}</span>
+                        <span className="block text-sm font-semibold text-slate-900">{agenteSel === 'todos' && <span className="text-[10px] font-bold text-indigo-700 mr-1.5">{NOMBRE_AGENTE[(HABILIDADES.find(x => x.id === c.habilidad.id)?.agente || 'revisor') as Seleccion]}</span>}{c.habilidad.nombre}</span>
                         <span className="block text-[11px] text-slate-500">{c.habilidad.descripcion}</span>
                       </span>
                       {hs.length ? <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${ESTILO_ESTADO[peor].cls}`}>{ESTILO_ESTADO[peor].txt}</span>
@@ -309,12 +348,27 @@ export default function EquipoAgentesView(p: Props) {
                             )}
                             {h.evidencia.length > 0 && (
                               <ul className="mt-1.5 space-y-0.5">
-                                {h.evidencia.map(e => (
-                                  <li key={e.ref} className="flex items-center gap-2 text-[11px] text-slate-700">
-                                    <span>• {e.ref}</span>
-                                    {e.modulo && <button type="button" onClick={() => p.onAbrirModulo(e.modulo!)} className="text-indigo-700 font-bold">Ir</button>}
+                                {(verTodas[h.clave] ? h.evidencia : h.evidencia.slice(0, 12)).map(e => (
+                                  <li key={e.clave || e.ref} className="text-[11px] text-slate-700">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="min-w-0">• {e.ref}</span>
+                                      {e.modulo && <button type="button" onClick={() => p.onAbrirModulo(e.modulo!)} className="text-indigo-700 font-bold">Ir</button>}
+                                      {p.puedeRevisar && e.clave && h.estado !== 'OK' && !(descartando && descartando.h === h.clave && descartando.clave === e.clave) && (
+                                        <button type="button" onClick={() => setDescartando({ h: h.clave, clave: e.clave!, texto: '' })} className="text-slate-500 hover:text-rose-700 font-bold" title="Este elemento no corresponde: el agente no lo vuelve a contar">No corresponde</button>
+                                      )}
+                                    </div>
+                                    {descartando && descartando.h === h.clave && descartando.clave === e.clave && (
+                                      <div className="flex flex-wrap items-center gap-2 mt-1 ml-3">
+                                        <input autoFocus value={descartando.texto} onChange={ev => setDescartando({ ...descartando, texto: ev.target.value })} placeholder="¿Por qué no corresponde? (ej.: anticipo pactado)" className="border border-slate-300 rounded px-2 py-1 text-[11px] flex-1 min-w-[12rem]" />
+                                        <button type="button" onClick={() => descartar(h, e, descartando.texto)} className="px-2 py-1 rounded bg-slate-900 text-white font-bold">Guardar</button>
+                                        <button type="button" onClick={() => setDescartando(null)} className="px-2 py-1 rounded border border-slate-300 font-bold">Cancelar</button>
+                                      </div>
+                                    )}
                                   </li>
                                 ))}
+                                {h.evidencia.length > 12 && (
+                                  <li><button type="button" onClick={() => setVerTodas(v => ({ ...v, [h.clave]: !v[h.clave] }))} className="text-[11px] text-indigo-700 font-bold">{verTodas[h.clave] ? 'Ver menos' : `Ver los ${h.evidencia.length}`}</button></li>
+                                )}
                               </ul>
                             )}
                             {h.veredicto && (
@@ -345,6 +399,19 @@ export default function EquipoAgentesView(p: Props) {
         <div className="bg-white border border-slate-200 rounded-2xl p-4">
           <h4 className="text-xs font-bold text-slate-900">Lo que los agentes aprenden de ti</h4>
           <p className="text-[11px] text-slate-600 mb-2">Precisión de cada control según lo que marcaste. Sirve para mejorar los controles y decidir más adelante qué tareas pueden ganar autonomía.</p>
+          {descartes.length > 0 && (
+            <div className="mb-3">
+              <p className="text-[11px] font-semibold text-slate-700 mb-1">Elementos que descartaste ({descartes.length}): el agente ya no los cuenta.</p>
+              <ul className="space-y-1 max-h-60 overflow-y-auto text-[11px]">
+                {[...descartes].sort((a, b) => b.en.localeCompare(a.en)).map(d => (
+                  <li key={d.habilidadId + d.clave} className="border-t border-slate-100 pt-1 flex flex-wrap items-start gap-2">
+                    <span className="flex-1 min-w-0"><b>{HABILIDADES.find(x => x.id === d.habilidadId)?.nombre || d.habilidadId}:</b> {d.ref || d.clave}<br /><span className="text-slate-500">"{d.motivo}" · {d.por} · {fechaHora(d.en, false)}</span></span>
+                    <button type="button" onClick={() => reconsiderar(d)} className="text-indigo-700 font-bold shrink-0">Volver a considerar</button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {Object.keys(precision).length === 0 ? <p className="text-[11px] text-slate-500">Aún no marcas observaciones.</p> : (
             <table className="w-full text-[11px]"><thead><tr className="text-left text-slate-500"><th>Control</th><th className="text-right">Correctas</th><th className="text-right">No corresponde</th><th className="text-right">Precisión</th></tr></thead>
               <tbody>{Object.entries(precision).map(([id, x]) => (
@@ -359,7 +426,7 @@ export default function EquipoAgentesView(p: Props) {
             <ul className="space-y-1 text-[11px]">
               {bitacora.map((b, i) => (
                 <li key={i} className="flex flex-wrap gap-2 border-t border-slate-100 pt-1">
-                  <span className="font-semibold">{NOMBRE_AGENTE[b.agente as IdAgente] || 'Revisor'} · {nombreMes(b.periodo)}</span>
+                  <span className="font-semibold">{NOMBRE_AGENTE[b.agente as Seleccion] || 'Revisor'} · {nombreMes(b.periodo)}</span>
                   <span className={b.semaforo === 'ROJO' ? 'text-rose-700' : b.semaforo === 'AMARILLO' ? 'text-amber-700' : 'text-emerald-700'}>{ESTILO_SEMAFORO[b.semaforo as Semaforo]?.txt || b.semaforo}</span>
                   <span className="text-slate-500">{fechaHora(String(b.en || ''))} · {b.por}</span>
                 </li>

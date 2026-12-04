@@ -9,6 +9,20 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 ---
 
+## 1.42.0 — 2026-12-03
+**Conciliación bancaria**
+- El saldo según libros de la conciliación ahora parte desde la última apertura, igual que el libro mayor. Antes sumaba todos los comprobantes desde el inicio y, si existían los años anteriores además de la apertura, el saldo quedaba duplicado.
+
+**Agentes (aprenden y son más fáciles de usar)**
+- Cada elemento de una observación (una partida, un RUT, un calce sugerido, un movimiento de cartola, un proveedor, una cuenta) se puede marcar "No corresponde" con su motivo. El agente lo recuerda en todos los meses, deja de contarlo y dice cuántos descartó. En "Lo que los agentes aprenden de ti" se ven todos y se pueden volver a considerar.
+- "Todo el equipo": corre los cuatro agentes de una vez y entrega un solo informe.
+- Se ven todos los elementos de cada observación ("Ver los N"), no solo los primeros.
+- Tesorería: para cada movimiento de cartola sin explicar muestra la cuenta que propone el sistema (regla guardada, RUT de la glosa, historial o diccionario); partidas antiguas resumidas por RUT; RUT genéricos (VARIOS, 99-K) aparte; calces dentro del mismo comprobante (apertura) aparte; conciliación creada sin cartola se informa como tal.
+- Revisor: conciliación sin cartola dice eso y no "descuadrada"; rubros IFRS: solo avisa las cuentas que el sistema no puede clasificar con seguridad.
+- Registro: XML exigidos solo del lado que la empresa carga (compras, ventas o ambos); si una propuesta de cuenta no corresponde para un proveedor, ya no se le propone.
+
+---
+
 ## 1.41.0 — 2026-12-03
 - **Comprobantes a Excel**: botón "Exportar Excel" en la lista de comprobantes (exporta los filtrados) y botón "Excel" en cada comprobante. Mismo formato de la Carga Masiva, con todos los análisis (auxiliar, documento, vencimiento, centro de costo, ítem, proyecto, producto, referencia bancaria, divisas y columnas propias) y la columna IdSistema.
 - **Volver a cargar el Excel modificado**: en Carga Masiva, las filas con IdSistema reemplazan el mismo comprobante (mismo número, validado por Finanzas, período abierto). Las líneas que siguen en la misma posición y cuenta conservan sus calces y conciliación. Sin IdSistema, el archivo sirve de modelo para comprobantes nuevos. Los montos exportados no se reconvierten de divisas.

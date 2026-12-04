@@ -79,6 +79,7 @@ import InterbankTransferModal from './InterbankTransferModal';
 import Agent1ConciliadorModal from './Agent1ConciliadorModal';
 import { AGENTES_CONGELADOS } from '../utils/agentesCongelados';
 import { parseChileanNumber } from '../utils/bankCartolaParser';
+import { comprobantesVigentes, finDeMes } from '../utils/analisisCuenta';
 
 const MONTH_NAMES: { [key: string]: string } = {
   '01': 'Enero',
@@ -514,7 +515,9 @@ export default function ConciliacionBancariaView({
     let totalDebit = 0;
     let totalCredit = 0;
 
-    vouchers.forEach(v => {
+    // Igual que el libro mayor: desde la última apertura vigente al cierre del mes (si no, el saldo de años
+    // anteriores se suma dos veces: en sus comprobantes y en la apertura que los resume).
+    comprobantesVigentes(vouchers, finDeMes(selectedPeriod)).forEach(v => {
       if (v.status !== 'Anulado') {
         const vPeriod = v.period || v.date.slice(0, 7);
         if (vPeriod <= selectedPeriod) {

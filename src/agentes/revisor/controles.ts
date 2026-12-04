@@ -9,10 +9,12 @@ import { cuentasSinRubro } from '../../utils/ifrsClassification';
 import { resumenCuentas } from '../../utils/analisisMensual';
 
 import { mesSolo, nombreMes, pesos } from '../nucleo/formato';
-import { cuentasBanco, conciliacionDelMes, saldoAlCierre } from '../tesoreria/controles';
+import { cuentasBanco, conciliacionDelMes, conciliacionSinCartola, saldoAlCierre } from '../tesoreria/controles';
+import { notaDescartados, separarDescartados } from '../nucleo/aprendizaje';
+import { rubroSugerido } from '../../utils/ifrsClassification';
 export { nombreMes };
 const TOL = 1; // pesos
-const MAX_EVIDENCIA = 12;
+const MAX_EVIDENCIA = 60;
 
 const validos = (c: ContextoRevision) => c.vouchers.filter(v => v.status !== 'Anulado');
 const delPeriodo = (c: ContextoRevision) => validos(c).filter(v => (v.period || String(v.date || '').slice(0, 7)) === c.periodo);
@@ -220,9 +222,12 @@ const ret1887: Habilidad = { id: 'retenciones.1887', version: 2, agente: 'reviso
 const ret1879: Habilidad = { id: 'retenciones.1879', version: 2, agente: 'revisor', nombre: 'Retención de honorarios: boletas contra F29 (código 151)', descripcion: 'La retención de las boletas del RCV es igual al código 151 del F29 y a lo contabilizado.', ejecutar: c => retencion(ret1879, c, '1879') };
 
 // 8 · Rubro IFRS de las cuentas usadas ------------------------------------------------------------------------
+/** Rubros "de descarte" a los que el sistema manda una cuenta cuando no la puede deducir con seguridad. */
+const RUBROS_GENERICOS = new Set(['1105', '2105', '2303', 'GASTO_ADM']);
+
 const rubros: Habilidad = {
-  id: 'ifrs.rubros', version: 1, agente: 'revisor', nombre: 'Rubro IFRS de las cuentas',
-  descripcion: 'Las cuentas con movimiento en el año tienen su rubro IFRS asignado (si no, los estados usan el sugerido).',
+  id: 'ifrs.rubros', version: 2, agente: 'revisor', nombre: 'Rubro IFRS de las cuentas',
+  descripcion: 'Cuentas con movimiento en el año, sin rubro asignado, cuyo rubro el sistema no puede deducir con seguridad (las manda a un rubro genérico). Las demás se clasifican bien solas.',
   ejecutar(c) {
     const anio = c.periodo.slice(0, 4);
     const usadas = new Set<string>();
@@ -231,10 +236,11 @@ const rubros: Habilidad = {
       if (!p.startsWith(anio) || p > c.periodo) return;
       (v.lines || []).forEach((l: any) => { if ((Number(l.debit) || 0) || (Number(l.credit) || 0)) { if (l.accountId) usadas.add(l.accountId); if (l.accountCode) usadas.add(l.accountCode); } });
     });
-    const sin = cuentasSinRubro(c.accounts).filter(a => usadas.has(a.id) || usadas.has(a.code));
+    const { vigentes: sin, descartados } = separarDescartados(c, rubros.id,
+      cuentasSinRubro(c.accounts).filter(a => (usadas.has(a.id) || usadas.has(a.code)) && RUBROS_GENERICOS.has(rubroSugerido(a))), a => a.id);
     return [sin.length
-      ? { ...base(rubros, 'anio', c), estado: 'OBSERVACION', titulo: `${sin.length} cuenta(s) con movimiento sin rubro IFRS`, detalle: 'Los estados financieros las presentan con el rubro sugerido por el sistema hasta que se asigne.', cifras: [{ cantidad: true, etiqueta: 'Cuentas sin rubro', valor: sin.length, fuente: 'Plan de cuentas' }], evidencia: sin.slice(0, MAX_EVIDENCIA).map(a => ({ tipo: 'CUENTA' as const, ref: `Cuenta ${a.code} ${a.name}`, modulo: 'accounts' })), devolverA: 'tributario', modulo: 'accounts' }
-      : { ...base(rubros, 'anio', c), estado: 'OK', titulo: 'Cuentas con rubro IFRS asignado', detalle: `${usadas.size ? 'Todas las cuentas usadas en el año tienen rubro.' : 'Sin cuentas con movimiento.'}`, cifras: [], evidencia: [], devolverA: 'tributario', modulo: 'accounts' }];
+      ? { ...base(rubros, 'anio', c), estado: 'OBSERVACION', titulo: `${sin.length} cuenta(s) con rubro IFRS dudoso`, detalle: `El sistema no puede deducir su rubro y las presenta en un rubro genérico (otros activos, otros pasivos, otras reservas o gastos de administración). Asígnalo en el plan de cuentas o márcala "no corresponde" si el genérico está bien.${notaDescartados(descartados.length)}`, cifras: [{ cantidad: true, etiqueta: 'Cuentas sin rubro', valor: sin.length, fuente: 'Plan de cuentas' }], evidencia: sin.slice(0, MAX_EVIDENCIA).map(a => ({ tipo: 'CUENTA' as const, ref: `Cuenta ${a.code} ${a.name} → hoy en ${rubroSugerido(a)}`, modulo: 'accounts', clave: a.id })), devolverA: 'tributario', modulo: 'accounts' }
+      : { ...base(rubros, 'anio', c), estado: 'OK', titulo: 'Rubros IFRS claros', detalle: `${usadas.size ? 'Las cuentas usadas en el año tienen rubro asignado o el sistema lo deduce con seguridad.' : 'Sin cuentas con movimiento.'}${notaDescartados(descartados.length)}`, cifras: [], evidencia: [], devolverA: 'tributario', modulo: 'accounts' }];
   },
 };
 
@@ -257,7 +263,7 @@ const compuestos: Habilidad = {
 
 // 10 · Banco contra mayor -------------------------------------------------------------------------------------
 const bancoMayor: Habilidad = {
-  id: 'banco.mayor', version: 1, agente: 'revisor', nombre: 'Banco contra mayor',
+  id: 'banco.mayor', version: 2, agente: 'revisor', nombre: 'Banco contra mayor',
   descripcion: 'Cada banco tiene su conciliación del mes cuadrada y el mayor no cambió después de conciliar.',
   ejecutar(c) {
     if (!c.conciliaciones) return [{ ...base(bancoMayor, 'todas', c), estado: 'SIN_DATOS', titulo: 'No se pudieron leer las conciliaciones', detalle: 'Faltan las conciliaciones bancarias de la empresa.', cifras: [], evidencia: [], devolverA: 'tesoreria', modulo: 'conciliacionBancaria' }];
@@ -266,6 +272,10 @@ const bancoMayor: Habilidad = {
       const r = conciliacionDelMes(c, cta);
       const libro = saldoAlCierre(c, cta);
       const ev: Evidencia[] = [{ tipo: 'CUENTA', ref: `Conciliación ${cta.code} ${cta.name} de ${nombreMes(c.periodo)}`, modulo: 'conciliacionBancaria' }];
+      if (r && conciliacionSinCartola(r)) {
+        out.push({ ...base(bancoMayor, cta.id, c), estado: 'OBSERVACION', titulo: `${cta.name}: conciliación sin cartola`, detalle: `La conciliación de ${nombreMes(c.periodo)} está creada pero no tiene la cartola cargada; no se puede comparar el banco con el mayor.`, cifras: [{ etiqueta: 'Saldo en libros', valor: libro, fuente: `Mayor cuenta ${cta.code}` }], evidencia: ev, devolverA: 'tesoreria', modulo: 'conciliacionBancaria' });
+        continue;
+      }
       if (!r) {
         const mov = delPeriodo(c).some(v => (v.lines || []).some((l: any) => l.accountId === cta.id));
         if (!mov && !libro) continue;
@@ -277,7 +287,7 @@ const bancoMayor: Habilidad = {
       if (r.status === 'Descuadrado' || Math.abs(dif) > TOL) {
         out.push({ ...base(bancoMayor, cta.id, c), estado: 'DIFERENCIA', titulo: `${cta.name}: conciliación descuadrada en ${pesos(dif)}`, detalle: 'La diferencia de la conciliación debe quedar en cero o explicada antes de cerrar el mes.', cifras: [{ etiqueta: 'Saldo cartola', valor: Math.round(Number(r.bankFinalBalance) || 0), fuente: 'Cartola del mes' }, { etiqueta: 'Saldo libros al conciliar', valor: guardado, fuente: 'Conciliación guardada' }, { etiqueta: 'Diferencia', valor: dif, fuente: 'Conciliación guardada' }], evidencia: ev, devolverA: 'tesoreria', modulo: 'conciliacionBancaria' });
       } else if (Math.abs(libro - guardado) > TOL) {
-        out.push({ ...base(bancoMayor, cta.id, c), estado: 'OBSERVACION', titulo: `${cta.name}: el mayor cambió después de conciliar`, detalle: 'Se agregó, modificó o anuló un movimiento del banco después de guardar la conciliación. Vuelve a conciliar el mes.', cifras: [{ etiqueta: 'Saldo libros al conciliar', valor: guardado, fuente: 'Conciliación guardada' }, { etiqueta: 'Saldo libros hoy', valor: libro, fuente: `Mayor cuenta ${cta.code}` }], evidencia: ev, devolverA: 'tesoreria', modulo: 'conciliacionBancaria' });
+        out.push({ ...base(bancoMayor, cta.id, c), estado: 'OBSERVACION', titulo: `${cta.name}: el mayor cambió después de conciliar`, detalle: 'El saldo de libros guardado en la conciliación no es el del mayor de hoy: se agregó, modificó o anuló un movimiento del banco después de conciliar, o la conciliación se guardó antes de la corrección del cálculo del saldo (v1.42.0, que ahora parte desde la apertura). Abre la conciliación del mes y vuelve a guardarla.', cifras: [{ etiqueta: 'Saldo libros al conciliar', valor: guardado, fuente: 'Conciliación guardada' }, { etiqueta: 'Saldo libros hoy', valor: libro, fuente: `Mayor cuenta ${cta.code}` }], evidencia: ev, devolverA: 'tesoreria', modulo: 'conciliacionBancaria' });
       } else {
         out.push({ ...base(bancoMayor, cta.id, c), estado: 'OK', titulo: `${cta.name}: conciliado`, detalle: r.cerrada ? 'Conciliación cuadrada y cerrada.' : 'Conciliación cuadrada.', cifras: [{ etiqueta: 'Saldo libros', valor: libro, fuente: `Mayor cuenta ${cta.code}` }], evidencia: ev, devolverA: 'tesoreria', modulo: 'conciliacionBancaria' });
       }

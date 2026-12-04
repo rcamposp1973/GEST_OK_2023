@@ -3,7 +3,7 @@
 //  1) evita repetir la misma observación ya explicada, mientras las cifras no cambien;
 //  2) mide la precisión de cada control, para mejorarlo o para decidir subir el nivel de autonomía.
 // Una observación nunca se esconde: si ya fue revisada, se muestra plegada con quién la revisó y por qué.
-import type { Hallazgo } from './tipos';
+import type { ContextoRevision, Descarte, Evidencia, Hallazgo } from './tipos';
 
 export type TipoVeredicto = 'CORRECTO' | 'NO_CORRESPONDE';
 
@@ -56,3 +56,27 @@ export function precisionPorHabilidad(vs: Veredicto[]): Record<string, Precision
   });
   return out;
 }
+
+// ── Aprendizaje por elemento ─────────────────────────────────────────────────────────────────────────────────
+// El contador puede descartar un elemento concreto (una partida, un RUT, un calce sugerido) con su motivo.
+// El agente lo recuerda en todos los meses: deja de contarlo, pero dice cuántos descartó y se pueden volver a considerar.
+
+export const claveDescarte = (habilidadId: string, clave: string) => `${habilidadId}#${clave}`;
+export const idDescarte = (habilidadId: string, clave: string) => 'd_' + idVeredicto(claveDescarte(habilidadId, clave));
+
+export function estaDescartado(c: ContextoRevision, habilidadId: string, clave?: string): boolean {
+  return !!clave && !!c.descartados?.has(claveDescarte(habilidadId, clave));
+}
+
+/** Separa los elementos vigentes de los descartados por el contador. */
+export function separarDescartados<T>(c: ContextoRevision, habilidadId: string, items: T[], clave: (x: T) => string): { vigentes: T[]; descartados: T[] } {
+  const vigentes: T[] = [], descartados: T[] = [];
+  items.forEach(x => (estaDescartado(c, habilidadId, clave(x)) ? descartados : vigentes).push(x));
+  return { vigentes, descartados };
+}
+
+/** Frase para el detalle: deja constancia de lo descartado (nunca se esconde). */
+export const notaDescartados = (n: number) => (n ? ` ${n} elemento(s) descartado(s) antes por el contador no se cuentan (se ven en "Lo que aprendieron").` : '');
+
+export const descarteDe = (habilidadId: string, e: Evidencia, motivo: string, por: string): Descarte =>
+  ({ habilidadId, clave: e.clave!, motivo, por, en: new Date().toISOString(), ref: e.ref });

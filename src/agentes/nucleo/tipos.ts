@@ -23,7 +23,13 @@ export interface Evidencia {
   ref: string;
   /** Módulo de Gest_OK donde se revisa. */
   modulo?: string;
+  /** Identifica este elemento entre meses (p. ej. una partida, un RUT, un par de calce). Con ella el contador lo puede
+   *  descartar ("no corresponde") y el agente lo aprende: no lo vuelve a contar, pero informa cuántos descartó. */
+  clave?: string;
 }
+
+/** Elemento que el contador descartó, con su motivo. Clave: `${habilidadId}#${clave del elemento}`. */
+export interface Descarte { habilidadId: string; clave: string; motivo: string; por: string; en: string; ref?: string }
 
 export interface Cifra { etiqueta: string; valor: number; fuente: string; /** true = cantidad (documentos, cuentas); si no, pesos. */ cantidad?: boolean }
 
@@ -62,6 +68,11 @@ export interface ContextoRevision {
   empresaRut?: string;
   /** Bienes del activo fijo (para el cierre del ejercicio). */
   activosFijos?: any[];
+  /** Reglas de glosa guardadas en la conciliación y auxiliares (para proponer la cuenta de un movimiento de cartola). */
+  reglasGlosa?: any[];
+  auxiliares?: any[];
+  /** Elementos que el contador descartó (lo que el agente aprendió). */
+  descartados?: Map<string, Descarte>;
   /** Índice de XML cargados: id (RUT emisor_tipo_folio) → período. null/undefined = la empresa no carga XML. */
   xmlIndice?: Record<string, string> | null;
   cierresAnalisis?: any[];

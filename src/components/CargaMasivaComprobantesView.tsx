@@ -1,6 +1,6 @@
 import { formatearRut } from '../utils/rutFormato';
 import { registrarAsientos, actualizarAsiento, type PedidoAsiento } from '../servicios/finanzas';
-import { unirLineasConOriginal } from '../utils/comprobantesExcel';
+import { unirLineasConOriginal, firmaComprobante } from '../utils/comprobantesExcel';
 import React, { useState, useEffect, useCallback } from 'react';
 import { db, auth } from '../lib/firebase';
 import { collection, doc, writeBatch } from 'firebase/firestore';
@@ -36,6 +36,8 @@ interface ParsedVoucherDraft {
   errors: string[];
   /** Si el archivo salió de Gest_OK (columna IdSistema) y ese comprobante existe: se reemplaza en vez de crear uno nuevo. */
   actualizaId?: string;
+  /** Posibles duplicados (no bloquean, pero hay que confirmarlos antes de guardar). */
+  avisos?: string[];
 }
 
 // Helper: Normalize account code (remove dots, dashes, spaces)
@@ -148,6 +150,7 @@ export default function CargaMasivaComprobantesView({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileMetadata, setFileMetadata] = useState<{ name: string; size: string; rowCount: number } | null>(null);
   const [rawFileRows, setRawFileRows] = useState<any[][]>([]);
+  const [confirmoDuplicados, setConfirmoDuplicados] = useState(false);
   const [parsedVouchers, setParsedVouchers] = useState<ParsedVoucherDraft[]>([]);
   const [missingAccountCodes, setMissingAccountCodes] = useState<string[]>([]);
   const [renumberMode, setRenumberMode] = useState<'auto' | 'keep'>('auto');
@@ -731,6 +734,30 @@ export default function CargaMasivaComprobantesView({
       });
     });
 
+    // ── Protección contra duplicados ──
+    // 1) Un mismo IdSistema en dos comprobantes del archivo: se pisarían entre sí. Bloquea ambos.
+    const usosId = new Map<string, number>();
+    drafts.forEach(d => { if (d.actualizaId) usosId.set(d.actualizaId, (usosId.get(d.actualizaId) || 0) + 1); });
+    drafts.forEach(d => {
+      if (d.actualizaId && (usosId.get(d.actualizaId) || 0) > 1) {
+        d.errors.push(`El mismo IdSistema está en más de un comprobante del archivo (todos reemplazarían al N° ${d.voucherNumber}). Deja el IdSistema solo en uno; en los demás bórralo para crearlos como nuevos.`);
+        d.isValid = false;
+      }
+    });
+    // 2) Comprobante nuevo igual a uno existente (misma fecha, cuentas y montos) o a otro del mismo archivo: aviso que hay que confirmar.
+    const existentes = new Map<string, number>();
+    vouchers.forEach(v => { if (v.status !== 'Anulado') existentes.set(firmaComprobante(v.date, v.lines || []), v.voucherNumber); });
+    const enArchivo = new Map<string, number>();
+    drafts.forEach(d => {
+      if (d.actualizaId) return;
+      const f = firmaComprobante(d.date, d.lines);
+      const avisos: string[] = [];
+      if (existentes.has(f)) avisos.push(`Posible duplicado del comprobante N° ${existentes.get(f)} (misma fecha, cuentas y montos).`);
+      if (enArchivo.has(f)) avisos.push(`Igual a otro comprobante de este archivo (N° ${enArchivo.get(f)} en la vista previa).`);
+      else enArchivo.set(f, d.voucherNumber);
+      if (avisos.length) d.avisos = avisos;
+    });
+    setConfirmoDuplicados(false);
     setParsedVouchers(drafts);
   }, [accounts, vouchers, maxExistingNum]);
 
@@ -954,6 +981,10 @@ export default function CargaMasivaComprobantesView({
     const validDrafts = parsedVouchers.filter(d => d.isValid);
     if (validDrafts.length === 0) {
       alert('No hay comprobantes válidos y totalmente cuadrados para importar.');
+      return;
+    }
+    if (validDrafts.some(d => d.avisos?.length) && !confirmoDuplicados) {
+      alert('Hay posibles duplicados (marcados en amarillo). Revísalos: quítalos del archivo, o marca la casilla "Confirmo que no son duplicados" si son intencionales.');
       return;
     }
 
@@ -1415,10 +1446,24 @@ export default function CargaMasivaComprobantesView({
                      {parsedVouchers.filter(v => !v.isValid).length} Con Errores
                   </span>
                 )}
+                <span className="font-bold text-slate-700 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
+                  {parsedVouchers.filter(v => v.isValid && v.actualizaId).length} reemplazan · {parsedVouchers.filter(v => v.isValid && !v.actualizaId).length} nuevos
+                </span>
+                {parsedVouchers.some(v => v.isValid && v.avisos?.length) && (
+                  <span className="font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-300">
+                    {parsedVouchers.filter(v => v.isValid && v.avisos?.length).length} posible(s) duplicado(s)
+                  </span>
+                )}
               </div>
             </div>
 
             <div className="flex items-center gap-2">
+              {parsedVouchers.some(v => v.isValid && v.avisos?.length) && (
+                <label className="flex items-center gap-1.5 text-[11px] font-bold text-amber-900">
+                  <input type="checkbox" checked={confirmoDuplicados} onChange={e => setConfirmoDuplicados(e.target.checked)} />
+                  Confirmo que no son duplicados
+                </label>
+              )}
               <button
                 onClick={handleBatchSave}
                 disabled={loading || isCommitting || parsedVouchers.filter(v => v.isValid).length === 0}
@@ -1476,9 +1521,14 @@ export default function CargaMasivaComprobantesView({
 
                   <div>
                     {v.isValid ? (
-                      <span className="px-2.5 py-1 bg-emerald-100 text-emerald-900 rounded-lg font-bold text-[11px] border border-emerald-300 flex items-center gap-1">
-                        <span>✓</span> Cuadrado (${v.totalDebit.toLocaleString('es-CL')})
-                      </span>
+                      <div className="flex flex-col items-end gap-1">
+                        <span className="px-2.5 py-1 bg-emerald-100 text-emerald-900 rounded-lg font-bold text-[11px] border border-emerald-300 flex items-center gap-1">
+                          <span>✓</span> Cuadrado (${v.totalDebit.toLocaleString('es-CL')})
+                        </span>
+                        {(v.avisos || []).map((a, i) => (
+                          <span key={i} className="px-2.5 py-0.5 bg-amber-100 text-amber-900 rounded font-bold text-[10px] border border-amber-300">{a}</span>
+                        ))}
+                      </div>
                     ) : (
                       <div className="flex flex-col items-end gap-1">
                         {v.errors.map((err, errIdx) => (

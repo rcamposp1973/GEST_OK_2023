@@ -1390,8 +1390,12 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok('Duplicar: mismo día en el mes siguiente (31-01 → 28-02)', E.mismaFechaEnMes('2026-01-31', '2026-02') === '2026-02-28' && E.mismaFechaEnMes('2026-01-15', '2026-02') === '2026-02-15');
   const unidas = E.unirLineasConOriginal([{ accountId: 'a1', debit: 1500, credit: 0 } as any, { accountId: 'a9', debit: 0, credit: 1500 } as any], v.lines);
   ok('Reemplazo desde Excel: la línea en la misma posición y cuenta conserva su id y su calce; si cambió la cuenta es nueva', unidas[0].id === 'l1' && (unidas[0] as any).matchId === 'm1' && unidas[0].debit === 1500 && unidas[1].id === undefined);
+  ok('Duplicados: misma fecha y mismas líneas en otro orden = misma huella', E.firmaComprobante('2026-01-31', v.lines) === E.firmaComprobante('2026-01-31', [...v.lines].reverse()) && E.firmaComprobante('2026-02-28', v.lines) !== E.firmaComprobante('2026-01-31', v.lines));
+  const conNueva = E.unirLineasConOriginal([{ accountId: 'a9', debit: 50, credit: 0 } as any, { accountId: 'a1', debit: 1000, credit: 0, auxiliaryRut: '1-9' } as any, { accountId: 'a2', debit: 0, credit: 1050 } as any], v.lines);
+  ok('Reemplazo desde Excel: agregar una línea al inicio no hace perder el calce de las demás', conNueva[0].id === undefined && conNueva[1].id === 'l1' && (conNueva[1] as any).matchId === 'm1' && conNueva[2].id === undefined);
   const carga = readFileSync('src/components/CargaMasivaComprobantesView.tsx', 'utf8');
   ok('Carga Masiva: reconoce IdSistema, no confunde FolioDocumento con el número ni TipoCambio con el tipo', /head === 'idsistema'/.test(carga) && /head\.includes\('folio'\) && !head\.includes\('doc'\)/.test(carga) && /!head\.includes\('cambio'\)/.test(carga));
+  ok('Carga Masiva: bloquea IdSistema repetido y pide confirmar posibles duplicados', /El mismo IdSistema está en más de un comprobante/.test(carga) && /Posible duplicado del comprobante/.test(carga) && /!confirmoDuplicados/.test(carga));
 }
 
 // ── Factores de actualización oficiales del SII ──

@@ -9,6 +9,15 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 ---
 
+## 1.42.1 — 2026-12-04
+Carga Masiva de Comprobantes, protección contra duplicados:
+- Bloquea un archivo donde el mismo IdSistema aparece en más de un comprobante (se pisarían entre sí).
+- Avisa en amarillo cada comprobante nuevo igual a uno existente (misma fecha, cuentas, montos, RUT y documento) o a otro del mismo archivo; para guardar hay que quitarlos o marcar "Confirmo que no son duplicados".
+- La vista previa dice cuántos comprobantes reemplazan y cuántos son nuevos.
+- Al reemplazar, cada línea busca su original por cuenta, montos y RUT (aunque se haya movido de lugar por agregar o borrar líneas), y conserva sus calces y conciliación.
+
+---
+
 ## 1.42.0 — 2026-12-03
 **Conciliación bancaria**
 - El saldo según libros de la conciliación ahora parte desde la última apertura, igual que el libro mayor. Antes sumaba todos los comprobantes desde el inicio y, si existían los años anteriores además de la apertura, el saldo quedaba duplicado.

@@ -1398,6 +1398,12 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   ok('Carga Masiva: bloquea IdSistema repetido y pide confirmar posibles duplicados', /El mismo IdSistema está en más de un comprobante/.test(carga) && /Posible duplicado del comprobante/.test(carga) && /!confirmoDuplicados/.test(carga));
 }
 
+// ── Balance 8 columnas: documentos abiertos cuadran con el saldo ──
+{
+  const det = readFileSync('src/components/DetalleCuentaModal.tsx', 'utf8');
+  ok('Documentos abiertos: incluye partidas sin documento y muestra la cuadratura con el saldo', !/if \(!l\.doc\) return;/.test(det) && /SIN_DOC/.test(det) && /Cuadra con el saldo de la cuenta/.test(det));
+}
+
 // ── Factores de actualización oficiales del SII ──
 {
   const F = await import('../src/utils/factoresActualizacionSii');

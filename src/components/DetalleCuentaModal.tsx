@@ -35,6 +35,7 @@ type Linea = {
 
 const fmt = (n: number) => Math.round(n).toLocaleString('es-CL');
 const SIN = '(sin dato)';
+const SIN_DOC = '__sin_documento__';
 
 export default function DetalleCuentaModal({ account, cuentasExtra, soloRut, vouchers, desde, hasta, titulo, onClose, onOpenVoucher, empresa, puedeCompensar, onCompensado }: Props) {
   // Pareos de Análisis de Cuentas (solo si se conoce la empresa)
@@ -105,11 +106,12 @@ export default function DetalleCuentaModal({ account, cuentasExtra, soloRut, vou
     type Aux = { rut: string; nombre: string; debe: number; haber: number; docs: Doc[] };
     const auxs = new Map<string, Aux>();
     lineas.forEach(l => {
-      if (!l.doc) return;
-      const numero = l.doc.match(/#\s*(\d+)/)?.[1] ?? l.doc.match(/(\d+)\s*$/)?.[1] ?? '';
-      const tipo = (l.doc.match(/\d+/) || [''])[0];
-      const clave = numero ? `${tipo}|${numero}` : l.doc;
-      const etiqueta = numero ? `${tipo ? tipo + ' ' : ''}#${numero}` : l.doc;
+      // Las partidas sin documento (típicamente pagos o abonos sin referencia) también se muestran, en su propio
+      // grupo: si se dejaran fuera, los documentos abiertos sumarían solo los cargos y no cuadrarían con el saldo.
+      const numero = l.doc ? (l.doc.match(/#\s*(\d+)/)?.[1] ?? l.doc.match(/(\d+)\s*$/)?.[1] ?? '') : '';
+      const tipo = l.doc ? (l.doc.match(/\d+/) || [''])[0] : '';
+      const clave = !l.doc ? SIN_DOC : numero ? `${tipo}|${numero}` : l.doc;
+      const etiqueta = !l.doc ? 'Sin documento (pagos, abonos o ajustes sin referencia)' : numero ? `${tipo ? tipo + ' ' : ''}#${numero}` : l.doc;
       const kAux = l.rut || SIN;
       const a = auxs.get(kAux) || { rut: kAux, nombre: l.auxiliar, debe: 0, haber: 0, docs: [] };
       let d = a.docs.find(x => x.clave === clave);
@@ -124,7 +126,10 @@ export default function DetalleCuentaModal({ account, cuentasExtra, soloRut, vou
       .filter(a => a.docs.length > 0)
       .sort((x, y) => Math.abs(y.debe - y.haber) - Math.abs(x.debe - x.haber));
   }, [lineas]);
-  const nDocsAbiertos = abiertosPorAux.reduce((s, a) => s + a.docs.length, 0);
+  const nDocsAbiertos = abiertosPorAux.reduce((s, a) => s + a.docs.filter(d => d.clave !== SIN_DOC).length, 0);
+  // Cuadratura: lo abierto (cargos − abonos no pareados) debe ser igual al saldo de la cuenta en el rango
+  const totalAbierto = Math.round(abiertosPorAux.reduce((s, a) => s + a.docs.reduce((t, d) => t + d.debe - d.haber, 0), 0));
+  const saldoRango = Math.round(lineas.reduce((s, l) => s + l.debe - l.haber, 0));
   const [expandidos, setExpandidos] = useState<Record<string, boolean>>({});
   const [docsAbiertos, setDocsAbiertos] = useState<Record<string, boolean>>({});
 
@@ -351,7 +356,19 @@ export default function DetalleCuentaModal({ account, cuentasExtra, soloRut, vou
                   );
                 })}
               </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-slate-300 font-bold">
+                  {compensable && <td />}
+                  <td className="px-1.5 py-1" colSpan={4}>Total abierto</td>
+                  <td className="px-1.5 py-1 text-right font-mono">{fmt(totalAbierto)}</td>
+                </tr>
+              </tfoot>
             </table>
+            <p className={`text-[11px] mt-1.5 ${Math.abs(totalAbierto - saldoRango) <= 1 ? 'text-emerald-700' : 'text-rose-700'}`}>
+              {Math.abs(totalAbierto - saldoRango) <= 1
+                ? `Cuadra con el saldo de la cuenta (${fmt(saldoRango)}).`
+                : `No cuadra con el saldo de la cuenta (${fmt(saldoRango)}): diferencia ${fmt(totalAbierto - saldoRango)}. Revisa pareos con partidas fuera del rango.`}
+            </p>
             </>
           )}
           {activa === 'cc' && tablaGrupo(porCC, 'Centro de costo')}

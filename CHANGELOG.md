@@ -9,6 +9,11 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 ---
 
+## 1.42.2 — 2026-12-05
+- Balance de 8 columnas › detalle de cuenta › Documentos abiertos: ahora incluye las partidas sin documento (pagos, abonos o ajustes sin referencia) en su propio grupo por auxiliar. Antes se dejaban fuera, y los documentos abiertos mostraban solo los cargos (por ejemplo, Clientes con 482.596.225 abiertos cuando el saldo era 73.892.806). Se agrega el total abierto y un aviso de si cuadra con el saldo de la cuenta.
+
+---
+
 ## 1.42.1 — 2026-12-04
 Carga Masiva de Comprobantes, protección contra duplicados:
 - Bloquea un archivo donde el mismo IdSistema aparece en más de un comprobante (se pisarían entre sí).

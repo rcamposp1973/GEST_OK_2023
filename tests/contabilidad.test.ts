@@ -1384,7 +1384,10 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   const f = E.filasComprobantes([v], ['SUCURSAL']);
   const h = f[0] as string[];
   ok('Excel de comprobantes: mismas columnas que la Carga Masiva + análisis propios + IdSistema', h[0] === 'NumeroComprobante' && h.includes('CentroCosto') && h.includes('SUCURSAL') && h[h.length - 1] === 'IdSistema');
-  ok('Excel de comprobantes: una fila por línea con sus análisis', f.length === 3 && f[1][h.indexOf('FolioDocumento')] === 'FACTURA 10' && f[1][h.indexOf('SUCURSAL')] === 'NORTE' && f[1][h.length - 1] === 'abc');
+  ok('Excel de comprobantes: una fila por línea con sus análisis', f.length === 3 && f[1][h.indexOf('TipoDocumento')] === 'FACTURA' && f[1][h.indexOf('FolioDocumento')] === '10' && f[1][h.indexOf('SUCURSAL')] === 'NORTE' && f[1][h.length - 1] === 'abc');
+  ok('Excel de comprobantes: fechas dd/mm/aaaa', f[1][h.indexOf('Fecha')] === '31/01/2026');
+  { const rt = (r: string) => { const x = E.separarTipoFolio(r); return E.unirTipoFolio(x.tipo, x.folio); };
+    ok('Excel de comprobantes: tipo y folio en columnas separadas y vuelven igual al importar', E.separarTipoFolio('33 #23040').tipo === '33' && E.separarTipoFolio('33 #23040').folio === '23040' && ['33 #23040', 'NC N° 5', 'PTMO 2025', 'F29 2026-01', '03032026', 'FACTURA 10', ''].every(r => rt(r) === r)); }
   ok('Excel de comprobantes: dos comprobantes separados por fila vacía', E.filasComprobantes([v, { ...v, id: 'b', voucherNumber: 8 }]).some(x => x.length === 0));
   const copia = E.lineasParaCopiar(v.lines);
   ok('Duplicar: copia cuentas, montos y análisis, sin calces', copia[0].costCenter === 'ADM' && !(copia[0] as any).matchId && copia[1].credit === 1000);

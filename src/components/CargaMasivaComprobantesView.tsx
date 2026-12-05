@@ -1,6 +1,6 @@
 import { formatearRut } from '../utils/rutFormato';
 import { registrarAsientos, actualizarAsiento, type PedidoAsiento } from '../servicios/finanzas';
-import { unirLineasConOriginal, firmaComprobante } from '../utils/comprobantesExcel';
+import { unirLineasConOriginal, firmaComprobante, unirTipoFolio } from '../utils/comprobantesExcel';
 import React, { useState, useEffect, useCallback } from 'react';
 import { db, auth } from '../lib/firebase';
 import { collection, doc, writeBatch } from 'firebase/firestore';
@@ -532,7 +532,8 @@ export default function CargaMasivaComprobantesView({
       let refDte = refDteVal;
       if (!refDte) {
         if (docTypeVal && docNumVal) {
-          refDte = `${docTypeVal} ${docNumVal}`;
+          // Excel exportado desde Gest_OK: vuelve a unir tipo y folio igual que estaban ("33 #23040")
+          refDte = esExportGestOk ? unirTipoFolio(docTypeVal, docNumVal) : `${docTypeVal} ${docNumVal}`;
         } else if (docNumVal) {
           refDte = docNumVal;
         } else if (docTypeVal) {

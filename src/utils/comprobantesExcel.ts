@@ -16,6 +16,37 @@ export const COLUMNA_ID = 'IdSistema';
 
 const texto = (v: any) => (v === undefined || v === null ? '' : String(v));
 
+/** AAAA-MM-DD → dd/mm/aaaa (formato chileno). Si no es una fecha, la deja igual. */
+export function fechaExcelCL(f: any): string {
+  const t = texto(f).slice(0, 10);
+  const m = t.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : texto(f);
+}
+
+/**
+ * El sistema guarda tipo y folio juntos en una sola referencia ("33 #23040", "NC N° 5", "PTMO 2025").
+ * Al exportar se separan en TipoDocumento y FolioDocumento; al importar se vuelven a unir
+ * (`unirTipoFolio`) y queda exactamente la misma referencia.
+ */
+export function separarTipoFolio(ref: any): { tipo: string; folio: string } {
+  const r = texto(ref).trim();
+  const m = r.match(/^(\S+)\s+(.+)$/);
+  if (!m) return { tipo: '', folio: r };
+  const tipo = m[1];
+  let folio = m[2].trim();
+  // "33 #23040": el # es solo la marca de folio de las facturas del RCV
+  if (/^\d{1,3}$/.test(tipo) && /^#\s*\d+$/.test(folio)) folio = folio.replace(/^#\s*/, '');
+  return { tipo, folio };
+}
+
+export function unirTipoFolio(tipo: string, folio: string): string {
+  const t = texto(tipo).trim(), f = texto(folio).trim();
+  if (!t) return f;
+  if (!f) return t;
+  if (/^\d{1,3}$/.test(t) && /^\d+$/.test(f)) return `${t} #${f}`;
+  return `${t} ${f}`;
+}
+
 /** Filas (con encabezado) de uno o varios comprobantes, una fila por línea; una fila vacía separa comprobantes. */
 export function filasComprobantes(vouchers: Voucher[], columnasPropias: string[] = []): (string | number)[][] {
   const conMoneda = vouchers.some(v => (v.lines || []).some((l: any) => l.moneda));
@@ -26,10 +57,10 @@ export function filasComprobantes(vouchers: Voucher[], columnasPropias: string[]
     if (iv > 0) filas.push([]);
     (v.lines || []).forEach((l: VoucherLine & any) => {
       const fila: (string | number)[] = [
-        v.voucherNumber || '', texto(v.date).slice(0, 10), v.period || texto(v.date).slice(0, 7), v.type || 'Traspaso', texto(v.gloss),
+        v.voucherNumber || '', fechaExcelCL(v.date), v.period || texto(v.date).slice(0, 7), v.type || 'Traspaso', texto(v.gloss),
         texto(l.accountCode), texto(l.accountName), Math.round(Number(l.debit) || 0), Math.round(Number(l.credit) || 0), texto(l.gloss),
-        texto(l.auxiliaryRut), texto(l.auxiliaryName), '', texto(l.documentRef),
-        texto(l.dueDate), texto(l.costCenter), texto(l.expenseItem), texto(l.project), texto(l.product), texto(l.bankDocRef),
+        texto(l.auxiliaryRut), texto(l.auxiliaryName), separarTipoFolio(l.documentRef).tipo, separarTipoFolio(l.documentRef).folio,
+        fechaExcelCL(l.dueDate), texto(l.costCenter), texto(l.expenseItem), texto(l.project), texto(l.product), texto(l.bankDocRef),
       ];
       if (conMoneda) fila.push(texto(l.moneda), l.tipoCambio ? Number(l.tipoCambio) : '', l.montoMonedaOriginal ? Number(l.montoMonedaOriginal) : '');
       columnasPropias.forEach(c => fila.push(texto(l.customAnalyses?.[c] ?? l.customAnalyses?.[c.toUpperCase()])));

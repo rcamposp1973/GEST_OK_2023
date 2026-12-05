@@ -12,6 +12,11 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 - Balance 8 columnas › detalle › Documentos abiertos: los pareos de Análisis de Cuentas solo descuentan lo que calza entre partidas que están dentro del rango. Antes, un pareo que unía un abono del rango con una factura fuera de él (por ejemplo, de un año anterior que aquí viene en la apertura) descontaba el abono completo y el total no cuadraba con el saldo.
 - Fechas en formato chileno (dd/mm/aaaa) en todas las pantallas y PDF. Internamente se siguen guardando como AAAA-MM-DD.
 
+## 1.42.4 — 05/12/2026
+
+- Plan de Cuentas: al borrar una cuenta queda un registro de quién la borró, cuándo y con qué datos.
+- Balance 8 columnas: el aviso de cuentas que no existen en el plan tiene "Ver de dónde vienen estos comprobantes". Muestra, por cada comprobante, su fecha, glosa, origen (manual, carga masiva, RCV, sistema, duplicado), quién lo creó y cuándo, y la última modificación. Si la cuenta fue borrada del plan, dice quién y cuándo.
+
 ---
 
 ## 1.42.2 — 2026-12-05

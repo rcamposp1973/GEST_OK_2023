@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { db } from '../lib/firebase';
+import { db, auth } from '../lib/firebase';
 import { collection, getDocs, doc, writeBatch, updateDoc, setDoc, deleteDoc } from 'firebase/firestore';
 import { ChartOfAccount, Company } from '../types';
 import { compareAccountCodes } from '../utils/sortingUtils';
@@ -308,6 +308,13 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
         return;
       }
 
+      // Registro de cuentas borradas: quién, cuándo y con qué datos (para poder explicarlo después)
+      const borrada = accounts.find(a => a.id === id);
+      await setDoc(doc(collection(db, 'studies', studyId, 'companies', company.id, 'cuentasBorradas')), {
+        accountId: id, code: code || borrada?.code || '', name: borrada?.name || '',
+        borradaPor: auth.currentUser?.email || 'desconocido', borradaEn: new Date().toISOString(),
+        datos: JSON.parse(JSON.stringify(borrada || {})),
+      });
       await deleteDoc(doc(db, 'studies', studyId, 'companies', company.id, 'chartOfAccounts', id));
       setAccounts(prev => prev.filter(a => a.id !== id));
       setDirtyRowIds(prev => {

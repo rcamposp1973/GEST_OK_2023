@@ -1,6 +1,8 @@
 import { getNaturaleza } from '../utils/ifrsClassification';
 import { formatearRut } from '../utils/rutFormato';
 import React, { useState, useMemo, useEffect } from 'react';
+import { db } from '../lib/firebase';
+import { collection, getDocs } from 'firebase/firestore';
 import { periodosParaSelector } from '../utils/periodUtils';
 import { inicioAcumuladoVigente } from '../utils/cierreAnio';
 import { Company, Voucher, ChartOfAccount, FiscalPeriodYear } from '../types';
@@ -560,23 +562,47 @@ export default function Balance8ColumnasView({
     }
   };
 
-  // Comprobantes con líneas en cuentas que NO existen en el plan (creadas por versiones antiguas del sistema)
+  // Comprobantes con líneas en cuentas que NO existen en el plan
   const cuentasInexistentes = useMemo(() => {
     const ids = new Set(accounts.map(a => a.id));
     const codigos = new Set(accounts.map(a => a.code));
-    const mapa = new Map<string, Set<number>>();
+    const mapa = new Map<string, { codigo: string; vs: Map<string, Voucher> }>();
     for (const v of vouchers) {
       if ((v as any).status === 'Anulado') continue;
       for (const l of (v.lines || []) as any[]) {
         if (!(Number(l.debit) || Number(l.credit))) continue;
         if (ids.has(l.accountId) || codigos.has(l.accountCode)) continue;
         const k = `${l.accountCode || ''} ${l.accountName || ''}`.trim();
-        if (!mapa.has(k)) mapa.set(k, new Set());
-        mapa.get(k)!.add(v.voucherNumber);
+        if (!mapa.has(k)) mapa.set(k, { codigo: String(l.accountCode || ''), vs: new Map() });
+        mapa.get(k)!.vs.set(v.id, v);
       }
     }
-    return [...mapa.entries()].map(([k, n]) => ({ cuenta: k, comprobantes: [...n].sort((a, b) => a - b) }));
+    return [...mapa.entries()].map(([k, x]) => {
+      const vs = [...x.vs.values()].sort((a, b) => (a.voucherNumber || 0) - (b.voucherNumber || 0));
+      return { cuenta: k, codigo: x.codigo, comprobantes: vs.map(v => v.voucherNumber), vouchers: vs };
+    });
   }, [vouchers, accounts]);
+
+  // Registro de cuentas borradas desde el Plan de Cuentas (existe desde la v1.42.4)
+  const [cuentasBorradas, setCuentasBorradas] = useState<{ code: string; name: string; borradaPor: string; borradaEn: string }[]>([]);
+  useEffect(() => {
+    if (!studyId || !company?.id || cuentasInexistentes.length === 0) return;
+    let vivo = true;
+    getDocs(collection(db, 'studies', studyId, 'companies', company.id, 'cuentasBorradas'))
+      .then(snap => { if (vivo) setCuentasBorradas(snap.docs.map(d => d.data() as any)); })
+      .catch(() => { /* sin registro */ });
+    return () => { vivo = false; };
+  }, [studyId, company?.id, cuentasInexistentes.length]);
+  const [verOrigen, setVerOrigen] = useState(false);
+  const ORIGEN: Record<string, string> = {
+    MANUAL: 'Ingreso manual', IMPORTACION_MASIVA: 'Carga masiva / Excel', IMPORTACION_RCV: 'Contabilización RCV',
+    SISTEMA: 'Generado por el sistema', AUTOMATICO: 'Automático', DUPLICADO: 'Duplicado de otro comprobante',
+  };
+  const fechaHora = (iso?: string) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    return isNaN(d.getTime()) ? iso : d.toLocaleString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  };
 
   return (
     <div className="space-y-4">
@@ -586,6 +612,43 @@ export default function Balance8ColumnasView({
           <ul className="list-disc list-inside mt-1">
             {cuentasInexistentes.slice(0, 15).map(c => <li key={c.cuenta}><b>{c.cuenta}</b> en comprobante(s) N° {c.comprobantes.slice(0, 12).join(', ')}{c.comprobantes.length > 12 ? '…' : ''}</li>)}
           </ul>
+          <button className="mt-1.5 underline font-semibold" onClick={() => setVerOrigen(x => !x)}>{verOrigen ? 'Ocultar' : 'Ver'} de dónde vienen estos comprobantes</button>
+          {verOrigen && (
+            <div className="mt-2 space-y-2">
+              {cuentasInexistentes.slice(0, 15).map(c => {
+                const reg = cuentasBorradas.filter(b => b.code === c.codigo);
+                return (
+                  <div key={c.cuenta} className="bg-white/70 rounded-lg p-2 border border-rose-200">
+                    <div className="font-bold">{c.cuenta}</div>
+                    <div className="mb-1">
+                      {reg.length
+                        ? reg.map((b, i) => <span key={i}>Borrada del plan de cuentas por {b.borradaPor} el {fechaHora(b.borradaEn)}. </span>)
+                        : 'No hay registro de que se haya borrado desde el plan de cuentas (el registro de cuentas borradas existe desde el 05/12/2026). Puede que nunca se haya creado en el plan.'}
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-[11px]">
+                        <thead><tr className="text-left text-rose-800"><th className="pr-2">N°</th><th className="pr-2">Fecha</th><th className="pr-2">Glosa</th><th className="pr-2">Origen</th><th className="pr-2">Creado</th><th className="pr-2">Por</th><th>Última modificación</th></tr></thead>
+                        <tbody>
+                          {c.vouchers.slice(0, 12).map(v => (
+                            <tr key={v.id} className="border-t border-rose-100 align-top">
+                              <td className="pr-2">{onOpenVoucher ? <button className="underline" onClick={() => onOpenVoucher(v)}>{v.voucherNumber}</button> : v.voucherNumber}</td>
+                              <td className="pr-2 whitespace-nowrap">{v.date}</td>
+                              <td className="pr-2">{v.gloss}</td>
+                              <td className="pr-2">{ORIGEN[(v as any).creationMode || ''] || (v as any).creationMode || '—'}{v.origin ? ` · ${v.origin}` : ''}</td>
+                              <td className="pr-2 whitespace-nowrap">{fechaHora(v.createdAt) || '—'}</td>
+                              <td className="pr-2">{v.createdByUserEmail || v.createdBy || '—'}</td>
+                              <td className="whitespace-nowrap">{fechaHora(v.lastModifiedAt || v.updatedAt) || '—'}{v.lastModifiedBy ? ` · ${v.lastModifiedBy}` : ''}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })}
+              <div>Para quitar el aviso sin tocar los comprobantes: crea en el Plan de Cuentas cada cuenta con el mismo código y nombre.</div>
+            </div>
+          )}
         </div>
       )}
       {/* Header */}

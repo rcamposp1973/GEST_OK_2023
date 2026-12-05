@@ -1,5 +1,6 @@
 import { formatearRut } from '../utils/rutFormato';
-import React, { useEffect, useMemo, useState } from 'react';
+import { fechaCL } from '../utils/fechasChile';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
@@ -54,6 +55,7 @@ export default function DetalleCuentaModal({ account, cuentasExtra, soloRut, vou
     return !hasta || fp <= hasta;
   })), [matches, hasta]);
   const pareadoTotal = useMemo(() => pareadoPorLinea(matches), [matches]);
+  const pareosCruzanRef = useRef(0);
   const lineas = useMemo<Linea[]>(() => {
     const out: Linea[] = [];
     vouchers.forEach(v => {
@@ -71,8 +73,7 @@ export default function DetalleCuentaModal({ account, cuentasExtra, soloRut, vou
           key: `${v.id}_${idx}`, voucherId: v.id, lineIdx: idx, accountId: l.accountId, accountCode: l.accountCode,
           fecha: f, numero: Number(v.voucherNumber || 0), voucher: v, glosa: l.gloss || v.gloss || '',
           debe: l.debit || 0, haber: l.credit || 0,
-          debeAb: Math.max(0, (l.debit || 0) - (pareado.get(`${v.id}_${idx}`)?.debit || 0)),
-          haberAb: Math.max(0, (l.credit || 0) - (pareado.get(`${v.id}_${idx}`)?.credit || 0)),
+          debeAb: l.debit || 0, haberAb: l.credit || 0,
           rut: (l.auxiliaryRut || '').trim(), auxiliar: (l.auxiliaryName || '').trim(),
           doc: [l.documentType, l.documentRef].filter(Boolean).join(' ').trim(),
           cc: (l.costCenter || '').trim(), item: (l.expenseItem || '').trim(),
@@ -80,8 +81,45 @@ export default function DetalleCuentaModal({ account, cuentasExtra, soloRut, vou
         });
       });
     });
-    return out.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.numero - b.numero);
-  }, [vouchers, account, cuentasExtra, soloRut, desde, hasta, pareado]);
+    out.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.numero - b.numero);
+    // Descontar pareos SOLO con las partidas que están dentro del rango y de esta cuenta.
+    // Si un pareo une un abono de este rango con una factura fuera de él (p. ej. de un año anterior,
+    // que en este rango viene dentro de la apertura), descontar solo el abono descuadraría el total.
+    // Por eso, de cada pareo se descuenta lo que calza entre sus partidas del rango (lo menor entre
+    // cargos y abonos del rango), repartido de la más antigua a la más nueva.
+    const porKey = new Map(out.map(l => [l.key, l]));
+    let cruzan = 0;
+    matches.forEach(m => {
+      if (m.status === 'DESCALZADO') return;
+      const fp = m.fechaPareo || m.matchedLines.reduce((mx, r) => ((r.voucherDate || '') > mx ? (r.voucherDate || '') : mx), '');
+      if (hasta && fp > hasta) return;
+      const deb: { l: Linea; v: number }[] = []; const cre: { l: Linea; v: number }[] = [];
+      let fuera = false;
+      m.matchedLines.forEach(r => {
+        const l = porKey.get(`${r.voucherId}_${r.lineIndex}`);
+        // La partida debe existir en el rango y seguir siendo la misma (cuenta y montos coherentes)
+        if (!l || (r.accountId && r.accountId !== l.accountId && r.accountCode !== l.accountCode)
+          || (r.debit || 0) > l.debe + 0.5 || (r.credit || 0) > l.haber + 0.5) { fuera = true; return; }
+        if ((r.debit || 0) > 0) deb.push({ l, v: r.debit });
+        if ((r.credit || 0) > 0) cre.push({ l, v: r.credit });
+      });
+      const sumD = deb.reduce((s, x) => s + x.v, 0), sumC = cre.reduce((s, x) => s + x.v, 0);
+      const monto = Math.min(sumD, sumC);
+      if (fuera && (deb.length || cre.length)) cruzan += 1;
+      if (monto <= 0.004) return;
+      const consumir = (xs: { l: Linea; v: number }[], lado: 'debeAb' | 'haberAb') => {
+        let falta = monto;
+        xs.sort((a, b) => a.l.fecha.localeCompare(b.l.fecha) || a.l.numero - b.l.numero).forEach(x => {
+          if (falta <= 0.004) return;
+          const usar = Math.min(x.v, x.l[lado], falta);
+          x.l[lado] = Math.max(0, x.l[lado] - usar); falta -= usar;
+        });
+      };
+      consumir(deb, 'debeAb'); consumir(cre, 'haberAb');
+    });
+    pareosCruzanRef.current = cruzan;
+    return out;
+  }, [vouchers, account, cuentasExtra, soloRut, desde, hasta, matches]);
 
   const agrupar = (clave: (l: Linea) => string, etiqueta?: (l: Linea) => string) => {
     const m = new Map<string, { clave: string; etiqueta: string; debe: number; haber: number; n: number }>();
@@ -256,7 +294,7 @@ export default function DetalleCuentaModal({ account, cuentasExtra, soloRut, vou
             <div className="text-[10px] font-bold text-slate-500">{titulo || 'Detalle de cuenta'}</div>
             <div className="text-sm font-bold">{account.code} · {account.name}</div>
             <div className="text-[11px] text-slate-500">
-              {desde ? `Desde ${desde}` : 'Desde el inicio'} {hasta ? `hasta ${hasta}` : ''} · Debe {fmt(totalDebe)} · Haber {fmt(totalHaber)} · Saldo <b>{fmt(totalDebe - totalHaber)}</b>
+              {desde ? `Desde ${fechaCL(desde)}` : 'Desde el inicio'} {hasta ? `hasta ${fechaCL(hasta)}` : ''} · Debe {fmt(totalDebe)} · Haber {fmt(totalHaber)} · Saldo <b>{fmt(totalDebe - totalHaber)}</b>
             </div>
           </div>
           <button onClick={onClose} className="p-1 rounded hover:bg-slate-100" aria-label="Cerrar"><X size={18} /></button>
@@ -367,8 +405,13 @@ export default function DetalleCuentaModal({ account, cuentasExtra, soloRut, vou
             <p className={`text-[11px] mt-1.5 ${Math.abs(totalAbierto - saldoRango) <= 1 ? 'text-emerald-700' : 'text-rose-700'}`}>
               {Math.abs(totalAbierto - saldoRango) <= 1
                 ? `Cuadra con el saldo de la cuenta (${fmt(saldoRango)}).`
-                : `No cuadra con el saldo de la cuenta (${fmt(saldoRango)}): diferencia ${fmt(totalAbierto - saldoRango)}. Revisa pareos con partidas fuera del rango.`}
+                : `No cuadra con el saldo de la cuenta (${fmt(saldoRango)}): diferencia ${fmt(totalAbierto - saldoRango)}. Revisa los movimientos de la cuenta.`}
             </p>
+            {pareosCruzanRef.current > 0 && (
+              <p className="text-[11px] mt-0.5 text-slate-500">
+                {pareosCruzanRef.current} pareo(s) unen partidas de este rango con partidas fuera de él (por ejemplo, facturas de un año anterior que aquí vienen en la apertura). De esos pareos solo se descuenta lo que calza dentro del rango.
+              </p>
+            )}
             </>
           )}
           {activa === 'cc' && tablaGrupo(porCC, 'Centro de costo')}

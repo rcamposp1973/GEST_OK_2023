@@ -7,6 +7,11 @@ Formato de versiones: **MAYOR.MENOR.PARCHE** (versionado semántico).
 
 Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`). En pantalla, la versión aparece con el código del despliegue (ejemplo: `v1.1.0 · 578a157`).
 
+## 1.42.3 — 05/12/2026
+
+- Balance 8 columnas › detalle › Documentos abiertos: los pareos de Análisis de Cuentas solo descuentan lo que calza entre partidas que están dentro del rango. Antes, un pareo que unía un abono del rango con una factura fuera de él (por ejemplo, de un año anterior que aquí viene en la apertura) descontaba el abono completo y el total no cuadraba con el saldo.
+- Fechas en formato chileno (dd/mm/aaaa) en todas las pantallas y PDF. Internamente se siguen guardando como AAAA-MM-DD.
+
 ---
 
 ## 1.42.2 — 2026-12-05

@@ -81,6 +81,7 @@ import { repartoParcial, pareadoPorLinea } from '../src/utils/pareoParcial';
   ok('pareo: ignora pareos descalzados',m.get('V1_0')?.debit===100);
 }
 // ===== NUMERACIÓN: nadie inventa números de comprobante al azar =====
+import { fechasAChile } from '../src/utils/fechasChile';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 {
@@ -1402,6 +1403,9 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
 {
   const det = readFileSync('src/components/DetalleCuentaModal.tsx', 'utf8');
   ok('Documentos abiertos: incluye partidas sin documento y muestra la cuadratura con el saldo', !/if \(!l\.doc\) return;/.test(det) && /SIN_DOC/.test(det) && /Cuadra con el saldo de la cuenta/.test(det));
+  ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
+  ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
+  ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));
 }
 
 // ── Factores de actualización oficiales del SII ──

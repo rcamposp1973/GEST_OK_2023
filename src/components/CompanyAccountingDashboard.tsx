@@ -21,6 +21,7 @@ import { notify } from '../context/ToastContext';
 import LibroDiarioView from './LibroDiarioView';
 import LibroMayorView from './LibroMayorView';
 import Balance8ColumnasView from './Balance8ColumnasView';
+import NormalizarReferenciasModal from './NormalizarReferenciasModal';
 import BalanceIFRSView from './BalanceIFRSView';
 import EstadoResultadosView from './EstadoResultadosView';
 import IndicadoresFinancierosView from './IndicadoresFinancierosView';
@@ -262,6 +263,7 @@ export default function CompanyAccountingDashboard({
       } catch { setUsuarioAgenteHabilitado(false); }
     })();
   }, [studyId, currentUserEmail]);
+  const [showNormalizarRefs, setShowNormalizarRefs] = useState(false);
   const [activeTab, setActiveTab] = useState<'gestRta' | 'rentaAnual' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'operativaComercial' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'alertas' | 'rentabilidadProyectos' | 'pagoRemuneraciones' | 'presupuesto' | 'vitrinaInformes' | 'equipoAgentes' | 'consolidacion' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
   const [auxSubTab, setAuxSubTab] = useState<'deudores' | 'acreedores'>('deudores');
   const [employeeSubTab, setEmployeeSubTab] = useState<'employees' | 'contracts' | 'attendance' | 'advances' | 'severance' | 'certificates'>('employees');
@@ -8215,6 +8217,17 @@ export default function CompanyAccountingDashboard({
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
                 <span>Exportar Excel ({filteredVouchers.filter(v => v.status !== 'Anulado').length})</span>
               </button>
+
+              <button
+                onClick={() => setShowNormalizarRefs(true)}
+                className="bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
+                title="Deja las referencias de documento con su código SII y folio (FACTURA N° 323 → 33 #323). Muestra una vista previa antes de grabar."
+              >
+                <span>Ordenar referencias</span>
+              </button>
+              {showNormalizarRefs && (
+                <NormalizarReferenciasModal studyId={studyId} companyId={company.id} vouchers={vouchers} onClose={() => setShowNormalizarRefs(false)} />
+              )}
 
               <button
                 onClick={() => setShowForeignCurrencyCorrectorModal(true)}

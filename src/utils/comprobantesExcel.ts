@@ -14,6 +14,8 @@ export const COLUMNAS_MONEDA = ['Moneda', 'TipoCambio', 'MontoMonedaOriginal'] a
 /** Marca que el archivo salió de Gest_OK: con ella la carga reemplaza el comprobante existente y no reconvierte divisas. */
 export const COLUMNA_ID = 'IdSistema';
 
+import { normalizarReferencia } from './referenciaDocumento';
+
 const texto = (v: any) => (v === undefined || v === null ? '' : String(v));
 
 /** AAAA-MM-DD → dd/mm/aaaa (formato chileno). Si no es una fecha, la deja igual. */
@@ -24,19 +26,14 @@ export function fechaExcelCL(f: any): string {
 }
 
 /**
- * El sistema guarda tipo y folio juntos en una sola referencia ("33 #23040", "NC N° 5", "PTMO 2025").
- * Al exportar se separan en TipoDocumento y FolioDocumento; al importar se vuelven a unir
- * (`unirTipoFolio`) y queda exactamente la misma referencia.
+ * El sistema guarda tipo y folio juntos en una sola referencia, escrita de muchas formas.
+ * Al exportar: si se reconoce el documento, TipoDocumento = código SII y FolioDocumento = número
+ * ("FACTURA N° 323" → 33 | 323). Si no se reconoce, Tipo vacío y la referencia completa en Folio.
+ * Al importar (`unirTipoFolio`) se guarda en formato estándar "33 #323".
  */
 export function separarTipoFolio(ref: any): { tipo: string; folio: string } {
-  const r = texto(ref).trim();
-  const m = r.match(/^(\S+)\s+(.+)$/);
-  if (!m) return { tipo: '', folio: r };
-  const tipo = m[1];
-  let folio = m[2].trim();
-  // "33 #23040": el # es solo la marca de folio de las facturas del RCV
-  if (/^\d{1,3}$/.test(tipo) && /^#\s*\d+$/.test(folio)) folio = folio.replace(/^#\s*/, '');
-  return { tipo, folio };
+  const n = normalizarReferencia(ref);
+  return { tipo: n.tipo, folio: n.folio };
 }
 
 export function unirTipoFolio(tipo: string, folio: string): string {

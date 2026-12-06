@@ -22,6 +22,11 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 - Excel de comprobantes: el tipo de documento va en TipoDocumento y el número en FolioDocumento (antes iban juntos en el folio). Al importar se vuelven a unir igual que estaban ("33 #23040").
 - Excel de comprobantes: Fecha y FechaVencimiento en formato dd/mm/aaaa.
 
+## 1.43.0 — 05/12/2026
+
+- Excel de comprobantes: TipoDocumento sale con el código SII (33, 34, 46, 56, 61, 70 boleta de honorarios, 71 boleta de terceros, 110-112 exportación, 914 DIN…) y FolioDocumento solo con el número, aunque la referencia esté escrita de otra forma ("FACTURA N° 323", "DTE 33 N° 56 #199", "NOTA CRÉDITO N° 369", "BHE #14"). Lo que no es un documento reconocible ("OTRO 2025", "HON 202606") queda completo en el folio y no se toca.
+- Comprobantes › "Ordenar referencias": deja las referencias guardadas en formato estándar ("33 #323"), con vista previa y confirmación. Solo cambia el texto de la referencia; respeta anulados y períodos cerrados.
+
 ---
 
 ## 1.42.2 — 2026-12-05

@@ -333,3 +333,45 @@ export async function corregirAsientos(ctx: ContextoFinanzas, cambios: { id: str
   if (listos.length) auditar(ctx, 'MODIFICAR', `Finanzas validó la corrección de ${listos.length} comprobante(s).`, { voucherIds: listos.map(x => x.id) });
   return listos.length;
 }
+
+/**
+ * Deja las referencias de documento de los comprobantes en formato estándar ("FACTURA N° 323" → "33 #323").
+ * Solo cambia el texto de la referencia (nunca cuentas, montos ni fechas). Respeta los períodos cerrados
+ * y los comprobantes anulados: esos no se tocan y se informan.
+ */
+export async function normalizarReferenciasComprobantes(
+  ctx: ContextoFinanzas,
+  cambios: { voucherId: string; lineas: { idx: number; de: string; a: string }[] }[],
+): Promise<{ comprobantes: number; lineas: number; omitidos: { numero: number; motivo: string }[] }> {
+  const companyRef = doc(db, 'studies', ctx.studyId, 'companies', ctx.companyId);
+  const { periodoCerrado } = await leerReglas(companyRef);
+  const ahora = new Date().toISOString();
+  const usuario = auth.currentUser?.email || auth.currentUser?.uid || 'sistema';
+  const omitidos: { numero: number; motivo: string }[] = [];
+  let nComp = 0, nLin = 0;
+  for (let i = 0; i < cambios.length; i += 300) {
+    const lote = writeBatch(db);
+    let enLote = 0;
+    for (const c of cambios.slice(i, i + 300)) {
+      const s = await getDoc(doc(companyRef, 'vouchers', c.voucherId));
+      if (!s.exists()) continue;
+      const v = s.data() as Voucher;
+      if (v.status === 'Anulado') { omitidos.push({ numero: v.voucherNumber, motivo: 'anulado' }); continue; }
+      const m = periodoCerrado(v.period || String(v.date || '').slice(0, 7));
+      if (m) { omitidos.push({ numero: v.voucherNumber, motivo: m }); continue; }
+      const lines = [...(v.lines || [])];
+      let n = 0;
+      c.lineas.forEach(l => {
+        const actual = lines[l.idx];
+        // Solo si la línea sigue teniendo exactamente la referencia que se mostró en la vista previa
+        if (actual && String(actual.documentRef || '').trim() === l.de) { lines[l.idx] = { ...actual, documentRef: l.a }; n++; }
+      });
+      if (!n) continue;
+      lote.update(doc(companyRef, 'vouchers', c.voucherId), { lines, lastModifiedBy: usuario, lastModifiedAt: ahora });
+      enLote++; nComp++; nLin += n;
+    }
+    if (enLote) await lote.commit();
+  }
+  auditar(ctx, 'MODIFICAR', `Referencias de documento en formato estándar: ${nLin} línea(s) en ${nComp} comprobante(s).`, { comprobantes: nComp, lineas: nLin, omitidos: omitidos.length });
+  return { comprobantes: nComp, lineas: nLin, omitidos };
+}

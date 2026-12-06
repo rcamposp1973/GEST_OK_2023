@@ -29,7 +29,7 @@ const POR_NOMBRE: [RegExp, string][] = [
   [/^FACTURA\s+(?:NO\s+AFECTA|EXENTA)(?:\s+O\s+EXENTA)?(?:\s+ELECTRONICA)?$/, '34'],
   [/^(?:FACTURA(?:\s+ELECTRONICA)?|FACT|FE)$/, '33'],
   [/^(?:BOLETA\s+(?:DE\s+)?(?:PRESTACION\s+(?:DE\s+)?SERVICIOS\s+(?:DE\s+)?)?TERCEROS(?:\s+ELECTRONICA)?|BTE)$/, '71'],
-  [/^(?:BOLETA\s+(?:DE\s+)?HONORARIOS(?:\s+ELECTRONICA)?|BHE|BH)$/, '70'],
+  [/^(?:BOLETA\s+(?:DE\s+)?HONORARIOS(?:\s+ELECTRONICA)?|BHE|BEH|BH)$/, '70'],
   [/^(?:GUIA\s+(?:DE\s+)?DESPACHO(?:\s+ELECTRONICA)?|GD)$/, '52'],
   [/^(?:DECLARACION\s+(?:DE\s+)?INGRESO|DIN)$/, '914'],
   [/^BOLETA(?:\s+ELECTRONICA)?$/, '39'],

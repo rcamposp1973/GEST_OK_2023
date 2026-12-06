@@ -32,6 +32,10 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 - Excel de comprobantes: un solo criterio para todas las referencias. Documento SII → código y número (33 | 323); cualquier otra palabra seguida de número → esa palabra es el tipo (OTRO | 2025, PTMO | 2025, NÓMINA | 1); solo número o código de banco → tipo vacío y el número en el folio. Se quitan las marcas sueltas al inicio (´070-003500100 → 070-003500100), también en RefBancaria.
 - "Ordenar referencias" aplica el mismo criterio a lo guardado.
 
+## 1.43.2 — 06/12/2026
+
+- Referencias: "BEH" se reconoce como boleta de honorarios electrónica (70).
+
 ---
 
 ## 1.42.2 — 2026-12-05

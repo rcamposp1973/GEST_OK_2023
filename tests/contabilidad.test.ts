@@ -1396,7 +1396,7 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     ok('Referencias: reconoce el tipo SII aunque esté escrito de distintas formas', t('FACTURA N° 323') === '33|323' && t('DTE 33 N° 56 #199') === '56|199' && t('DTE 33 N° 33 731') === '33|731' && t('NOTA DE CRÉDITO N° 29296112') === '61|29296112' && t('33# 55144') === '33|55144' && t('BHE #14') === '70|14' && t('BOLETA HONORARIOS N° 1') === '70|1' && t('FACTURA DE EXPORTACIÓN N° 12') === '110|12' && t('DIN 123456') === '914|123456');
     { const fz = readFileSync('src/servicios/finanzas.ts', 'utf8'); const md = readFileSync('src/components/NormalizarReferenciasModal.tsx', 'utf8');
     ok('Ordenar referencias: vista previa con confirmación, respeta períodos cerrados y solo cambia la referencia', /normalizarReferenciasComprobantes/.test(fz) && /periodoCerrado\(/.test(fz.slice(fz.indexOf('normalizarReferenciasComprobantes'))) && /documentRef: l\.a/.test(fz) && /confirmo/.test(md)); }
-  ok('Referencias: lo que no reconoce queda igual (no inventa)', t('OTRO 2025') === '|OTRO 2025' && t('HON 202606') === '|HON 202606' && t('BEH #73') === '|BEH #73' && t('CUOTA FEBRERO') === '|CUOTA FEBRERO'); }
+  ok('Referencias: lo que no reconoce queda igual (no inventa)', t('OTRO 2025') === '|OTRO 2025' && t('HON 202606') === '|HON 202606' && t('BEH #73') === '70|73' && t('CUOTA FEBRERO') === '|CUOTA FEBRERO'); }
   ok('Excel de comprobantes: dos comprobantes separados por fila vacía', E.filasComprobantes([v, { ...v, id: 'b', voucherNumber: 8 }]).some(x => x.length === 0));
   const copia = E.lineasParaCopiar(v.lines);
   ok('Duplicar: copia cuentas, montos y análisis, sin calces', copia[0].costCenter === 'ADM' && !(copia[0] as any).matchId && copia[1].credit === 1000);

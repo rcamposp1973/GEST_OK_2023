@@ -36,6 +36,12 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 - Referencias: "BEH" se reconoce como boleta de honorarios electrónica (70).
 
+## 1.44.0 — 06/12/2026
+
+- RCV: nunca se graba un asiento descuadrado. Si el documento no cuadra, no se genera comprobante y se informa Debe, Haber y la diferencia.
+- Factura de compra (46/45): Debe neto (gasto o costo) e IVA crédito; Haber proveedor solo por el total del documento e IVA retenido por pagar al Fisco.
+- El sistema pregunta y aprende: si no sabe qué cuenta usar (p. ej. "IVA retenido por pagar"), pregunta cuál, la guarda en Parámetros RCV y contabiliza. Nuevo parámetro "Cuenta IVA Retenido por Pagar".
+
 ---
 
 ## 1.42.2 — 2026-12-05

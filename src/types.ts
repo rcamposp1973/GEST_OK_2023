@@ -601,6 +601,8 @@ export interface CompanyBudget {
 }
 
 export interface RCVAccountingParams {
+  /** IVA retenido por pagar al Fisco (facturas de compra 46/45 con retención total o parcial). */
+  ivaRetenidoAccountId?: string;
   /** Compras exentas (gasto). Si falta, se usa la cuenta de gasto del proveedor o la de gastos por defecto. */
   exentoCompraAccountId?: string;
   /** Ventas exentas (ingreso). Si falta, se usa exentoAccountId (antiguo, compartido). */

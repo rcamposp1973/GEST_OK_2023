@@ -1418,6 +1418,10 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   { const pc = readFileSync('src/components/PlanDeCuentasGrid.tsx', 'utf8'); const b8 = readFileSync('src/components/Balance8ColumnasView.tsx', 'utf8');
     ok('Plan de cuentas: borrar una cuenta deja registro de quién y cuándo', /'cuentasBorradas'/.test(pc) && /borradaPor/.test(pc) && pc.indexOf("'cuentasBorradas'") < pc.indexOf("'chartOfAccounts', id))"));
     ok('Balance 8: el aviso de cuentas inexistentes muestra el origen de cada comprobante', /de dónde vienen estos comprobantes/.test(b8) && /'cuentasBorradas'/.test(b8)); }
+  { const cd = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
+    ok('RCV: nunca se graba un asiento descuadrado (partida doble)', /no cuadra: Debe \$/.test(cd) && !/finalStatus = 'Descuadrado'/.test(cd));
+    ok('RCV: factura de compra 46 lleva el IVA retenido al Haber y al proveedor solo el total', /esFacturaCompra = \['46', '45'\]/.test(cd) && /IVA Retenido a Terceros/.test(cd) && /ivaRetenidoAccountId/.test(cd));
+    ok('RCV: si no sabe la cuenta, pregunta y la recuerda en Parámetros RCV', /class PreguntaCuenta/.test(cd) && /responderPreguntaCuenta/.test(cd) && /\{ merge: true \}/.test(cd.slice(cd.indexOf('const responderPreguntaCuenta')))); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

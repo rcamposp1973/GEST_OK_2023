@@ -212,6 +212,13 @@ async function archivarComprobanteAntesDeEliminar(companyRef: any, v: any, motiv
 
 /** Contenedor de una pestaña viva: visible sin alterar el diseño; oculta sin desmontarse. */
 /** Tipos de DTE de los que el SII entrega XML (facturas, notas, guías, liquidación y exportación). */
+/** El sistema no sabe qué cuenta usar: pregunta a la contadora y guarda la respuesta en Parámetros RCV (aprende). */
+class PreguntaCuenta extends Error {
+  constructor(public parametro: keyof RCVAccountingParams, public etiqueta: string, public naturaleza: 'ACTIVO' | 'PASIVO' | 'GASTO' | 'INGRESO', public explicacion: string) {
+    super(`Falta definir la cuenta "${etiqueta}". ${explicacion} No se generó ningún comprobante.`);
+  }
+}
+
 const TIPOS_DTE_CON_XML = new Set(['33', '34', '43', '46', '52', '56', '61', '110', '111', '112']);
 
 const PestanaViva: React.FC<{ visible: boolean; children?: React.ReactNode }> = ({ visible, children }) => (
@@ -264,6 +271,11 @@ export default function CompanyAccountingDashboard({
     })();
   }, [studyId, currentUserEmail]);
   const [showNormalizarRefs, setShowNormalizarRefs] = useState(false);
+  // El sistema pregunta qué cuenta usar cuando no la sabe, y aprende la respuesta (Parámetros RCV)
+  const [preguntaCuenta, setPreguntaCuenta] = useState<{ p: PreguntaCuenta; reintentarDocId?: string } | null>(null);
+  const [respuestaCuentaId, setRespuestaCuentaId] = useState('');
+  const [verTodasCuentas, setVerTodasCuentas] = useState(false);
+  const reintentoPendiente = useRef<string | null>(null);
   const [activeTab, setActiveTab] = useState<'gestRta' | 'rentaAnual' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'operativaComercial' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'alertas' | 'rentabilidadProyectos' | 'pagoRemuneraciones' | 'presupuesto' | 'vitrinaInformes' | 'equipoAgentes' | 'consolidacion' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
   const [auxSubTab, setAuxSubTab] = useState<'deudores' | 'acreedores'>('deudores');
   const [employeeSubTab, setEmployeeSubTab] = useState<'employees' | 'contracts' | 'attendance' | 'advances' | 'severance' | 'certificates'>('employees');
@@ -3568,6 +3580,23 @@ export default function CompanyAccountingDashboard({
           lines.push(makeLine(exentoAcc, exentoAmount, 0, `Monto Exento ${docRefStr}`, docItem.rutEmisor, docItem.razonSocialEmisor, docRefStr));
         }
 
+        // Factura de compra (46/45): la empresa le retiene el IVA al proveedor y lo paga ella al Fisco.
+        // Al proveedor se le debe solo el total del documento (neto + IVA no retenido); el IVA retenido va a "IVA retenido por pagar".
+        const esFacturaCompra = ['46', '45'].includes(String(docItem.tipoDoc).trim());
+        const sumaDebe = lines.reduce((t, l) => t + (Number(l.debit) || 0), 0);
+        const ivaRetenido = esFacturaCompra ? Math.round(sumaDebe - totalAmount) : 0;
+        if (ivaRetenido > 0) {
+          if (ivaRetenido > ivaAmount + 1) {
+            throw new Error(`La factura de compra ${docRefStr} no cuadra: la diferencia entre lo cargado ($${Math.round(sumaDebe).toLocaleString('es-CL')}) y el total ($${totalAmount.toLocaleString('es-CL')}) es mayor que su IVA. Revisa los montos del documento. No se generó ningún comprobante.`);
+          }
+          const ivaRetAcc = accounts.find(a => a.id === rcvParams?.ivaRetenidoAccountId);
+          if (!ivaRetAcc) {
+            throw new PreguntaCuenta('ivaRetenidoAccountId', 'IVA retenido por pagar', 'PASIVO',
+              `La factura de compra ${docRefStr} tiene IVA retenido por $${ivaRetenido.toLocaleString('es-CL')}: al proveedor se le paga solo $${totalAmount.toLocaleString('es-CL')} y el IVA retenido se le paga al Fisco.`);
+          }
+          lines.push(makeLine({ id: ivaRetAcc.id, code: ivaRetAcc.code, name: ivaRetAcc.name }, 0, ivaRetenido, `IVA Retenido a Terceros ${docRefStr} - ${docItem.razonSocialEmisor}`, docItem.rutEmisor, docItem.razonSocialEmisor, docRefStr));
+        }
+
         // Proveedor (Haber)
         const basePayableGloss = `Por Pagar ${docRefStr} - ${docItem.razonSocialEmisor}`;
         const payableGloss = aux?.defaultGloss ? `${basePayableGloss} - ${aux.defaultGloss.trim()}` : basePayableGloss;
@@ -3857,10 +3886,13 @@ export default function CompanyAccountingDashboard({
       }
     }
 
-    let finalStatus: 'Valido' | 'Descuadrado' | 'Pendiente' = 'Valido';
+    // Partida doble: un comprobante que no cuadra NO se graba. Se explica la diferencia para corregir el documento o la configuración.
     if (!isCuadrado) {
-      finalStatus = 'Descuadrado';
-    } else if (isPendingAnalysis) {
+      const dif = Math.round(totalDebit - totalCredit);
+      throw new Error(`El asiento del documento ${docItem.tipoDoc} N° ${docItem.folio} no cuadra: Debe $${Math.round(totalDebit).toLocaleString('es-CL')} y Haber $${Math.round(totalCredit).toLocaleString('es-CL')} (diferencia $${Math.abs(dif).toLocaleString('es-CL')}). Revisa los montos del documento (neto, IVA, exento y total). No se generó ningún comprobante.`);
+    }
+    let finalStatus: 'Valido' | 'Descuadrado' | 'Pendiente' = 'Valido';
+    if (isPendingAnalysis) {
       finalStatus = 'Pendiente';
     }
 
@@ -4146,6 +4178,34 @@ export default function CompanyAccountingDashboard({
     }
   };
 
+  // Después de aprender una cuenta, reintenta el documento con los parámetros ya actualizados
+  useEffect(() => {
+    const id = reintentoPendiente.current;
+    if (!id) return;
+    reintentoPendiente.current = null;
+    handleContabilizarSingle(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rcvParams]);
+
+  const responderPreguntaCuenta = async () => {
+    if (!preguntaCuenta || !respuestaCuentaId) return;
+    const k = preguntaCuenta.p.parametro;
+    try {
+      await setDoc(doc(db, 'studies', studyId, 'companies', company.id, 'config', 'rcvParams'), { [k]: respuestaCuentaId }, { merge: true });
+      logAuditEvent({
+        userId: auth.currentUser?.uid || 'anon', userEmail: auth.currentUser?.email || '', studyId, companyId: company.id,
+        action: 'MODIFICAR', module: 'COMPROBANTES',
+        details: `Parámetros RCV: se definió la cuenta "${preguntaCuenta.p.etiqueta}" al contabilizar (el sistema preguntó y la recordará).`,
+        metadata: { parametro: k, accountId: respuestaCuentaId },
+      });
+      reintentoPendiente.current = preguntaCuenta.reintentarDocId || null;
+      setPreguntaCuenta(null);
+      setRcvParams(prev => ({ ...(prev || {}), [k]: respuestaCuentaId } as RCVAccountingParams));
+    } catch (e: any) {
+      alert('No se pudo guardar la cuenta: ' + (e?.message || e));
+    }
+  };
+
   const handleContabilizarSingle = async (docId: string) => {
     if (isReadOnly) {
       alert('Modo Solo Lectura: El perfil Observador no puede contabilizar documentos contables ni generar comprobantes.');
@@ -4212,6 +4272,7 @@ export default function CompanyAccountingDashboard({
       } finally { liberarContabilizacionRcv(docId); }
       await fetchData();
     } catch (err: any) {
+      if (err instanceof PreguntaCuenta) { setRespuestaCuentaId(''); setVerTodasCuentas(false); setPreguntaCuenta({ p: err, reintentarDocId: docId }); return; }
       console.error("Error contabilizando documento:", err);
       alert('Error al contabilizar: ' + err.message);
     }
@@ -4240,6 +4301,7 @@ export default function CompanyAccountingDashboard({
       let count = 0;
       rcvEnlazados.current = 0;
       const errores: string[] = [];
+      let primeraPregunta: PreguntaCuenta | null = null;
       const targetIds = [...selectedRcvIds];
 
       await withProcess(
@@ -4268,6 +4330,7 @@ export default function CompanyAccountingDashboard({
                 enlaces: [{ coleccion: 'rcvDocuments', id, campos: (vid) => ({ estadoContabilizado: true, voucherId: vid }) }],
               });
             } catch (e: any) {
+              if (e instanceof PreguntaCuenta && !primeraPregunta) primeraPregunta = e;
               errores.push(`${docItem.tipoDoc} N° ${docItem.folio}: ${e?.message || e}`);
               currentMaxNum--; count--; // el número reservado lo usa el siguiente documento
             }
@@ -4293,6 +4356,7 @@ export default function CompanyAccountingDashboard({
 
       setSelectedRcvIds([]);
       alert(`Se contabilizaron ${count} documentos exitosamente y se generaron sus respectivos comprobantes.` + (rcvEnlazados.current ? `\n\n${rcvEnlazados.current} documento(s) ya tenían comprobante y quedaron enlazados a él (no se duplicó).` : '') + (errores.length ? `\n\nNo se pudieron contabilizar ${errores.length}:\n${errores.slice(0, 8).join('\n')}` : ''));
+      if (primeraPregunta) { setRespuestaCuentaId(''); setVerTodasCuentas(false); setPreguntaCuenta({ p: primeraPregunta }); }
       await fetchData();
     } catch (err: any) {
       console.error("Error contabilizando seleccionados:", err);
@@ -4323,6 +4387,7 @@ export default function CompanyAccountingDashboard({
       let count = 0;
       rcvEnlazados.current = 0;
       const errores: string[] = [];
+      let primeraPregunta: PreguntaCuenta | null = null;
 
       await withProcess(
         `Centralizando ${pendingDocs.length} documentos pendientes del período ${selectedRcvPeriod}...`,
@@ -4344,6 +4409,7 @@ export default function CompanyAccountingDashboard({
               voucherData = buildVoucherForRcvDocument(await enriquecerConXml(await enriquecerExportacion(docItem)), currentMaxNum);
             } catch (e: any) {
               // p. ej. falta una cuenta en Parámetros RCV: se informa y se sigue con los demás
+              if (e instanceof PreguntaCuenta && !primeraPregunta) primeraPregunta = e;
               errores.push(`${docItem.tipoDoc} N° ${docItem.folio}: ${e?.message || e}`);
               currentMaxNum--; count--;
               liberarContabilizacionRcv(docItem.id);
@@ -4382,6 +4448,7 @@ export default function CompanyAccountingDashboard({
       alert(`Se contabilizaron ${count} documentos pendientes del período ${selectedRcvPeriod} en Comprobantes Contables.` +
         (rcvEnlazados.current ? `\n\n${rcvEnlazados.current} documento(s) ya tenían comprobante y quedaron enlazados a él (no se duplicó).` : '') +
         (errores.length ? `\n\nNo se pudieron contabilizar ${errores.length}:\n${errores.slice(0, 8).join('\n')}` : ''));
+      if (primeraPregunta) { setRespuestaCuentaId(''); setVerTodasCuentas(false); setPreguntaCuenta({ p: primeraPregunta }); }
       await fetchData();
     } catch (err: any) {
       console.error("Error contabilizando pendientes:", err);
@@ -5858,6 +5925,7 @@ export default function CompanyAccountingDashboard({
     const formData = new FormData(e.currentTarget);
     const params: RCVAccountingParams = {
       ivaDebitoAccountId: formData.get('ivaDebitoAccountId') as string,
+      ivaRetenidoAccountId: (formData.get('ivaRetenidoAccountId') as string) || rcvParams?.ivaRetenidoAccountId || '',
       ivaCreditoAccountId: formData.get('ivaCreditoAccountId') as string,
       retencionBheAccountId: formData.get('retencionBheAccountId') as string,
       exentoAccountId: (formData.get('exentoVentaAccountId') as string) || rcvParams?.exentoAccountId || '',
@@ -6482,6 +6550,14 @@ export default function CompanyAccountingDashboard({
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Cuenta IVA Crédito Fiscal (Compras)</label>
                   <select name="ivaCreditoAccountId" defaultValue={rcvParams?.ivaCreditoAccountId || ''} className="border border-slate-300 p-2 w-full rounded-lg text-xs bg-white focus:ring-2 focus:ring-indigo-500">
+                    <option value="">Seleccione una cuenta...</option>
+                    {accounts.map(a => <option key={a.id} value={a.id}>[{a.code}] {a.name}</option>)}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Cuenta IVA Retenido por Pagar (Facturas de compra 46)</label>
+                  <select name="ivaRetenidoAccountId" defaultValue={rcvParams?.ivaRetenidoAccountId || ''} className="border border-slate-300 p-2 w-full rounded-lg text-xs bg-white focus:ring-2 focus:ring-indigo-500">
                     <option value="">Seleccione una cuenta...</option>
                     {accounts.map(a => <option key={a.id} value={a.id}>[{a.code}] {a.name}</option>)}
                   </select>
@@ -7657,6 +7733,32 @@ export default function CompanyAccountingDashboard({
           </div>
 
           {/* Modal para Editar Documento RCV */}
+              {preguntaCuenta && (
+                <div className="fixed inset-0 z-[90] bg-slate-900/40 flex items-center justify-center p-3" onClick={() => setPreguntaCuenta(null)}>
+                  <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-4 space-y-3 text-left" onClick={e => e.stopPropagation()}>
+                    <div className="font-bold text-slate-800">¿Qué cuenta uso para "{preguntaCuenta.p.etiqueta}"?</div>
+                    <div className="text-xs text-slate-600">{preguntaCuenta.p.explicacion}</div>
+                    <div className="text-xs text-slate-600">Elige la cuenta del plan. La voy a recordar para los próximos documentos (queda en Parámetros RCV, donde puedes cambiarla).</div>
+                    <select value={respuestaCuentaId} onChange={e => setRespuestaCuentaId(e.target.value)} className="border border-slate-300 p-2 w-full rounded-lg text-xs bg-white">
+                      <option value="">Seleccione una cuenta...</option>
+                      {accounts
+                        .filter(a => verTodasCuentas || getNaturaleza(a as any) === preguntaCuenta.p.naturaleza)
+                        .map(a => <option key={a.id} value={a.id}>[{a.code}] {a.name}</option>)}
+                    </select>
+                    <label className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                      <input type="checkbox" checked={verTodasCuentas} onChange={e => setVerTodasCuentas(e.target.checked)} />
+                      Ver todas las cuentas (no solo las de {preguntaCuenta.p.naturaleza.toLowerCase()})
+                    </label>
+                    <div className="flex justify-end gap-2">
+                      <button onClick={() => setPreguntaCuenta(null)} className="text-xs font-semibold px-3.5 py-2 rounded-lg border border-slate-300 text-slate-700">Ahora no</button>
+                      <button disabled={!respuestaCuentaId} onClick={responderPreguntaCuenta} className="bg-indigo-600 disabled:opacity-40 text-white text-xs font-semibold px-3.5 py-2 rounded-lg">
+                        {preguntaCuenta.reintentarDocId ? 'Usar esta cuenta y contabilizar' : 'Usar esta cuenta'}
+                      </button>
+                    </div>
+                    {!preguntaCuenta.reintentarDocId && <div className="text-[11px] text-slate-500">Después vuelve a presionar Guardar o Contabilizar en los documentos que quedaron pendientes.</div>}
+                  </div>
+                </div>
+              )}
           {editingRcvDoc && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
               <div className="bg-white rounded-xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col">
@@ -7797,7 +7899,17 @@ export default function CompanyAccountingDashboard({
                             }
                             const vOld = findVoucherForRcv(editingRcvDoc);
                             if (vOld) {
-                              const rebuilt = buildVoucherForRcvDocument({ ...editingRcvDoc, ...updatePayload } as RCVDocument, vOld.voucherNumber);
+                              let rebuilt: ReturnType<typeof buildVoucherForRcvDocument>;
+                              try {
+                                rebuilt = buildVoucherForRcvDocument({ ...editingRcvDoc, ...updatePayload } as RCVDocument, vOld.voucherNumber);
+                              } catch (errArmado: any) {
+                                if (errArmado instanceof PreguntaCuenta) {
+                                  setRespuestaCuentaId(''); setVerTodasCuentas(false); setPreguntaCuenta({ p: errArmado });
+                                  return;
+                                }
+                                alert(errArmado?.message || String(errArmado));
+                                return;
+                              }
                               // No tocar comprobantes que ya tienen partidas calzadas si cambia su estructura
                               const matchSnap = await getDocs(collection(companyRef, 'accountMatches'));
                               const used: { lineIndex: number; accountId: string; debit: number; credit: number }[] = [];

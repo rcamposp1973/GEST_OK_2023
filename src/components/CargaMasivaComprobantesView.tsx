@@ -535,7 +535,7 @@ export default function CargaMasivaComprobantesView({
           // Excel exportado desde Gest_OK: vuelve a unir tipo y folio igual que estaban ("33 #23040")
           refDte = esExportGestOk ? unirTipoFolio(docTypeVal, docNumVal) : `${docTypeVal} ${docNumVal}`;
         } else if (docNumVal) {
-          refDte = docNumVal;
+          refDte = esExportGestOk ? unirTipoFolio('', docNumVal) : docNumVal;
         } else if (docTypeVal) {
           refDte = docTypeVal;
         } else if (bankDocRefVal) {

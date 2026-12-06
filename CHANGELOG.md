@@ -27,6 +27,11 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 - Excel de comprobantes: TipoDocumento sale con el código SII (33, 34, 46, 56, 61, 70 boleta de honorarios, 71 boleta de terceros, 110-112 exportación, 914 DIN…) y FolioDocumento solo con el número, aunque la referencia esté escrita de otra forma ("FACTURA N° 323", "DTE 33 N° 56 #199", "NOTA CRÉDITO N° 369", "BHE #14"). Lo que no es un documento reconocible ("OTRO 2025", "HON 202606") queda completo en el folio y no se toca.
 - Comprobantes › "Ordenar referencias": deja las referencias guardadas en formato estándar ("33 #323"), con vista previa y confirmación. Solo cambia el texto de la referencia; respeta anulados y períodos cerrados.
 
+## 1.43.1 — 06/12/2026
+
+- Excel de comprobantes: un solo criterio para todas las referencias. Documento SII → código y número (33 | 323); cualquier otra palabra seguida de número → esa palabra es el tipo (OTRO | 2025, PTMO | 2025, NÓMINA | 1); solo número o código de banco → tipo vacío y el número en el folio. Se quitan las marcas sueltas al inicio (´070-003500100 → 070-003500100), también en RefBancaria.
+- "Ordenar referencias" aplica el mismo criterio a lo guardado.
+
 ---
 
 ## 1.42.2 — 2026-12-05

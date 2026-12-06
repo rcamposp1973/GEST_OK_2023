@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import type { Voucher } from '../types';
-import { normalizarReferencia, TIPOS_DOCUMENTO } from '../utils/referenciaDocumento';
+import { separarReferencia, unirReferencia, TIPOS_DOCUMENTO } from '../utils/referenciaDocumento';
 import { normalizarReferenciasComprobantes } from '../servicios/finanzas';
 
 interface Props {
@@ -23,12 +23,13 @@ export default function NormalizarReferenciasModal({ studyId, companyId, voucher
       (v.lines || []).forEach((l, idx) => {
         const de = String(l.documentRef || '').trim();
         if (!de) return;
-        const n = normalizarReferencia(de);
-        if (!n.reconocida) { noReconocidas.set(de, (noReconocidas.get(de) || 0) + 1); return; }
-        const a = `${n.tipo} #${n.folio}`;
+        const n = separarReferencia(de);
+        if (!n.tipo) noReconocidas.set(n.folio, (noReconocidas.get(n.folio) || 0) + 1);
+        const a = unirReferencia(n.tipo, n.folio);
         if (a === de) return;
         lineas.push({ idx, de, a });
-        porTipo.set(n.tipo, (porTipo.get(n.tipo) || 0) + 1);
+        const k = n.tipo || 'sin tipo';
+        porTipo.set(k, (porTipo.get(k) || 0) + 1);
       });
       if (lineas.length) cambios.push({ voucherId: v.id, numero: v.voucherNumber, fecha: v.date, lineas });
     });
@@ -59,7 +60,7 @@ export default function NormalizarReferenciasModal({ studyId, companyId, voucher
         <div className="flex items-start justify-between px-4 py-3 border-b border-slate-200">
           <div>
             <div className="font-bold text-slate-800">Ordenar referencias de documentos</div>
-            <div className="text-xs text-slate-500">Deja el tipo de documento con su código SII y el folio: "FACTURA N° 323" pasa a "33 #323". Solo cambia el texto de la referencia; no toca cuentas, montos ni fechas.</div>
+            <div className="text-xs text-slate-500">Un solo criterio para todas: documento SII con su código ("FACTURA N° 323" → "33 #323"), lo demás con su tipo y número ("OTRO 2025"), y sin marcas sueltas al inicio (´070-003500100 → 070-003500100). Solo cambia el texto de la referencia; no toca cuentas, montos ni fechas.</div>
           </div>
           <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-700"><X className="w-4 h-4" /></button>
         </div>
@@ -106,7 +107,7 @@ export default function NormalizarReferenciasModal({ studyId, companyId, voucher
 
           {!resultado && plan.noReconocidas.length > 0 && (
             <details className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-              <summary className="cursor-pointer font-semibold text-slate-700">{plan.noReconocidas.length.toLocaleString('es-CL')} referencia(s) distintas que no son un documento reconocible y quedan igual</summary>
+              <summary className="cursor-pointer font-semibold text-slate-700">{plan.noReconocidas.length.toLocaleString('es-CL')} referencia(s) distintas sin tipo (solo número, código de banco o texto): quedan como están, solo se limpian</summary>
               <div className="mt-2 text-slate-600">{plan.noReconocidas.slice(0, 150).map(([r, n]) => `${r} (${n})`).join(' · ')}{plan.noReconocidas.length > 150 ? ' …' : ''}</div>
             </details>
           )}

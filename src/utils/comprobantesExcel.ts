@@ -14,7 +14,7 @@ export const COLUMNAS_MONEDA = ['Moneda', 'TipoCambio', 'MontoMonedaOriginal'] a
 /** Marca que el archivo salió de Gest_OK: con ella la carga reemplaza el comprobante existente y no reconvierte divisas. */
 export const COLUMNA_ID = 'IdSistema';
 
-import { normalizarReferencia } from './referenciaDocumento';
+import { separarReferencia, unirReferencia, limpiarReferencia } from './referenciaDocumento';
 
 const texto = (v: any) => (v === undefined || v === null ? '' : String(v));
 
@@ -25,23 +25,14 @@ export function fechaExcelCL(f: any): string {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : texto(f);
 }
 
-/**
- * El sistema guarda tipo y folio juntos en una sola referencia, escrita de muchas formas.
- * Al exportar: si se reconoce el documento, TipoDocumento = código SII y FolioDocumento = número
- * ("FACTURA N° 323" → 33 | 323). Si no se reconoce, Tipo vacío y la referencia completa en Folio.
- * Al importar (`unirTipoFolio`) se guarda en formato estándar "33 #323".
- */
+/** Tipo y folio en columnas separadas, con un solo criterio para todo (ver separarReferencia). */
 export function separarTipoFolio(ref: any): { tipo: string; folio: string } {
-  const n = normalizarReferencia(ref);
+  const n = separarReferencia(ref);
   return { tipo: n.tipo, folio: n.folio };
 }
 
 export function unirTipoFolio(tipo: string, folio: string): string {
-  const t = texto(tipo).trim(), f = texto(folio).trim();
-  if (!t) return f;
-  if (!f) return t;
-  if (/^\d{1,3}$/.test(t) && /^\d+$/.test(f)) return `${t} #${f}`;
-  return `${t} ${f}`;
+  return unirReferencia(tipo, folio);
 }
 
 /** Filas (con encabezado) de uno o varios comprobantes, una fila por línea; una fila vacía separa comprobantes. */
@@ -57,7 +48,7 @@ export function filasComprobantes(vouchers: Voucher[], columnasPropias: string[]
         v.voucherNumber || '', fechaExcelCL(v.date), v.period || texto(v.date).slice(0, 7), v.type || 'Traspaso', texto(v.gloss),
         texto(l.accountCode), texto(l.accountName), Math.round(Number(l.debit) || 0), Math.round(Number(l.credit) || 0), texto(l.gloss),
         texto(l.auxiliaryRut), texto(l.auxiliaryName), separarTipoFolio(l.documentRef).tipo, separarTipoFolio(l.documentRef).folio,
-        fechaExcelCL(l.dueDate), texto(l.costCenter), texto(l.expenseItem), texto(l.project), texto(l.product), texto(l.bankDocRef),
+        fechaExcelCL(l.dueDate), texto(l.costCenter), texto(l.expenseItem), texto(l.project), texto(l.product), limpiarReferencia(l.bankDocRef),
       ];
       if (conMoneda) fila.push(texto(l.moneda), l.tipoCambio ? Number(l.tipoCambio) : '', l.montoMonedaOriginal ? Number(l.montoMonedaOriginal) : '');
       columnasPropias.forEach(c => fila.push(texto(l.customAnalyses?.[c] ?? l.customAnalyses?.[c.toUpperCase()])));

@@ -67,8 +67,43 @@ export function normalizarReferencia(ref: any): ReferenciaNormalizada {
   return nada;
 }
 
-/** Forma estándar en que se guarda una referencia reconocida: "33 #23040". */
+/** Quita marcas sueltas al inicio que vienen de otros sistemas o de Excel (´ ' `). */
+export function limpiarReferencia(ref: any): string {
+  return (ref === undefined || ref === null ? '' : String(ref)).replace(/^[\s´'`]+/, '').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Separa CUALQUIER referencia en tipo y folio, con un solo criterio:
+ * 1. Documento reconocido → código SII + número ("FACTURA N° 323" → 33 | 323; "BHE #14" → 70 | 14).
+ * 2. Palabra seguida de un número → esa palabra es el tipo ("OTRO 2025" → OTRO | 2025; "NÓMINA N° 1" → NÓMINA | 1).
+ *    Si la palabra es un tipo de documento conocido, se usa su código ("BH 001 APLICA PAGOS" → 70 | 001 APLICA PAGOS).
+ * 3. Lo demás (solo un número, un código de banco, un texto) → tipo vacío y el texto limpio en el folio.
+ */
+export function separarReferencia(ref: any): ReferenciaNormalizada {
+  const limpia = limpiarReferencia(ref);
+  if (!limpia) return { tipo: '', folio: '', reconocida: false };
+  const n = normalizarReferencia(limpia);
+  if (n.reconocida) return n;
+  const m = limpia.match(/^([A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{2,12})\.?\s*(?:N[°º]\.?|NRO\.?|#)?\s*#?\s*(\d.*)$/);
+  if (m) {
+    const palabra = m[1].toUpperCase();
+    const hit = POR_NOMBRE.find(([re]) => re.test(sinTildes(palabra)));
+    return { tipo: hit ? hit[1] : palabra, folio: m[2].trim(), reconocida: false };
+  }
+  return { tipo: '', folio: limpia, reconocida: false };
+}
+
+/** Une tipo y folio en el formato que se guarda: "33 #23040" para documentos SII, "OTRO 2025" para lo demás. */
+export function unirReferencia(tipo: any, folio: any): string {
+  const t = limpiarReferencia(tipo).toUpperCase(), f = limpiarReferencia(folio);
+  if (!t) return f;
+  if (!f) return t;
+  if (TIPOS_DOCUMENTO[t] && /^\d+$/.test(f)) return `${t} #${f}`;
+  return `${t} ${f}`;
+}
+
+/** Forma estándar en que se guarda una referencia. */
 export function referenciaEstandar(ref: any): string {
-  const n = normalizarReferencia(ref);
-  return n.reconocida ? `${n.tipo} #${n.folio}` : (ref === undefined || ref === null ? '' : String(ref).trim());
+  const n = separarReferencia(ref);
+  return unirReferencia(n.tipo, n.folio);
 }

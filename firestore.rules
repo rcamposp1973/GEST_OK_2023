@@ -63,6 +63,12 @@ service cloud.firestore {
       }
 
       // Empresas y todo lo que cuelga de ellas (comprobantes, auxiliares, RCV, bancos, remuneraciones, etc.)
+      // Aprendizaje de los agentes que el contador decide aplicar a todas las empresas del estudio
+      match /agentesAprendizajeEstudio/{itemId} {
+        allow read: if isSuper() || inStudy(studyId);
+        allow write: if isSuper() || (inStudy(studyId) && canWriteData());
+      }
+
       match /companies/{companyId} {
         allow read: if isSuper() || inStudy(studyId);
         allow create, update: if (isSuper() || (inStudy(studyId) && canWriteData())) && sinClavesEnClaro();

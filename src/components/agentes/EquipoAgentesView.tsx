@@ -122,7 +122,9 @@ export default function EquipoAgentesView(p: Props) {
   const [abiertos, setAbiertos] = useState<Record<string, boolean>>({});
   const [motivo, setMotivo] = useState<Record<string, string>>({});
   const [descartes, setDescartes] = useState<Descarte[]>([]);
-  const [descartando, setDescartando] = useState<{ h: string; clave: string; texto: string } | null>(null);
+  const [descartando, setDescartando] = useState<{ h: string; clave: string; texto: string; estudio?: boolean } | null>(null);
+  // Alcance del "No corresponde" de una observación: solo esta empresa o todas las del estudio
+  const [alcanceEstudio, setAlcanceEstudio] = useState<Record<string, boolean>>({});
   const [verTodas, setVerTodas] = useState<Record<string, boolean>>({});
   const [verEquipo, setVerEquipo] = useState(false);
   const [agenteSel, setAgenteSel] = useState<Seleccion>('revisor');
@@ -131,20 +133,39 @@ export default function EquipoAgentesView(p: Props) {
 
   const base = useMemo(() => p.studyId ? ['studies', p.studyId, 'companies', p.company.id] as const : null, [p.studyId, p.company.id]);
 
+  // Aprendizaje: lo de esta empresa + lo que el contador decidió aplicar a todas las empresas del estudio.
+  // Si la misma observación tiene ambos, manda lo de la empresa.
+  const baseEstudio = useMemo(() => p.studyId ? ['studies', p.studyId, 'agentesAprendizajeEstudio'] as const : null, [p.studyId]);
+  async function leerAprendizaje(): Promise<{ vs: Veredicto[]; ds: Descarte[] }> {
+    if (!base) return { vs: [], ds: [] };
+    const [emp, est] = await Promise.all([
+      getDocs(collection(db, ...base, 'agentesAprendizaje')),
+      baseEstudio ? getDocs(collection(db, ...baseEstudio)).catch(() => null) : Promise.resolve(null),
+    ]);
+    const deEmpresa = emp.docs.map(x => ({ ...(x.data() as any), alcance: 'EMPRESA' }));
+    const deEstudio = est ? est.docs.map(x => ({ ...(x.data() as any), alcance: 'ESTUDIO' })) : [];
+    const llave = (x: any) => x.tipo === 'DESCARTE' ? `D|${x.habilidadId}|${x.clave}` : `V|${x.clave}`;
+    const mapa = new Map<string, any>();
+    deEstudio.forEach(x => mapa.set(llave(x), x));
+    deEmpresa.forEach(x => mapa.set(llave(x), x));
+    const todos = [...mapa.values()];
+    return { vs: todos.filter(x => x.tipo !== 'DESCARTE') as Veredicto[], ds: todos.filter(x => x.tipo === 'DESCARTE') as Descarte[] };
+  }
+
   useEffect(() => {
     if (!base) return;
     let vivo = true;
     Promise.all([
-      getDocs(collection(db, ...base, 'agentesAprendizaje')),
+      leerAprendizaje(),
       getDocs(query(collection(db, ...base, 'agentesBitacora'), orderBy('en', 'desc'), limit(12))),
-    ]).then(([v, b]) => {
+    ]).then(([a, b]) => {
       if (!vivo) return;
-      setVeredictos(v.docs.map(x => x.data() as any).filter(x => x.tipo !== 'DESCARTE') as Veredicto[]);
-      setDescartes(v.docs.map(x => x.data() as any).filter(x => x.tipo === 'DESCARTE') as Descarte[]);
+      setVeredictos(a.vs); setDescartes(a.ds);
       setBitacora(b.docs.map(x => x.data()));
     }).catch(() => {});
     return () => { vivo = false; };
-  }, [base]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base, baseEstudio]);
 
   const hallazgos: HallazgoRevisado[] = useMemo(
     () => resultado ? aplicarVeredictos(resultado.controles.flatMap(c => c.hallazgos), veredictos) : [],
@@ -161,14 +182,12 @@ export default function EquipoAgentesView(p: Props) {
         getDocs(collection(db, ...base, 'f29Declarations')),
         getDocs(collection(db, ...base, 'accountMatches')),
         getDocs(collection(db, ...base, 'analisisMensual')),
-        getDocs(collection(db, ...base, 'agentesAprendizaje')),
+        leerAprendizaje(),
         getDocs(collection(db, ...base, 'bankReconciliations')),
         getDoc(doc(db, ...base, 'indices', 'dteXml')).catch(() => null),
         getDocs(collection(db, ...base, 'fixedAssets')).catch(() => null),
       ]);
-      const todos = ver.docs.map(x => x.data() as any);
-      const vs = todos.filter(x => x.tipo !== 'DESCARTE') as Veredicto[];
-      const ds = todos.filter(x => x.tipo === 'DESCARTE') as Descarte[];
+      const { vs, ds } = ver;
       setVeredictos(vs); setDescartes(ds);
       const reglas = agenteSel === 'tesoreria' || agenteSel === 'todos' ? await loadJuniorGlossRules(p.studyId, p.company.id).catch(() => []) : [];
       const r = ejecutarRevisor({
@@ -206,31 +225,52 @@ export default function EquipoAgentesView(p: Props) {
     if (!base) return;
     const m = (motivo[h.clave] || '').trim();
     if (tipo === 'NO_CORRESPONDE' && m.length < 5) { setError('Para marcar "No corresponde" escribe el motivo (lo verá quien revise después).'); return; }
+    const estudio = tipo === 'NO_CORRESPONDE' && !!alcanceEstudio[h.clave] && !!baseEstudio;
     const v: Veredicto = { clave: h.clave, habilidadId: h.habilidadId, habilidadVersion: h.habilidadVersion, firma: firmaHallazgo(h), veredicto: tipo, motivo: m, periodo, por: p.usuario, en: new Date().toISOString() };
+    const guardado: any = estudio ? { ...v, alcance: 'ESTUDIO', empresaOrigen: p.company.name || p.company.id } : v;
     try {
-      await setDoc(doc(db, ...base, 'agentesAprendizaje', idVeredicto(h.clave)), v);
-      setVeredictos(prev => [...prev.filter(x => x.clave !== v.clave), v]);
+      if (estudio) {
+        await setDoc(doc(db, ...baseEstudio!, idVeredicto(h.clave)), guardado);
+        // Lo de la empresa manda sobre lo del estudio: se quita un veredicto anterior solo de esta empresa
+        await deleteDoc(doc(db, ...base, 'agentesAprendizaje', idVeredicto(h.clave))).catch(() => {});
+      } else {
+        await setDoc(doc(db, ...base, 'agentesAprendizaje', idVeredicto(h.clave)), v);
+      }
+      setVeredictos(prev => [...prev.filter(x => x.clave !== v.clave), guardado]);
       setError('');
-    } catch (e: any) { setError(`No se pudo guardar: ${e?.message || e}`); }
+    } catch (e: any) { setError(/permission/i.test(String(e?.message)) && estudio ? 'No se pudo guardar para todo el estudio: faltan publicar las reglas de seguridad nuevas (Panel Súper Admin › Datos › Publicar reglas en Producción). Mientras tanto, guárdalo solo para esta empresa.' : `No se pudo guardar: ${e?.message || e}`); }
   }
 
   /** Descartar un elemento: el agente lo aprende y no lo vuelve a contar (en ningún mes). */
   async function descartar(h: HallazgoRevisado, e: Evidencia, texto: string) {
     if (!base || !e.clave) return;
     if (texto.trim().length < 5) { setError('Escribe el motivo (al menos 5 letras): queda registrado y lo ve quien revise después.'); return; }
-    const d: Descarte & { tipo: 'DESCARTE' } = { tipo: 'DESCARTE', habilidadId: h.habilidadId, clave: e.clave, motivo: texto.trim(), por: p.usuario, en: new Date().toISOString(), ref: e.ref };
+    const estudio = !!descartando?.estudio && !!baseEstudio;
+    const d: Descarte & { tipo: 'DESCARTE'; alcance?: string; empresaOrigen?: string } = { tipo: 'DESCARTE', habilidadId: h.habilidadId, clave: e.clave, motivo: texto.trim(), por: p.usuario, en: new Date().toISOString(), ref: e.ref,
+      ...(estudio ? { alcance: 'ESTUDIO', empresaOrigen: p.company.name || p.company.id } : {}) };
     try {
-      await setDoc(doc(db, ...base, 'agentesAprendizaje', idDescarte(h.habilidadId, e.clave)), d);
+      if (estudio) {
+        await setDoc(doc(db, ...baseEstudio!, idDescarte(h.habilidadId, e.clave)), d);
+        await deleteDoc(doc(db, ...base, 'agentesAprendizaje', idDescarte(h.habilidadId, e.clave))).catch(() => {});
+      } else {
+        await setDoc(doc(db, ...base, 'agentesAprendizaje', idDescarte(h.habilidadId, e.clave)), d);
+      }
       setDescartes(prev => [...prev.filter(x => !(x.habilidadId === d.habilidadId && x.clave === d.clave)), d]);
       setDescartando(null); setError('');
       await revisar();
-    } catch (err: any) { setError(`No se pudo guardar: ${err?.message || err}`); }
+    } catch (err: any) { setError(/permission/i.test(String(err?.message)) && estudio ? 'No se pudo guardar para todo el estudio: faltan publicar las reglas de seguridad nuevas (Panel Súper Admin › Datos › Publicar reglas en Producción). Mientras tanto, guárdalo solo para esta empresa.' : `No se pudo guardar: ${err?.message || err}`); }
   }
   async function reconsiderar(d: Descarte) {
     if (!base) return;
     try {
-      await deleteDoc(doc(db, ...base, 'agentesAprendizaje', idDescarte(d.habilidadId, d.clave)));
-      setDescartes(prev => prev.filter(x => !(x.habilidadId === d.habilidadId && x.clave === d.clave)));
+      if ((d as any).alcance === 'ESTUDIO' && baseEstudio) {
+        if (!window.confirm('Este descarte aplica a TODAS las empresas del estudio. Si lo quitas, el agente lo vuelve a considerar en todas. ¿Continuar?')) return;
+        await deleteDoc(doc(db, ...baseEstudio, idDescarte(d.habilidadId, d.clave)));
+      } else {
+        await deleteDoc(doc(db, ...base, 'agentesAprendizaje', idDescarte(d.habilidadId, d.clave)));
+      }
+      const a = await leerAprendizaje();
+      setDescartes(a.ds); setVeredictos(a.vs);
     } catch (err: any) { setError(`No se pudo quitar: ${err?.message || err}`); }
   }
 
@@ -360,6 +400,10 @@ export default function EquipoAgentesView(p: Props) {
                                     {descartando && descartando.h === h.clave && descartando.clave === e.clave && (
                                       <div className="flex flex-wrap items-center gap-2 mt-1 ml-3">
                                         <input autoFocus value={descartando.texto} onChange={ev => setDescartando({ ...descartando, texto: ev.target.value })} placeholder="¿Por qué no corresponde? (ej.: anticipo pactado)" className="border border-slate-300 rounded px-2 py-1 text-[11px] flex-1 min-w-[12rem]" />
+                                        <select value={descartando.estudio ? 'ESTUDIO' : 'EMPRESA'} onChange={ev => setDescartando({ ...descartando, estudio: ev.target.value === 'ESTUDIO' })} className="border border-slate-300 rounded px-1.5 py-1 text-[11px] bg-white" title="A quién aplica lo que le enseñas al agente">
+                                          <option value="EMPRESA">Solo esta empresa</option>
+                                          <option value="ESTUDIO">Todas las empresas del estudio</option>
+                                        </select>
                                         <button type="button" onClick={() => descartar(h, e, descartando.texto)} className="px-2 py-1 rounded bg-slate-900 text-white font-bold">Guardar</button>
                                         <button type="button" onClick={() => setDescartando(null)} className="px-2 py-1 rounded border border-slate-300 font-bold">Cancelar</button>
                                       </div>
@@ -373,13 +417,17 @@ export default function EquipoAgentesView(p: Props) {
                             )}
                             {h.veredicto && (
                               <p className="mt-1.5 text-[11px] text-slate-600">
-                                {h.veredicto.veredicto === 'CORRECTO' ? 'Confirmada' : 'Marcada "no corresponde"'} por {h.veredicto.por} el {fechaHora(h.veredicto.en, false)}{h.veredicto.motivo ? `: ${h.veredicto.motivo}` : ''}.
+                                {h.veredicto.veredicto === 'CORRECTO' ? 'Confirmada' : 'Marcada "no corresponde"'} por {h.veredicto.por} el {fechaHora(h.veredicto.en, false)}{h.veredicto.motivo ? `: ${h.veredicto.motivo}` : ''}{(h.veredicto as any).alcance === 'ESTUDIO' ? ` · Aplica a todas las empresas del estudio (enseñado en ${(h.veredicto as any).empresaOrigen || 'otra empresa'})` : ''}.
                               </p>
                             )}
                             {p.puedeRevisar && h.estado !== 'OK' && (
                               <div className="mt-2 flex flex-wrap items-center gap-2">
                                 <button type="button" onClick={() => marcar(h, 'CORRECTO')} className="px-2 py-1 rounded border border-emerald-300 text-emerald-800 font-bold flex items-center gap-1"><Check className="w-3 h-3" /> Observación correcta</button>
                                 <input value={motivo[h.clave] || ''} onChange={e => setMotivo(m => ({ ...m, [h.clave]: e.target.value }))} placeholder="Motivo si no corresponde" className="border border-slate-300 rounded px-2 py-1 text-[11px] flex-1 min-w-[10rem]" />
+                                <select value={alcanceEstudio[h.clave] ? 'ESTUDIO' : 'EMPRESA'} onChange={ev => setAlcanceEstudio(a => ({ ...a, [h.clave]: ev.target.value === 'ESTUDIO' }))} className="border border-slate-300 rounded px-1.5 py-1 text-[11px] bg-white" title="A quién aplica el No corresponde">
+                                  <option value="EMPRESA">Solo esta empresa</option>
+                                  <option value="ESTUDIO">Todas las empresas del estudio</option>
+                                </select>
                                 <button type="button" onClick={() => marcar(h, 'NO_CORRESPONDE')} className="px-2 py-1 rounded border border-slate-300 text-slate-700 font-bold flex items-center gap-1"><X className="w-3 h-3" /> No corresponde</button>
                               </div>
                             )}
@@ -405,7 +453,7 @@ export default function EquipoAgentesView(p: Props) {
               <ul className="space-y-1 max-h-60 overflow-y-auto text-[11px]">
                 {[...descartes].sort((a, b) => b.en.localeCompare(a.en)).map(d => (
                   <li key={d.habilidadId + d.clave} className="border-t border-slate-100 pt-1 flex flex-wrap items-start gap-2">
-                    <span className="flex-1 min-w-0"><b>{HABILIDADES.find(x => x.id === d.habilidadId)?.nombre || d.habilidadId}:</b> {d.ref || d.clave}<br /><span className="text-slate-500">"{d.motivo}" · {d.por} · {fechaHora(d.en, false)}</span></span>
+                    <span className="flex-1 min-w-0"><b>{HABILIDADES.find(x => x.id === d.habilidadId)?.nombre || d.habilidadId}:</b> {d.ref || d.clave}<br /><span className="text-slate-500">"{d.motivo}" · {d.por} · {fechaHora(d.en, false)}{(d as any).alcance === 'ESTUDIO' ? ` · todas las empresas del estudio (enseñado en ${(d as any).empresaOrigen || 'otra empresa'})` : ' · solo esta empresa'}</span></span>
                     <button type="button" onClick={() => reconsiderar(d)} className="text-indigo-700 font-bold shrink-0">Volver a considerar</button>
                   </li>
                 ))}

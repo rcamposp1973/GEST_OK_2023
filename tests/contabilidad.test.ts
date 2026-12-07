@@ -1422,6 +1422,9 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     ok('RCV: nunca se graba un asiento descuadrado (partida doble)', /no cuadra: Debe \$/.test(cd) && !/finalStatus = 'Descuadrado'/.test(cd));
     ok('RCV: factura de compra 46 lleva el IVA retenido al Haber y al proveedor solo el total', /esFacturaCompra = \['46', '45'\]/.test(cd) && /IVA Retenido a Terceros/.test(cd) && /ivaRetenidoAccountId/.test(cd));
     ok('RCV: si no sabe la cuenta, pregunta y la recuerda en Parámetros RCV', /class PreguntaCuenta/.test(cd) && /responderPreguntaCuenta/.test(cd) && /\{ merge: true \}/.test(cd.slice(cd.indexOf('const responderPreguntaCuenta')))); }
+  { const ag = readFileSync('src/components/agentes/EquipoAgentesView.tsx', 'utf8'); const rl = readFileSync('firestore.rules', 'utf8');
+    ok('Agentes: el No corresponde se puede aplicar solo a la empresa o a todo el estudio', /Todas las empresas del estudio/.test(ag) && /'agentesAprendizajeEstudio'/.test(ag) && /match \/agentesAprendizajeEstudio\/\{itemId\}/.test(rl));
+    ok('Agentes: lo enseñado en la empresa manda sobre lo del estudio', /deEmpresa\.forEach\(x => mapa\.set/.test(ag) && ag.indexOf('deEstudio.forEach(x => mapa.set') < ag.indexOf('deEmpresa.forEach(x => mapa.set')); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

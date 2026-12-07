@@ -42,6 +42,11 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 - Factura de compra (46/45): Debe neto (gasto o costo) e IVA crédito; Haber proveedor solo por el total del documento e IVA retenido por pagar al Fisco.
 - El sistema pregunta y aprende: si no sabe qué cuenta usar (p. ej. "IVA retenido por pagar"), pregunta cuál, la guarda en Parámetros RCV y contabiliza. Nuevo parámetro "Cuenta IVA Retenido por Pagar".
 
+## 1.45.0 — 07/12/2026
+
+- Agentes: al marcar "No corresponde" (en una observación o en un elemento) se elige si aplica solo a esta empresa o a todas las empresas del estudio. Lo enseñado para el estudio se ve en todas sus empresas, indicando dónde se enseñó; si una empresa tiene su propio criterio para lo mismo, manda el de la empresa.
+- Reglas de seguridad: nueva colección del estudio para ese aprendizaje (hay que publicar las reglas en Producción).
+
 ---
 
 ## 1.42.2 — 2026-12-05

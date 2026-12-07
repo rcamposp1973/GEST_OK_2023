@@ -1447,6 +1447,12 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     ok('Anexo 2: pérdida de 2023 se imputa al 50% de los retiros percibidos', p23.imputacion.imputada === 250 && p23.perdidaEjercicioSiguiente === 750);
     const cd = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
     ok('Renta anual incluida para todas las empresas (sin licencia Gest_Rta)', !/Renta anual es parte de Gest_Rta/.test(cd) && /it\.id !== 'gestRta' \|\| gestRtaActivoEmpresa/.test(cd)); }
+  { const V = await import('../src/utils/voucherValidation');
+    const acc: any = { id: 'g1', code: '4101001', name: 'GASTOS DE ADMINISTRACION', requiereCentroCosto: false, requiereItemGasto: false };
+    const l: any = V.sanitizeVoucherLine({ id: 'x', accountId: 'g1', accountCode: '4101001', accountName: 'GASTOS', debit: 100, credit: 0, costCenter: 'A401', expenseItem: 'B2001', project: '', customAnalyses: { AREA: 'ventas' } } as any, acc);
+    ok('Comprobantes: el centro de costo, ítem de gasto y análisis ingresados se conservan aunque la cuenta no los exija', l.costCenter === 'A401' && l.expenseItem === 'B2001' && l.project === undefined && l.customAnalyses?.AREA === 'VENTAS');
+    const ic = readFileSync('src/components/ExcelImportCenterModal.tsx', 'utf8');
+    ok('Importación Excel: valida los datos obligatorios de cada cuenta y reconoce "Ítem de Gasto" con tilde', /validateVoucherLine\(l, acc/.test(ic) && /'itemdegasto'/.test(ic) && /normalize\('NFD'\)/.test(ic)); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

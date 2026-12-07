@@ -56,16 +56,19 @@ export function sanitizeVoucherLine<T extends VoucherLine>(
   if (!reqDoc) {
     delete clean.documentRef;
   }
-  if (!reqCC) {
+  // Centro de costo, ítem de gasto, proyecto y producto son clasificaciones que pone el contador:
+  // si vienen con valor se conservan SIEMPRE, aunque la cuenta no los exija (antes se borraban y se perdía lo ingresado).
+  const vacio = (v: any) => v === undefined || v === null || String(v).trim() === '';
+  if (!reqCC && vacio(clean.costCenter)) {
     delete clean.costCenter;
   }
-  if (!reqItem) {
+  if (!reqItem && vacio(clean.expenseItem)) {
     delete clean.expenseItem;
   }
-  if (!reqProj) {
+  if (!reqProj && vacio(clean.project)) {
     delete clean.project;
   }
-  if (!reqProd) {
+  if (!reqProd && vacio(clean.product)) {
     delete clean.product;
   }
   if (!reqBank) {
@@ -79,7 +82,8 @@ export function sanitizeVoucherLine<T extends VoucherLine>(
     const sanitizedCustom: { [key: string]: string } = {};
     let hasKeys = false;
     Object.entries(clean.customAnalyses).forEach(([key, val]) => {
-      if (val && isCustomAnalysisRequired(account, key)) {
+      // Los análisis personalizados con valor también se conservan, aunque la cuenta no los exija
+      if (val && String(val).trim() !== '') {
         sanitizedCustom[key.toUpperCase()] = String(val).toUpperCase();
         hasKeys = true;
       }

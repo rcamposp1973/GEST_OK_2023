@@ -7,7 +7,7 @@ import { collection, getDocs, addDoc, setDoc, doc } from 'firebase/firestore';
 import { Company, ChartOfAccount, Auxiliary, Voucher, VoucherLine, FiscalPeriodYear } from '../types';
 import { useProcess } from '../context/ProcessContext';
 import { logAuditEvent } from '../utils/auditLogger';
-import { sanitizeVoucherLines } from '../utils/voucherValidation';
+import { validateVoucherLine, sanitizeVoucherLines } from '../utils/voucherValidation';
 import * as XLSX from 'xlsx';
 
 // Normaliza fechas en formatos DD/MM/YYYY, D/M/YYYY, YYYY-MM-DD, DD-MM-YYYY, YYYY/MM/DD o serial de Excel a ISO YYYY-MM-DD
@@ -815,13 +815,13 @@ export default function ExcelImportCenterModal({
             const headerRow = lines.length > 0 ? parseCsvLine(lines[0], delimiter) : [];
             const colMap: { [key: string]: number } = {};
             headerRow.forEach((h, idx) => {
-              const cleanH = h.toLowerCase().trim().replace(/[^a-z0-9]/g, '');
+              const cleanH = h.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().replace(/[^a-z0-9]/g, '');
               colMap[cleanH] = idx;
             });
 
             const getColIdx = (aliases: string[], fallbackIdx: number): number => {
               for (const alias of aliases) {
-                const cleanA = alias.toLowerCase().replace(/[^a-z0-9]/g, '');
+                const cleanA = alias.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
                 if (colMap[cleanA] !== undefined) return colMap[cleanA];
               }
               return fallbackIdx;
@@ -842,8 +842,8 @@ export default function ExcelImportCenterModal({
             const docTypeIdx = getColIdx(['tipodocumento', 'tipodoc', 'documentotipo', 'dte'], 12);
             const docFolioIdx = getColIdx(['foliodocumento', 'numerodoc', 'numdoc', 'nrodocumento', 'folio', 'factura'], 13);
             const dueIdx = getColIdx(['fechavencimiento', 'vencimiento', 'fvencimiento', 'fvenc', 'duedate'], 14);
-            const ccIdx = getColIdx(['centrocosto', 'centrodecosto', 'cc', 'cdecosto'], 15);
-            const itemIdx = getColIdx(['itemgasto', 'clasificadorgasto', 'item', 'rubro'], 16);
+            const ccIdx = getColIdx(['centrocosto', 'centrodecosto', 'centrodecostos', 'centroscosto', 'centrosdecosto', 'cc', 'cdecosto', 'ccosto'], 15);
+            const itemIdx = getColIdx(['itemgasto', 'itemdegasto', 'itemdelgasto', 'itemsgasto', 'clasificadorgasto', 'item', 'rubro'], 16);
             const projIdx = getColIdx(['proyecto', 'obra', 'faena'], 17);
             const prodIdx = getColIdx(['producto', 'servicio', 'itemproducto', 'articulo'], 18);
             const bankRefIdx = getColIdx(['refbancaria', 'referenciabancaria', 'refbanco', 'cheque', 'cartola', 'transferencia', 'noperacion'], 19);
@@ -1052,6 +1052,20 @@ export default function ExcelImportCenterModal({
                 message: `Guardando Comprobantes Contables (${vIdx}/${totalVouchers})`,
                 stage: `N° ${vData.voucherNumber}: ${vData.gloss}`
               });
+
+              // Igual que la Carga masiva: no se graba un comprobante al que le faltan datos que la cuenta exige
+              // (centro de costo, ítem de gasto, RUT, documento, etc.). Se informa qué falta.
+              const faltantes = vData.lines.flatMap(l => {
+                const acc = accounts.find(a => a.id === l.accountId || a.code === l.accountCode);
+                if (!acc || !((Number(l.debit) || 0) || (Number(l.credit) || 0))) return [];
+                const r = validateVoucherLine(l, acc, company.customAccountColumns || []);
+                return r.isValid ? [] : r.errors.map(e => `Comprobante N° ${vData.voucherNumber}: ${e}`);
+              });
+              if (faltantes.length) {
+                errorCount++;
+                errors.push(...faltantes.slice(0, 5));
+                continue;
+              }
 
               const sanitizedLines = sanitizeVoucherLines(vData.lines, accounts);
               const totalDebit = sanitizedLines.reduce((s, l) => s + l.debit, 0);

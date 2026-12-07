@@ -57,6 +57,11 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 - Renta anual (RLI, capital propio, IDPC) queda incluida para todas las empresas; Gest_Rta sigue siendo el módulo adicional.
 - Renta anual, régimen 14 A: nuevo "Esquema de la RLI (Anexo N°2, Res. 19)": resultado del balance, agregados, deducciones, sub total 1, beneficio letra E) art. 14 aparte, sub total 2, rebaja por IDPC voluntario (con tope), RLI o pérdida, imputación de la pérdida a retiros percibidos (solo años 2020-2023, art. 27 transitorio Ley 21.210) y pérdida para el ejercicio siguiente. También sale en el Exportar.
 
+## 1.47.1 — 07/12/2026
+
+- Comprobantes: el centro de costo, ítem de gasto, proyecto, producto y análisis personalizados que se ingresan se conservan siempre. Antes se borraban al grabar si la cuenta no los tenía marcados como obligatorios en el Plan de Cuentas.
+- Importación de comprobantes desde Excel: no graba un comprobante al que le faltan datos que la cuenta exige (centro de costo, ítem de gasto, RUT, documento…) y dice cuáles; reconoce encabezados con tilde o con "de" ("Ítem de Gasto", "Centro de Costos").
+
 ---
 
 ## 1.42.2 — 2026-12-05

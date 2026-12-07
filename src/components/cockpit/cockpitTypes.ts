@@ -169,12 +169,12 @@ const CATALOGO_COMPLETO: CockpitModuleItem[] = [
   },
   {
     id: 'informeCentroCosto',
-    label: 'Gastos por centro de costo e ítem',
-    shortLabel: 'Gastos CC e ítem',
+    label: 'Tabla dinámica por análisis',
+    shortLabel: 'Tabla dinámica',
     category: 'FINANZAS',
     icon: TableIcon,
     colorScheme: 'indigo',
-    description: 'Tabla dinámica de gastos por cuenta, centro de costo e ítem de gasto, mes a mes'
+    description: 'Gastos o ventas mes a mes por cuenta, centro de costo, ítem, proyecto, producto, auxiliar o análisis propios (comuna, ciudad, país…)'
   },
   {
     id: 'reportesAnaliticos',

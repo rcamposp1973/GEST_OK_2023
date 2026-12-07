@@ -147,7 +147,7 @@ const QUICK_ACCESS_TODOS = [
   { id: 'planillaConsultas', label: 'Planilla Dinámica (Consultas & Calce)', group: 'FINANZAS', icon: FileSpreadsheet, tab: 'planillaConsultas' },
   { id: 'analyticsHud', label: 'Tablero Analítico HUD (Power Pivot)', group: 'FINANZAS', icon: Activity, tab: 'analyticsHud' },
   { id: 'reportesAnaliticos', label: 'Reportes Analíticos', group: 'FINANZAS', icon: TableIcon, tab: 'reportesAnaliticos' },
-  { id: 'informeCentroCosto', label: 'Gastos por centro de costo e ítem', group: 'FINANZAS', icon: TableIcon, tab: 'informeCentroCosto' },
+  { id: 'informeCentroCosto', label: 'Tabla dinámica por análisis', group: 'FINANZAS', icon: TableIcon, tab: 'informeCentroCosto' },
   { id: 'activoFijo', label: 'Activo Fijo & Depreciación', group: 'FINANZAS', icon: Building2, tab: 'activoFijo' },
   { id: 'auditorEstadosFinancieros', label: 'Auditor Estados Financieros', group: 'FINANZAS', icon: ShieldCheck, tab: 'auditorEstadosFinancieros' },
   { id: 'rcv', label: 'Carga RCV Compra/Venta', group: 'IMPORTACIONES', icon: Download, tab: 'rcv' },
@@ -10173,7 +10173,7 @@ export default function CompanyAccountingDashboard({
       )}</PestanaViva>}
 
       {pestanaViva('informeCentroCosto') && <PestanaViva visible={activeTab === 'informeCentroCosto'}>{(
-        <InformeCentroCostoView company={company} vouchers={vouchers} accounts={accounts} costCenters={costCenters} expenseItems={expenseItems} defaultYear={selectedYear} />
+        <InformeCentroCostoView company={company} vouchers={vouchers} accounts={accounts} costCenters={costCenters} expenseItems={expenseItems} projects={projects} products={products} defaultYear={selectedYear} />
       )}</PestanaViva>}
 
       {/* TAB: REPORTES ANALITICOS Y MATRIZ DINAMICA */}

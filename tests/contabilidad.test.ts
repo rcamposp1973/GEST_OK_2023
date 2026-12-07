@@ -1454,20 +1454,22 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     const ic = readFileSync('src/components/ExcelImportCenterModal.tsx', 'utf8');
     ok('Importación Excel: valida los datos obligatorios de cada cuenta y reconoce "Ítem de Gasto" con tilde', /validateVoucherLine\(l, acc/.test(ic) && /'itemdegasto'/.test(ic) && /normalize\('NFD'\)/.test(ic)); }
   { const I = await import('../src/utils/informeCentroCosto');
-    const ctas: any = [{ id: 'g', code: '4202002', name: 'GASTOS DE ADMINISTRACION', type: 'GASTO' }, { id: 'c', code: '4102001', name: 'COSTO DE VENTAS', type: 'GASTO' }, { id: 'b', code: '1101002', name: 'BANCO', type: 'ACTIVO' }];
+    const ctas: any = [{ id: 'g', code: '4202002', name: 'GASTOS DE ADMINISTRACION', type: 'GASTO' }, { id: 'c', code: '4102001', name: 'COSTO DE VENTAS', type: 'GASTO' }, { id: 'b', code: '1101002', name: 'BANCO', type: 'ACTIVO' }, { id: 'v', code: '5101001', name: 'VENTAS', type: 'INGRESO' }];
     const vs: any = [
       { date: '2026-01-31', status: 'Valido', lines: [{ accountId: 'g', debit: 100, credit: 0, costCenter: 'A1', expenseItem: 'I1' }, { accountId: 'c', debit: 50, credit: 0, costCenter: 'A1', expenseItem: 'I2' }, { accountId: 'b', debit: 0, credit: 150, costCenter: 'A1' }] },
       { date: '2026-02-28', status: 'Valido', lines: [{ accountId: 'g', debit: 30, credit: 0, costCenter: 'A2', expenseItem: 'I1' }, { accountId: 'g', debit: 0, credit: 10, costCenter: 'A2', expenseItem: 'I1' }, { accountId: 'g', debit: 99, credit: 0 }] },
       { date: '2026-02-28', status: 'Anulado', lines: [{ accountId: 'g', debit: 500, credit: 0, costCenter: 'A2' }] },
+      { date: '2026-03-31', status: 'Valido', lines: [{ accountId: 'v', debit: 0, credit: 700, customAnalyses: { PAIS: 'CHILE', CIUDAD: 'SANTIAGO' } }, { accountId: 'v', debit: 0, credit: 300, customAnalyses: { PAIS: 'PERU', CIUDAD: 'LIMA' } }] },
     ];
-    const porCc = I.calcularInforme(vs, ctas, [], [], 2026, 'CC', '');
-    ok('Informe CC e ítem: solo gastos con centro o ítem, sin anulados, abono rebaja; total y meses', porCc.total === 170 && porCc.totalMeses[0] === 150 && porCc.totalMeses[1] === 20);
-    const a1 = I.calcularInforme(vs, ctas, [], [], 2026, 'CC', 'A1');
-    ok('Informe CC e ítem: un centro → filas por cuenta abiertas por ítem', a1.grupos.length === 2 && a1.grupos.find(g => g.clave === '4202002')!.aperturas[0].clave === 'I1' && a1.total === 150);
-    const cta = I.calcularInforme(vs, ctas, [], [], 2026, 'CUENTA', '4202002');
-    ok('Informe CC e ítem: una cuenta → filas por centro abiertas por ítem', cta.grupos.map(g => g.clave).join(',') === 'A1,A2' && cta.total === 120);
-    const it = I.calcularInforme(vs, ctas, [], [], 2026, 'ITEM', 'I1');
-    ok('Informe CC e ítem: un ítem → filas por cuenta abiertas por centro', it.grupos.length === 1 && it.grupos[0].aperturas.map(a => a.clave).join(',') === 'A1,A2' && it.total === 120); }
+    const base: any = { anio: 2026, alcance: 'GASTO', filas: 'CUENTA', apertura: 'ITEM', filtroDim: 'CC', filtroValores: [], soloClasificadas: true };
+    const t = I.calcularInforme(vs, ctas, {}, base);
+    ok('Tabla dinámica: gastos clasificados, sin anulados, abono rebaja; por mes', t.total === 170 && t.totalMeses[0] === 150 && t.totalMeses[1] === 20);
+    ok('Tabla dinámica: sin "solo clasificadas" aparece lo que falta clasificar', I.calcularInforme(vs, ctas, {}, { ...base, soloClasificadas: false }).total === 269);
+    const a1 = I.calcularInforme(vs, ctas, {}, { ...base, filtroValores: ['A1'] });
+    ok('Tabla dinámica: filtro por un centro → filas por cuenta abiertas por ítem', a1.grupos.length === 2 && a1.total === 150 && a1.grupos.find(g => g.clave === '4202002')!.aperturas[0].clave === 'I1');
+    const pais = I.calcularInforme(vs, ctas, {}, { ...base, alcance: 'INGRESO', filas: 'PROPIO:PAIS', apertura: 'PROPIO:CIUDAD', filtroDim: '', soloClasificadas: true }, ['PAIS', 'CIUDAD']);
+    ok('Tabla dinámica: ventas por análisis propios (país y ciudad)', pais.total === 1000 && pais.grupos.map(g => g.clave).join(',') === 'CHILE,PERU' && pais.grupos[0].aperturas[0].clave === 'SANTIAGO' && pais.totalMeses[2] === 1000);
+    ok('Tabla dinámica: los análisis propios de la empresa aparecen como dimensiones', I.dimensionesDisponibles(['COMUNA']).some(d => d.id === 'PROPIO:COMUNA')); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

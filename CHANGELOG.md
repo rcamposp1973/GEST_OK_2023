@@ -66,6 +66,10 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 - Nuevo informe "Gastos por centro de costo e ítem" (Finanzas): tabla dinámica con los meses en columnas y total. Se elige ver por cuenta (filas por centro de costo, abiertas por ítem), por centro de costo (filas por cuenta, abiertas por ítem) o por ítem (filas por cuenta, abiertas por centro de costo), uno o todos. Suma todas las cuentas de gasto y costo con centro o ítem; el abono rebaja el gasto. Exporta a Excel.
 
+## 1.49.0 — 07/12/2026
+
+- El informe de gastos por centro de costo e ítem pasa a ser una "Tabla dinámica por análisis" (Gestión): gastos y costos o ingresos y ventas; filas, apertura y filtro por cuenta, centro de costo, ítem de gasto, proyecto, producto, cliente o proveedor, o cualquier análisis propio de la empresa (comuna, ciudad, país…), que aparece solo al crearlo. Filtro por uno o varios valores. Las vistas por cuenta, centro de costo e ítem quedan como vistas rápidas.
+
 ---
 
 ## 1.42.2 — 2026-12-05

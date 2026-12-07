@@ -206,6 +206,7 @@ export default function EquipoAgentesView(p: Props) {
         xmlIndice: idx && idx.exists() ? ((idx.data() as any).ids || null) : null,
         reglasGlosa: reglas, auxiliares: p.auxiliaries || [],
         regimenTributario: (p.company as any).regimenTributario, res19PorAnio,
+        columnasPropias: (p.company as any).customAccountColumns || [],
         descartados: new Map(ds.map(d => [claveDescarte(d.habilidadId, d.clave), d])),
       }, habilidadesSel);
       const hs = aplicarVeredictos(r.controles.flatMap(c => c.hallazgos), vs);

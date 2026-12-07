@@ -79,6 +79,8 @@ export interface ContextoRevision {
   /** Régimen tributario de la empresa y respuestas anuales de los registros de rentas empresariales (Res. 19), por año comercial. */
   regimenTributario?: string;
   res19PorAnio?: Record<number, Record<string, boolean | null>>;
+  /** Análisis propios de la empresa (comuna, ciudad, país…), para las habilidades de gestión. */
+  columnasPropias?: string[];
 }
 
 export interface Habilidad<C = ContextoRevision> {

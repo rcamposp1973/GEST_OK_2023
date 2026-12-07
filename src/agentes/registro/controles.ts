@@ -5,6 +5,8 @@ import { claveDte, revisarDuplicados } from '../../utils/rcvDuplicados';
 import { idDteXml } from '../../utils/dteXmlImport';
 import { nombreMes } from '../nucleo/formato';
 import { estaDescartado, notaDescartados, separarDescartados } from '../nucleo/aprendizaje';
+import { getNaturaleza } from '../../utils/ifrsClassification';
+import { pesos } from '../nucleo/formato';
 
 const MAX_EVIDENCIA = 60;
 const TIPOS_ELECTRONICOS = new Set(['33', '34', '43', '46', '52', '56', '61', '110', '111', '112']);
@@ -154,4 +156,61 @@ const propuesta: Habilidad = {
   },
 };
 
-export const HABILIDADES_REGISTRO: Habilidad[] = [propuesta, duplicados, periodoComprobante, xmlRcv];
+// 5 · Gastos sin clasificar -------------------------------------------------------------------------------------
+// Una línea de gasto "debería" tener centro de costo (o ítem) si la cuenta lo exige o si la empresa lo usa en la mayoría
+// de las líneas de esa cuenta en el año. No inventa: solo avisa dónde falta.
+export function gastosSinClasificar(c: ContextoRevision) {
+  const anio = c.periodo.slice(0, 4);
+  const porId = new Map(c.accounts.map((a: any) => [a.id, a]));
+  const porCodigo = new Map(c.accounts.map((a: any) => [a.code, a]));
+  const cuentaDe = (l: any) => porId.get(l.accountId) || porCodigo.get(l.accountCode);
+  const vig = c.vouchers.filter((v: any) => v.status !== 'Anulado' && String(v.date || '').startsWith(anio));
+  const uso = new Map<string, { n: number; cc: number; it: number }>();
+  vig.forEach((v: any) => (v.lines || []).forEach((l: any) => {
+    const a: any = cuentaDe(l); if (!a || getNaturaleza(a) !== 'GASTO') return;
+    if (!((Number(l.debit) || 0) || (Number(l.credit) || 0))) return;
+    const u = uso.get(a.id) || { n: 0, cc: 0, it: 0 };
+    u.n++; if (String(l.costCenter || '').trim()) u.cc++; if (String(l.expenseItem || '').trim()) u.it++;
+    uso.set(a.id, u);
+  }));
+  const pide = (a: any) => {
+    const u = uso.get(a.id) || { n: 0, cc: 0, it: 0 };
+    return { cc: !!a.requiereCentroCosto || (u.n >= 4 && u.cc / u.n >= 0.5), it: !!a.requiereItemGasto || (u.n >= 4 && u.it / u.n >= 0.5) };
+  };
+  const porComprobante = new Map<string, { v: any; lineas: number; monto: number; faltaCc: number; faltaIt: number }>();
+  vig.filter((v: any) => (v.period || String(v.date).slice(0, 7)) === c.periodo).forEach((v: any) => (v.lines || []).forEach((l: any) => {
+    const a: any = cuentaDe(l); if (!a || getNaturaleza(a) !== 'GASTO') return;
+    const monto = Math.abs((Number(l.debit) || 0) - (Number(l.credit) || 0)); if (!monto) return;
+    const p = pide(a);
+    const fCc = p.cc && !String(l.costCenter || '').trim(); const fIt = p.it && !String(l.expenseItem || '').trim();
+    if (!fCc && !fIt) return;
+    const x = porComprobante.get(v.id) || { v, lineas: 0, monto: 0, faltaCc: 0, faltaIt: 0 };
+    x.lineas++; x.monto += monto; if (fCc) x.faltaCc++; if (fIt) x.faltaIt++;
+    porComprobante.set(v.id, x);
+  }));
+  return [...porComprobante.values()].sort((a, b) => b.monto - a.monto);
+}
+
+const sinClasificar: Habilidad = {
+  id: 'gastos.sin_clasificar', version: 1, agente: 'registro', nombre: 'Gastos sin clasificar',
+  descripcion: 'Líneas de gasto del mes sin centro de costo o ítem de gasto, cuando la cuenta lo exige o la empresa lo usa en esa cuenta. Sin eso, la tabla dinámica no las muestra.',
+  ejecutar(c) {
+    // Sin gastos contabilizados en el mes no hay nada que revisar: no se informa "todo clasificado"
+    const hayGastos = c.vouchers.some((v: any) => v.status !== 'Anulado' && (v.period || String(v.date || '').slice(0, 7)) === c.periodo
+      && (v.lines || []).some((l: any) => { const a: any = c.accounts.find((x: any) => x.id === l.accountId || x.code === l.accountCode); return a && getNaturaleza(a) === 'GASTO'; }));
+    if (!hayGastos) return [];
+    const todos = gastosSinClasificar(c);
+    const { vigentes, descartados } = separarDescartados(c, sinClasificar.id, todos, x => `comp|${x.v.id}`);
+    if (!vigentes.length) return [{ ...base(sinClasificar, 'mes', c), estado: 'OK', titulo: 'Gastos del mes clasificados', detalle: `Las líneas de gasto de ${nombreMes(c.periodo)} tienen su centro de costo e ítem donde corresponde.${notaDescartados(descartados.length)}`, cifras: [], evidencia: [], devolverA: 'registro', modulo: 'vouchers' }];
+    const lineas = vigentes.reduce((t, x) => t + x.lineas, 0);
+    const monto = vigentes.reduce((t, x) => t + x.monto, 0);
+    return [{ ...base(sinClasificar, 'mes', c), estado: 'OBSERVACION',
+      titulo: `${lineas} línea(s) de gasto sin centro de costo o ítem en ${vigentes.length} comprobante(s)`,
+      detalle: `Suman ${pesos(monto)} que no aparecen en la tabla dinámica por centro de costo o ítem. Se completan editando el comprobante o reemplazándolo por Carga masiva (Excel con IdSistema).${notaDescartados(descartados.length)}`,
+      cifras: [{ cantidad: true, etiqueta: 'Líneas sin clasificar', valor: lineas, fuente: 'Comprobantes del mes' }, { etiqueta: 'Monto sin clasificar', valor: Math.round(monto), fuente: 'Comprobantes del mes' }],
+      evidencia: vigentes.slice(0, MAX_EVIDENCIA).map(x => ({ tipo: 'COMPROBANTE' as const, ref: `Comprobante N° ${x.v.voucherNumber} · ${x.lineas} línea(s) · ${pesos(x.monto)}${x.faltaCc ? ` · ${x.faltaCc} sin centro de costo` : ''}${x.faltaIt ? ` · ${x.faltaIt} sin ítem` : ''}`, modulo: 'vouchers', clave: `comp|${x.v.id}` })),
+      devolverA: 'registro', modulo: 'vouchers' }];
+  },
+};
+
+export const HABILIDADES_REGISTRO: Habilidad[] = [propuesta, duplicados, periodoComprobante, xmlRcv, sinClasificar];

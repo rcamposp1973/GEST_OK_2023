@@ -1470,6 +1470,17 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     const pais = I.calcularInforme(vs, ctas, {}, { ...base, alcance: 'INGRESO', filas: 'PROPIO:PAIS', apertura: 'PROPIO:CIUDAD', filtroDim: '', soloClasificadas: true }, ['PAIS', 'CIUDAD']);
     ok('Tabla dinámica: ventas por análisis propios (país y ciudad)', pais.total === 1000 && pais.grupos.map(g => g.clave).join(',') === 'CHILE,PERU' && pais.grupos[0].aperturas[0].clave === 'SANTIAGO' && pais.totalMeses[2] === 1000);
     ok('Tabla dinámica: los análisis propios de la empresa aparecen como dimensiones', I.dimensionesDisponibles(['COMUNA']).some(d => d.id === 'PROPIO:COMUNA')); }
+  { const RG = await import('../src/agentes/registro/controles'); const RV = await import('../src/agentes/revisor/controles');
+    const ctas: any = [{ id: 'g', code: '4202002', name: 'GASTOS DE ADMINISTRACION', type: 'GASTO' }, { id: 'r', code: '4102001', name: 'COSTO DE VENTAS', type: 'GASTO', requiereCentroCosto: true }];
+    const ln = (cc: string, it: string, d: number, acc = 'g') => ({ accountId: acc, debit: d, credit: 0, costCenter: cc, expenseItem: it });
+    const vs: any = [1, 2, 3, 4].map(m => ({ id: `v${m}`, voucherNumber: m, date: `2026-0${m}-28`, period: `2026-0${m}`, status: 'Valido', lines: [ln('A1', 'I1', m === 4 ? 300 : 100), ln('A2', 'I1', 100), ln('', '', 50, 'r')] }));
+    vs[3].lines.push(ln('', '', 80));
+    const ctx: any = { periodo: '2026-04', hoy: '2026-12-07', vouchers: vs, accounts: ctas, rcv: [], liquidaciones: [], f29: [], parametrosRcv: null, parametrosF29: null };
+    const sc = RG.gastosSinClasificar(ctx);
+    ok('Agente Registro: detecta gastos sin centro de costo cuando la cuenta lo exige o la empresa lo usa', sc.length === 1 && sc[0].lineas === 2 && sc[0].faltaCc === 2);
+    const vr = RV.variacionesDelMes(ctx);
+    ok('Agente Revisor: detecta una variación fuera de lo normal por centro de costo', vr.evaluado && vr.items.some((x: any) => x.dim === 'CC' && x.clave === 'A1' && Math.round(x.pct * 100) === 200) && !vr.items.some((x: any) => x.clave === 'A2'));
+    ok('Agente Revisor: antes de abril no compara', RV.variacionesDelMes({ ...ctx, periodo: '2026-03' }).evaluado === false); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

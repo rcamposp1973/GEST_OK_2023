@@ -12,6 +12,7 @@ import { mesSolo, nombreMes, pesos } from '../nucleo/formato';
 import { cuentasBanco, conciliacionDelMes, conciliacionSinCartola, saldoAlCierre } from '../tesoreria/controles';
 import { notaDescartados, separarDescartados } from '../nucleo/aprendizaje';
 import { rubroSugerido } from '../../utils/ifrsClassification';
+import { calcularInforme, textoDimension } from '../../utils/informeCentroCosto';
 export { nombreMes };
 const TOL = 1; // pesos
 const MAX_EVIDENCIA = 60;
@@ -296,4 +297,46 @@ const bancoMayor: Habilidad = {
   },
 };
 
-export const CONTROLES_REVISOR: Habilidad[] = [cuadratura, rcvPendiente, ivaLibros, ivaF29, bancoMayor, remuneraciones, ret1887, ret1879, rubros, compuestos];
+// 11 · Variaciones de gasto por centro de costo, ítem y análisis propios (tabla dinámica) ------------------------
+// Compara el mes con el promedio de los meses anteriores del año que tienen gasto. Avisa solo si la diferencia es
+// de al menos 30% y pesa al menos el 3% del gasto clasificado del mes (para no llenar de ruido).
+export function variacionesDelMes(c: ContextoRevision, propias: string[] = []) {
+  const anio = Number(c.periodo.slice(0, 4)); const mes = Number(c.periodo.slice(5, 7)) - 1;
+  if (mes < 3) return { evaluado: false, items: [] as any[] };
+  const dims = ['CC', 'ITEM', ...propias.map(p => `PROPIO:${p}`)];
+  const items: { dim: string; clave: string; nombre: string; mes: number; promedio: number; dif: number; pct: number }[] = [];
+  for (const d of dims) {
+    const r = calcularInforme(c.vouchers as any, c.accounts as any, {}, { anio, alcance: 'GASTO', filas: d, apertura: '', filtroDim: '', filtroValores: [], soloClasificadas: true }, propias);
+    const totalMes = Math.abs(r.totalMeses[mes]);
+    r.grupos.forEach(g => {
+      const previos = g.meses.slice(0, mes).filter(x => x !== 0);
+      if (previos.length < 3) return;
+      const promedio = previos.reduce((t, x) => t + x, 0) / previos.length;
+      const actual = g.meses[mes]; const dif = actual - promedio;
+      if (!promedio) return;
+      const pct = dif / Math.abs(promedio);
+      if (Math.abs(pct) >= 0.3 && Math.abs(dif) >= 0.03 * totalMes) items.push({ dim: d, clave: g.clave, nombre: g.nombre, mes: actual, promedio, dif, pct });
+    });
+  }
+  return { evaluado: true, items: items.sort((a, b) => Math.abs(b.dif) - Math.abs(a.dif)) };
+}
+
+const variaciones: Habilidad = {
+  id: 'gestion.variaciones', version: 1, agente: 'revisor', nombre: 'Variaciones fuera de lo normal',
+  descripcion: 'Centros de costo, ítems de gasto y análisis propios cuyo gasto del mes se aleja 30% o más de su promedio del año (y pesa al menos 3% del gasto clasificado del mes).',
+  ejecutar(c) {
+    const propias: string[] = c.columnasPropias || [];
+    const r = variacionesDelMes(c, propias);
+    if (!r.evaluado) return [{ ...base(variaciones, 'mes', c), estado: 'SIN_DATOS', titulo: 'Aún no hay meses suficientes para comparar', detalle: 'Se compara desde abril, con el promedio de al menos 3 meses anteriores del año.', cifras: [], evidencia: [], devolverA: 'revisor', modulo: 'informeCentroCosto' }];
+    const { vigentes, descartados } = separarDescartados(c, variaciones.id, r.items, x => `${x.dim}|${x.clave}`);
+    if (!vigentes.length) return [{ ...base(variaciones, 'mes', c), estado: 'OK', titulo: 'Gasto del mes dentro de lo normal', detalle: `Ningún centro de costo, ítem o análisis propio se aleja 30% o más de su promedio en ${nombreMes(c.periodo)}.${notaDescartados(descartados.length)}`, cifras: [], evidencia: [], devolverA: 'revisor', modulo: 'informeCentroCosto' }];
+    return [{ ...base(variaciones, 'mes', c), estado: 'OBSERVACION',
+      titulo: `${vigentes.length} variación(es) de gasto fuera de lo normal en ${nombreMes(c.periodo)}`,
+      detalle: `Puede ser un gasto real distinto, un error de clasificación o un registro faltante. Revísalo en la tabla dinámica por análisis.${notaDescartados(descartados.length)}`,
+      cifras: [{ cantidad: true, etiqueta: 'Variaciones', valor: vigentes.length, fuente: 'Tabla dinámica (gastos clasificados)' }],
+      evidencia: vigentes.slice(0, MAX_EVIDENCIA).map(x => ({ tipo: 'ANALISIS' as const, ref: `${textoDimension(x.dim, propias)} ${x.nombre}: ${pesos(x.mes)} vs promedio ${pesos(Math.round(x.promedio))} (${x.pct > 0 ? '+' : ''}${Math.round(x.pct * 100)}%)`, modulo: 'informeCentroCosto', clave: `${x.dim}|${x.clave}` })),
+      devolverA: 'revisor', modulo: 'informeCentroCosto' }];
+  },
+};
+
+export const CONTROLES_REVISOR: Habilidad[] = [cuadratura, rcvPendiente, ivaLibros, ivaF29, bancoMayor, remuneraciones, ret1887, ret1879, rubros, compuestos, variaciones];

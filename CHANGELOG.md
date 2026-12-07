@@ -70,6 +70,11 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 - El informe de gastos por centro de costo e ítem pasa a ser una "Tabla dinámica por análisis" (Gestión): gastos y costos o ingresos y ventas; filas, apertura y filtro por cuenta, centro de costo, ítem de gasto, proyecto, producto, cliente o proveedor, o cualquier análisis propio de la empresa (comuna, ciudad, país…), que aparece solo al crearlo. Filtro por uno o varios valores. Las vistas por cuenta, centro de costo e ítem quedan como vistas rápidas.
 
+## 1.50.0 — 07/12/2026
+
+- Agente Registro, habilidad nueva "Gastos sin clasificar": líneas de gasto del mes sin centro de costo o ítem, cuando la cuenta lo exige o la empresa lo usa en la mayoría de las líneas de esa cuenta en el año. Lista los comprobantes con líneas y monto; aprende con "No corresponde" por comprobante.
+- Agente Revisor, habilidad nueva "Variaciones fuera de lo normal": desde abril, centros de costo, ítems y análisis propios cuyo gasto del mes se aleja 30% o más de su promedio del año y pesa al menos 3% del gasto clasificado del mes. Aprende con "No corresponde" por centro, ítem o análisis.
+
 ---
 
 ## 1.42.2 — 2026-12-05

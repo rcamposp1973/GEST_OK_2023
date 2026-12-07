@@ -450,8 +450,7 @@ const CATALOGO_COMPLETO: CockpitModuleItem[] = [
     category: 'IMPUESTOS',
     icon: ShieldCheck,
     colorScheme: 'rose',
-    description: 'Hoja de trabajo de renta líquida imponible y capital propio tributario por régimen (incluido en Gest_Rta)',
-    requiere: 'gestRta'
+    description: 'Hoja de trabajo de renta líquida imponible y capital propio tributario por régimen, con el esquema del Anexo 2 de la Res. 19'
   },
   {
     id: 'gestRta',

@@ -10,7 +10,7 @@ import type { Company, ChartOfAccount, Voucher } from '../types';
 import { getNaturaleza } from '../utils/ifrsClassification';
 import {
   AJUSTES_SUGERIDOS, NOMBRE_REGIMEN, TASA_IDPC_SUGERIDA, RegimenRenta, HojaRenta, ResultadoRenta, tasaIdpcSugerida,
-  calcularRenta, datosContablesDelAnio, hojaInicial, normalizarRegimen, movimientoCuentaDelAnio, sugerirCuentaPpm,
+  calcularRenta, datosContablesDelAnio, hojaInicial, normalizarRegimen, movimientoCuentaDelAnio, sugerirCuentaPpm, esquemaAnexo2,
 } from '../utils/rentaAnual';
 
 interface Props {
@@ -84,6 +84,7 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
   }), [hoja, ppmDesdeCuenta, datos.capitalSugerido, cmPpm]);
   const cuentasActivo = useMemo(() => accounts.filter(a => getNaturaleza(a as any) === 'ACTIVO' && a.isImputable !== false), [accounts]);
   const res = useMemo(() => calcularRenta(datos, hojaEfectiva), [datos, hojaEfectiva]);
+  const anexo2 = useMemo(() => esquemaAnexo2(datos, hojaEfectiva, anio), [datos, hojaEfectiva, anio]);
   useEffect(() => {
     if (regimenControlado && hoja.regimen !== regimenControlado) setHoja(h => ({ ...h, regimen: regimenControlado, tasaIdpc: tasaIdpcSugerida(regimenControlado, anio) }));
   }, [regimenControlado, hoja.regimen, anio]);
@@ -114,6 +115,19 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
       [], [transparente ? 'Base imponible' : 'Renta líquida imponible', res.rli], ['Pérdida tributaria', res.perdidaTributaria],
       ['Tasa IDPC %', transparente ? 0 : hoja.tasaIdpc], ['Impuesto de Primera Categoría', res.idpc], ['PPM pagados', hojaEfectiva.ppmPagados], ['Corrección monetaria PPM', Number(hojaEfectiva.ppmCm) || 0], ['PPM actualizados', (Number(hojaEfectiva.ppmPagados) || 0) + (Number(hojaEfectiva.ppmCm) || 0)],
       ['Otros créditos', hoja.otrosCreditos], ['Saldo (a pagar + / a devolver -)', res.saldoImpuesto], [], ['Capital propio tributario', res.cpt],
+      ...(hoja.regimen === '14_A_SEMI_INTEGRADO' ? [
+        [], ['Anexo N°2 Res. Ex. SII N°19/2021: determinación de la RLI'],
+        ['Resultado según balance financiero', anexo2.resultadoBalance],
+        ['1.- Agregados', anexo2.agregados.reduce((t, a) => t + a.monto, 0)], ...anexo2.agregados.map(a => [`   ${a.concepto}`, a.monto]),
+        ['2.- Deducciones', -anexo2.deducciones.reduce((t, a) => t + a.monto, 0)], ...anexo2.deducciones.map(a => [`   ${a.concepto}`, -a.monto]),
+        ['Sub total N°1', anexo2.subtotal1],
+        ['3.- Deducción por beneficio letra E) art. 14 LIR', -anexo2.beneficio14E],
+        ['Sub total N°2', anexo2.subtotal2],
+        ['4.- Rebaja por pago voluntario del IDPC', -anexo2.rebajaVoluntario],
+        ['Renta líquida imponible o pérdida tributaria del ejercicio', anexo2.rliOPerdida],
+        ...(anexo2.imputacion.aplica ? [['5.- Pérdida imputada a retiros o dividendos afectos percibidos', -anexo2.imputacion.imputada]] : []),
+        ...(anexo2.rliOPerdida < 0 ? [['Pérdida tributaria imputable como gasto en el ejercicio siguiente', -anexo2.perdidaEjercicioSiguiente]] : []),
+      ] : []),
     ];
     const csv = filas.map(f => f.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
     const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
@@ -280,6 +294,37 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
           </>
         )}
       </section>
+
+      {hoja.regimen === '14_A_SEMI_INTEGRADO' && (
+        <section className="bg-white border border-slate-200 rounded-xl p-4">
+          <h3 className="font-semibold text-slate-900">Esquema de la RLI (Anexo N°2, Res. Ex. SII N°19/2021)</h3>
+          <p className="text-xs text-slate-500 mb-2">Es el registro exigido al régimen 14 A. Se arma con los ajustes de arriba; las líneas 3 a 5 tienen sus propios datos.</p>
+          <Fila label="Resultado según balance financiero" value={anexo2.resultadoBalance} />
+          <Fila label="1.- Agregados" value={anexo2.agregados.reduce((t, a) => t + a.monto, 0)} />
+          {anexo2.agregados.map((a, i) => <div key={`ag${i}`} className="flex justify-between pl-4 text-xs text-slate-500"><span>{a.concepto}</span><span className="font-mono">{pesos(a.monto)}</span></div>)}
+          <Fila label="2.- Deducciones" value={-anexo2.deducciones.reduce((t, a) => t + a.monto, 0)} />
+          {anexo2.deducciones.map((a, i) => <div key={`de${i}`} className="flex justify-between pl-4 text-xs text-slate-500"><span>{a.concepto}</span><span className="font-mono">{pesos(-a.monto)}</span></div>)}
+          <Fila label="Sub total N°1" value={anexo2.subtotal1} strong />
+          <Fila label="3.- Deducción por beneficio letra E) del art. 14 LIR" value={-anexo2.beneficio14E} hint="Sale del ajuste 'Incentivo al ahorro (Art. 14 E)'. No aplica en el ejercicio de término de giro." />
+          <Fila label="Sub total N°2" value={anexo2.subtotal2} strong />
+          <div className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+            <span className="text-sm text-slate-600">4.- Rebaja por pago voluntario del IDPC (tope: sub total N°2)</span>
+            <div className="w-40"><Monto value={Number(hoja.pagoVoluntarioIdpc) || 0} onChange={n => set({ pagoVoluntarioIdpc: n })} disabled={soloLectura} /></div>
+          </div>
+          <Fila label={anexo2.rliOPerdida >= 0 ? 'Renta líquida imponible del ejercicio' : 'Pérdida tributaria del ejercicio'} value={anexo2.rliOPerdida} strong />
+          {anexo2.rliOPerdida < 0 && (anexo2.imputacion.porcentaje > 0 ? (
+            <div className="mt-2 space-y-1">
+              <div className="text-xs text-slate-600">5.- Imputación a rentas percibidas afectas a impuestos finales (art. 27 transitorio Ley 21.210: {anexo2.imputacion.porcentaje}% en {anio}).</div>
+              <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm text-slate-600">a.- Retiros o dividendos afectos percibidos</span><div className="w-40"><Monto value={Number(hoja.retirosPercibidosAfectos) || 0} onChange={n => set({ retirosPercibidosAfectos: n })} disabled={soloLectura} /></div></div>
+              <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm text-slate-600">b.- Incremento por crédito IDPC de esas rentas</span><div className="w-40"><Monto value={Number(hoja.incrementoCreditoPercibidos) || 0} onChange={n => set({ incrementoCreditoPercibidos: n })} disabled={soloLectura} /></div></div>
+              <Fila label="Pérdida imputada" value={-anexo2.imputacion.imputada} />
+            </div>
+          ) : (
+            <p className="text-xs text-slate-500 mt-1">5.- Desde el año comercial 2024 la pérdida ya no se imputa a retiros o dividendos percibidos (art. 27 transitorio Ley 21.210).</p>
+          ))}
+          {anexo2.rliOPerdida < 0 && <Fila label="Pérdida tributaria imputable como gasto en el ejercicio siguiente" value={-anexo2.perdidaEjercicioSiguiente} strong hint="Art. 31 N°3 LIR" />}
+        </section>
+      )}
 
       <section className="bg-white border border-slate-200 rounded-xl p-4">
         <h3 className="font-semibold text-slate-900">4. Capital propio tributario al 31-12-{anio}</h3>

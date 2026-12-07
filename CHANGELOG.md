@@ -52,6 +52,11 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 - Nueva pantalla "Registros tributarios (Res. 19)" en Tributario, para todas las empresas: según el régimen (14 A, Pro Pyme general, transparente, renta presunta) y seis preguntas de sí o no del año, muestra cada registro (RAI/DDAN/REX, SAC, RLI, saldos iniciales, retiros en exceso, depreciación, término de giro, partidas art. 21, reinversiones) como exigible, propuesto, liberado o no aplica, con la norma que lo explica. Avisa; no bloquea.
 - Agente Tributario: nueva habilidad "Registros de rentas empresariales (Res. 19)", de diciembre a abril.
 
+## 1.47.0 — 07/12/2026
+
+- Renta anual (RLI, capital propio, IDPC) queda incluida para todas las empresas; Gest_Rta sigue siendo el módulo adicional.
+- Renta anual, régimen 14 A: nuevo "Esquema de la RLI (Anexo N°2, Res. 19)": resultado del balance, agregados, deducciones, sub total 1, beneficio letra E) art. 14 aparte, sub total 2, rebaja por IDPC voluntario (con tope), RLI o pérdida, imputación de la pérdida a retiros percibidos (solo años 2020-2023, art. 27 transitorio Ley 21.210) y pérdida para el ejercicio siguiente. También sale en el Exportar.
+
 ---
 
 ## 1.42.2 — 2026-12-05

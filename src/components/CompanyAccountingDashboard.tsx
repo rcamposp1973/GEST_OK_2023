@@ -10739,12 +10739,7 @@ export default function CompanyAccountingDashboard({
         </div>
       )}
       {pestanaViva('rentaAnual') && <PestanaViva visible={activeTab === 'rentaAnual'}>{(
-        !gestRtaActivoEmpresa ? (
-          <div className="max-w-xl mx-auto mt-10 bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-2">
-            <h3 className="text-base font-bold text-slate-900">Renta anual es parte de Gest_Rta</h3>
-            <p className="text-sm text-slate-600">La hoja de RLI y capital propio, y la propuesta de renta por régimen, están incluidas en el módulo Gest_Rta. Para habilitarlo en esta empresa, contacta al administrador de Gest_OK.</p>
-          </div>
-        ) :
+        // Renta anual (RLI, CPT, IDPC) es una obligación de toda empresa: incluida para todos (decisión 07/12/2026)
         <RentaAnualView studyId={studyId} company={company} accounts={accounts} vouchers={vouchers} soloLectura={isReadOnly} />
       )}</PestanaViva>}
 
@@ -11007,7 +11002,7 @@ export default function CompanyAccountingDashboard({
                   const orden = (id: string) => { const i = AREAS_V2.findIndex(a => a.modulos.includes(id)); return i < 0 ? 99 : i; };
                   const pos = (id: string) => { const a = areaDeModulo(id); return a ? a.modulos.indexOf(id) : 99; };
                   return [...base, ...extra].sort((x, y) => orden(x.id) - orden(y.id) || pos(x.id) - pos(y.id));
-                })().filter(it => ((it.id !== 'gestRta' && it.id !== 'rentaAnual') || gestRtaActivoEmpresa) && (it.id !== 'compras' || comprasActivo) && (it.id !== 'ventas' || ventasActivo) && (it.id !== 'agente' || agenteActivo)).map((item, idx, lista) => {
+                })().filter(it => (it.id !== 'gestRta' || gestRtaActivoEmpresa) && (it.id !== 'compras' || comprasActivo) && (it.id !== 'ventas' || ventasActivo) && (it.id !== 'agente' || agenteActivo)).map((item, idx, lista) => {
                   const IconComp = item.icon;
                   const nuevaArea = idx === 0 || lista[idx - 1].area !== item.area;
                   const isPinned = pinnedQuickAccessIds.includes(item.id);

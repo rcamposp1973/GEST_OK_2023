@@ -145,6 +145,11 @@ export interface HojaRenta {
   disminucionesCapital: number;
   utilidadesTributariasAnteriores: number;
   retirosDelAnio: number;
+  /** Anexo 2 Res. 19, línea 4: IDPC pagado en carácter de voluntario (rebaja la RLI positiva, con tope en ella). */
+  pagoVoluntarioIdpc?: number;
+  /** Anexo 2 Res. 19, línea 5 (solo pérdidas de 2020 a 2023): retiros o dividendos afectos percibidos y su incremento por crédito IDPC. */
+  retirosPercibidosAfectos?: number;
+  incrementoCreditoPercibidos?: number;
 }
 
 export interface ResultadoRenta {
@@ -162,7 +167,9 @@ export function calcularRenta(datos: DatosContablesAnio, hoja: HojaRenta): Resul
   const agregados = hoja.ajustes.filter(a => a.tipo === 'AGREGADO').reduce((s, a) => s + (Number(a.monto) || 0), 0);
   const deducciones = hoja.ajustes.filter(a => a.tipo === 'DEDUCCION').reduce((s, a) => s + (Number(a.monto) || 0), 0);
   const base = datos.utilidadContable + agregados - deducciones;
-  const rli = Math.max(base, 0);
+  // Anexo 2 Res. 19, línea 4: el IDPC voluntario rebaja la RLI positiva, con tope en ella
+  const rebajaVoluntario = base > 0 ? Math.min(Math.max(Number(hoja.pagoVoluntarioIdpc) || 0, 0), base) : 0;
+  const rli = Math.max(base, 0) - rebajaVoluntario;
   const perdidaTributaria = Math.max(-base, 0);
   const transparente = hoja.regimen === '14_D8_PROPYME_TRANSPARENTE';
   const idpc = transparente ? 0 : Math.round(rli * (Number(hoja.tasaIdpc) || 0) / 100);
@@ -217,4 +224,48 @@ export function movimientoCuentaDelAnio(vouchers: VoucherMin[], accounts: Cuenta
 /** Cuenta de PPM sugerida por su nombre. */
 export function sugerirCuentaPpm(accounts: CuentaMin[]): string | undefined {
   return accounts.find(a => /\bPPM\b|PAGOS? PROVISIONAL/i.test(a.name || ''))?.id;
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------
+// Anexo N°2 de la Res. Ex. SII N°19/2021: esquema de determinación de la RLI de Primera Categoría (régimen 14 A).
+
+/** Art. 27 transitorio Ley 21.210: % de la pérdida tributaria imputable a retiros o dividendos afectos percibidos. Desde 2024 ya no se imputa. */
+export const IMPUTACION_PT_ART27T: Record<number, number> = { 2020: 90, 2021: 80, 2022: 70, 2023: 50 };
+
+const es14E = (a: AjusteRenta) => a.tipo === 'DEDUCCION' && /14\s*E/i.test(a.concepto);
+
+export interface EsquemaAnexo2 {
+  resultadoBalance: number;
+  agregados: { concepto: string; monto: number }[];
+  deducciones: { concepto: string; monto: number }[];
+  subtotal1: number;
+  beneficio14E: number;
+  subtotal2: number;
+  rebajaVoluntario: number;
+  rliOPerdida: number;          // positivo = RLI, negativo = pérdida tributaria
+  imputacion: { aplica: boolean; porcentaje: number; retiros: number; incremento: number; imputada: number };
+  perdidaEjercicioSiguiente: number;
+}
+
+export function esquemaAnexo2(datos: DatosContablesAnio, hoja: HojaRenta, anio: number): EsquemaAnexo2 {
+  const r = (n: number) => Math.round(Number(n) || 0);
+  const agregados = hoja.ajustes.filter(a => a.tipo === 'AGREGADO').map(a => ({ concepto: a.concepto, monto: r(a.monto) }));
+  const deducciones = hoja.ajustes.filter(a => a.tipo === 'DEDUCCION' && !es14E(a)).map(a => ({ concepto: a.concepto, monto: r(a.monto) }));
+  const beneficio14E = hoja.ajustes.filter(es14E).reduce((t, a) => t + r(a.monto), 0);
+  const subtotal1 = datos.utilidadContable + agregados.reduce((t, a) => t + a.monto, 0) - deducciones.reduce((t, a) => t + a.monto, 0);
+  const subtotal2 = subtotal1 - beneficio14E;
+  const rebajaVoluntario = subtotal2 > 0 ? Math.min(Math.max(r(hoja.pagoVoluntarioIdpc), 0), subtotal2) : 0;
+  const rliOPerdida = subtotal2 - rebajaVoluntario;
+  const porcentaje = IMPUTACION_PT_ART27T[anio] || 0;
+  const aplica = rliOPerdida < 0 && porcentaje > 0;
+  const retiros = aplica ? r(hoja.retirosPercibidosAfectos) : 0;
+  const incremento = aplica ? r(hoja.incrementoCreditoPercibidos) : 0;
+  const perdida = Math.max(-rliOPerdida, 0);
+  const imputada = aplica ? Math.min(perdida, Math.round((retiros + incremento) * porcentaje / 100)) : 0;
+  return {
+    resultadoBalance: datos.utilidadContable, agregados, deducciones, subtotal1, beneficio14E, subtotal2, rebajaVoluntario, rliOPerdida,
+    imputacion: { aplica, porcentaje, retiros, incremento, imputada },
+    perdidaEjercicioSiguiente: perdida - imputada,
+  };
 }

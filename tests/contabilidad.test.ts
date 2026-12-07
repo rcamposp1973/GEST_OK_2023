@@ -1433,6 +1433,20 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     ok('Res. 19: 14 A exige RLI, depreciación y partidas art. 21; Pro Pyme las propone', est('14A', {}, 'RLI') === 'EXIGIBLE' && est('14A', {}, 'PARTIDAS_ART21') === 'EXIGIBLE' && est('14D3', {}, 'RLI') === 'PROPUESTO' && est('14D3', {}, 'DEPRECIACION') === 'PROPUESTO');
     ok('Res. 19: transparente y renta presunta no llevan registros', est('14D8', {}, 'RAI_DDAN_REX') === 'NO_APLICA' && est('PRESUNTA', {}, 'SAC') === 'NO_APLICA');
     ok('Res. 19: sin respuestas, el estado de RAI/DDAN/REX es exigible y provisorio', X.evaluarRegistrosRes19('14A', X.RESPUESTAS_VACIAS).find(e => e.id === 'RAI_DDAN_REX')!.faltaResponder === true); }
+  { const R = await import('../src/utils/rentaAnual');
+    const datos: any = { ingresos: 1000, gastos: 400, utilidadContable: 600, activos: 0, pasivos: 0, patrimonioContable: 0, capitalSugerido: 0, comprobantesUsados: 1, comprobantesDescuadrados: 0 };
+    const hoja: any = { ...R.hojaInicial('14_A_SEMI_INTEGRADO', datos), ajustes: [
+      { id: '1', concepto: 'Gastos rechazados', tipo: 'AGREGADO', monto: 100 },
+      { id: '2', concepto: 'Depreciación tributaria', tipo: 'DEDUCCION', monto: 200 },
+      { id: '3', concepto: 'Incentivo al ahorro (Art. 14 E)', tipo: 'DEDUCCION', monto: 50 } ], pagoVoluntarioIdpc: 30 };
+    const e = R.esquemaAnexo2(datos, hoja, 2026);
+    ok('Anexo 2: sub total 1, beneficio 14 E aparte, rebaja IDPC voluntario y RLI', e.subtotal1 === 500 && e.beneficio14E === 50 && e.subtotal2 === 450 && e.rebajaVoluntario === 30 && e.rliOPerdida === 420 && R.calcularRenta(datos, hoja).rli === 420);
+    const perd = R.esquemaAnexo2({ ...datos, utilidadContable: -1000 }, { ...hoja, ajustes: [], pagoVoluntarioIdpc: 99, retirosPercibidosAfectos: 400, incrementoCreditoPercibidos: 100 }, 2026);
+    ok('Anexo 2: con pérdida no hay rebaja voluntaria y desde 2024 la pérdida no se imputa a retiros', perd.rebajaVoluntario === 0 && perd.rliOPerdida === -1000 && perd.imputacion.aplica === false && perd.perdidaEjercicioSiguiente === 1000);
+    const p23 = R.esquemaAnexo2({ ...datos, utilidadContable: -1000 }, { ...hoja, ajustes: [], retirosPercibidosAfectos: 400, incrementoCreditoPercibidos: 100 }, 2023);
+    ok('Anexo 2: pérdida de 2023 se imputa al 50% de los retiros percibidos', p23.imputacion.imputada === 250 && p23.perdidaEjercicioSiguiente === 750);
+    const cd = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
+    ok('Renta anual incluida para todas las empresas (sin licencia Gest_Rta)', !/Renta anual es parte de Gest_Rta/.test(cd) && /it\.id !== 'gestRta' \|\| gestRtaActivoEmpresa/.test(cd)); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

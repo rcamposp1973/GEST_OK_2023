@@ -90,6 +90,7 @@ import MarcaFinanzas, { textoMarcaFinanzas } from './ui/MarcaFinanzas';
 import { StockKardexView } from './StockKardexView';
 import { WarehousesView } from './WarehousesView';
 import ReportesAnaliticosView from './ReportesAnaliticosView';
+import { InformeCentroCostoView } from './InformeCentroCostoView';
 import AnalyticsHudDashboard from './analytics-hud/AnalyticsHudDashboard';
 import { ActivoFijoView } from './ActivoFijoView';
 import { DeclaracionesJuradasView } from './DeclaracionesJuradasView';
@@ -146,6 +147,7 @@ const QUICK_ACCESS_TODOS = [
   { id: 'planillaConsultas', label: 'Planilla Dinámica (Consultas & Calce)', group: 'FINANZAS', icon: FileSpreadsheet, tab: 'planillaConsultas' },
   { id: 'analyticsHud', label: 'Tablero Analítico HUD (Power Pivot)', group: 'FINANZAS', icon: Activity, tab: 'analyticsHud' },
   { id: 'reportesAnaliticos', label: 'Reportes Analíticos', group: 'FINANZAS', icon: TableIcon, tab: 'reportesAnaliticos' },
+  { id: 'informeCentroCosto', label: 'Gastos por centro de costo e ítem', group: 'FINANZAS', icon: TableIcon, tab: 'informeCentroCosto' },
   { id: 'activoFijo', label: 'Activo Fijo & Depreciación', group: 'FINANZAS', icon: Building2, tab: 'activoFijo' },
   { id: 'auditorEstadosFinancieros', label: 'Auditor Estados Financieros', group: 'FINANZAS', icon: ShieldCheck, tab: 'auditorEstadosFinancieros' },
   { id: 'rcv', label: 'Carga RCV Compra/Venta', group: 'IMPORTACIONES', icon: Download, tab: 'rcv' },
@@ -278,7 +280,7 @@ export default function CompanyAccountingDashboard({
   const [respuestaCuentaId, setRespuestaCuentaId] = useState('');
   const [verTodasCuentas, setVerTodasCuentas] = useState(false);
   const reintentoPendiente = useRef<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'gestRta' | 'rentaAnual' | 'registrosRes19' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'operativaComercial' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'alertas' | 'rentabilidadProyectos' | 'pagoRemuneraciones' | 'presupuesto' | 'vitrinaInformes' | 'equipoAgentes' | 'consolidacion' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
+  const [activeTab, setActiveTab] = useState<'gestRta' | 'rentaAnual' | 'registrosRes19' | 'informeCentroCosto' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'operativaComercial' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'alertas' | 'rentabilidadProyectos' | 'pagoRemuneraciones' | 'presupuesto' | 'vitrinaInformes' | 'equipoAgentes' | 'consolidacion' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
   const [auxSubTab, setAuxSubTab] = useState<'deudores' | 'acreedores'>('deudores');
   const [employeeSubTab, setEmployeeSubTab] = useState<'employees' | 'contracts' | 'attendance' | 'advances' | 'severance' | 'certificates'>('employees');
   const [payrollTab, setPayrollTab] = useState<'NOMINA' | 'LIQUIDACION_INDIVIDUAL' | 'LRD_DT' | 'PREVIRED' | 'PARAMETROS' | 'CONCEPTOS' | 'RELIQUIDACIONES'>('NOMINA');
@@ -10168,6 +10170,10 @@ export default function CompanyAccountingDashboard({
           onOpenVoucherDetail={handleOpenVoucherModal}
           onClose={() => setActiveTab('home')}
         />
+      )}</PestanaViva>}
+
+      {pestanaViva('informeCentroCosto') && <PestanaViva visible={activeTab === 'informeCentroCosto'}>{(
+        <InformeCentroCostoView company={company} vouchers={vouchers} accounts={accounts} costCenters={costCenters} expenseItems={expenseItems} defaultYear={selectedYear} />
       )}</PestanaViva>}
 
       {/* TAB: REPORTES ANALITICOS Y MATRIZ DINAMICA */}

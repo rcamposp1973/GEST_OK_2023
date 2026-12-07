@@ -1453,6 +1453,21 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     ok('Comprobantes: el centro de costo, ítem de gasto y análisis ingresados se conservan aunque la cuenta no los exija', l.costCenter === 'A401' && l.expenseItem === 'B2001' && l.project === undefined && l.customAnalyses?.AREA === 'VENTAS');
     const ic = readFileSync('src/components/ExcelImportCenterModal.tsx', 'utf8');
     ok('Importación Excel: valida los datos obligatorios de cada cuenta y reconoce "Ítem de Gasto" con tilde', /validateVoucherLine\(l, acc/.test(ic) && /'itemdegasto'/.test(ic) && /normalize\('NFD'\)/.test(ic)); }
+  { const I = await import('../src/utils/informeCentroCosto');
+    const ctas: any = [{ id: 'g', code: '4202002', name: 'GASTOS DE ADMINISTRACION', type: 'GASTO' }, { id: 'c', code: '4102001', name: 'COSTO DE VENTAS', type: 'GASTO' }, { id: 'b', code: '1101002', name: 'BANCO', type: 'ACTIVO' }];
+    const vs: any = [
+      { date: '2026-01-31', status: 'Valido', lines: [{ accountId: 'g', debit: 100, credit: 0, costCenter: 'A1', expenseItem: 'I1' }, { accountId: 'c', debit: 50, credit: 0, costCenter: 'A1', expenseItem: 'I2' }, { accountId: 'b', debit: 0, credit: 150, costCenter: 'A1' }] },
+      { date: '2026-02-28', status: 'Valido', lines: [{ accountId: 'g', debit: 30, credit: 0, costCenter: 'A2', expenseItem: 'I1' }, { accountId: 'g', debit: 0, credit: 10, costCenter: 'A2', expenseItem: 'I1' }, { accountId: 'g', debit: 99, credit: 0 }] },
+      { date: '2026-02-28', status: 'Anulado', lines: [{ accountId: 'g', debit: 500, credit: 0, costCenter: 'A2' }] },
+    ];
+    const porCc = I.calcularInforme(vs, ctas, [], [], 2026, 'CC', '');
+    ok('Informe CC e ítem: solo gastos con centro o ítem, sin anulados, abono rebaja; total y meses', porCc.total === 170 && porCc.totalMeses[0] === 150 && porCc.totalMeses[1] === 20);
+    const a1 = I.calcularInforme(vs, ctas, [], [], 2026, 'CC', 'A1');
+    ok('Informe CC e ítem: un centro → filas por cuenta abiertas por ítem', a1.grupos.length === 2 && a1.grupos.find(g => g.clave === '4202002')!.aperturas[0].clave === 'I1' && a1.total === 150);
+    const cta = I.calcularInforme(vs, ctas, [], [], 2026, 'CUENTA', '4202002');
+    ok('Informe CC e ítem: una cuenta → filas por centro abiertas por ítem', cta.grupos.map(g => g.clave).join(',') === 'A1,A2' && cta.total === 120);
+    const it = I.calcularInforme(vs, ctas, [], [], 2026, 'ITEM', 'I1');
+    ok('Informe CC e ítem: un ítem → filas por cuenta abiertas por centro', it.grupos.length === 1 && it.grupos[0].aperturas.map(a => a.clave).join(',') === 'A1,A2' && it.total === 120); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

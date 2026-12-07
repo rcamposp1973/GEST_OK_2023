@@ -168,6 +168,15 @@ const CATALOGO_COMPLETO: CockpitModuleItem[] = [
     description: 'Estado de resultados IFRS por función y matriz mensual comparativa de 12 meses'
   },
   {
+    id: 'informeCentroCosto',
+    label: 'Gastos por centro de costo e ítem',
+    shortLabel: 'Gastos CC e ítem',
+    category: 'FINANZAS',
+    icon: TableIcon,
+    colorScheme: 'indigo',
+    description: 'Tabla dinámica de gastos por cuenta, centro de costo e ítem de gasto, mes a mes'
+  },
+  {
     id: 'reportesAnaliticos',
     label: 'Reportes Analíticos',
     shortLabel: 'Analítica',

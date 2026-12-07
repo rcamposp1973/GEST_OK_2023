@@ -4,6 +4,7 @@ import type { ContextoRevision, Habilidad, Hallazgo } from '../nucleo/tipos';
 import { plazoPagoF29 } from '../../utils/plazoPagoF29';
 import { cuadratura1879, cuadratura1887 } from '../../utils/cuadraturaRetenciones';
 import { nombreMes } from '../nucleo/formato';
+import { evaluarRegistrosRes19, preguntasDelRegimen, regimenRes19, NOMBRE_REGIMEN_RES19, RESPUESTAS_VACIAS } from '../../utils/res19/exigibilidad';
 
 function base(h: Habilidad, sub: string, c: ContextoRevision): Pick<Hallazgo, 'habilidadId' | 'habilidadVersion' | 'clave'> {
   return { habilidadId: h.id, habilidadVersion: h.version, clave: `${h.id}|${c.periodo}|${sub}` };
@@ -75,4 +76,28 @@ const depreciacion: Habilidad = {
   },
 };
 
-export const HABILIDADES_TRIBUTARIO: Habilidad[] = [f29, ddjj, depreciacion];
+// 4 · Registros tributarios de rentas empresariales (Res. Ex. SII N°19/2021) --------------------------------------
+const registrosRes19: Habilidad = {
+  id: 'res19.registros', version: 1, agente: 'tributario', nombre: 'Registros de rentas empresariales (Res. 19)',
+  descripcion: 'De diciembre a abril: qué registros (RAI, DDAN, REX, SAC, RLI y anexos) se exigen a la empresa según su régimen y si faltan respuestas del año. Avisa; no bloquea.',
+  ejecutar(c) {
+    const mes = Number(c.periodo.slice(5, 7));
+    if (!(mes === 12 || mes <= 4)) return [];
+    const anio = mes === 12 ? Number(c.periodo.slice(0, 4)) : Number(c.periodo.slice(0, 4)) - 1;
+    const regimen = regimenRes19(c.regimenTributario);
+    if (regimen === 'PRESUNTA' || regimen === '14D8') return [];
+    const ev = { tipo: 'PARAMETRO' as const, ref: `Registros tributarios (Res. 19), año comercial ${anio}`, modulo: 'registrosRes19' };
+    if (regimen === 'SIN_DEFINIR') {
+      return [{ ...base(registrosRes19, `regimen-${anio}`, c), estado: 'OBSERVACION', titulo: 'Falta definir el régimen tributario de la empresa', detalle: 'Sin régimen no se sabe qué registros de rentas empresariales se exigen para el F22.', cifras: [], evidencia: [ev], devolverA: 'tributario', modulo: 'registrosRes19' }];
+    }
+    const resp = { ...RESPUESTAS_VACIAS, ...(c.res19PorAnio?.[anio] || {}) } as any;
+    const faltan = preguntasDelRegimen(regimen).filter(p => resp[p.id] === null);
+    const exigibles = evaluarRegistrosRes19(regimen, resp).filter(e => e.estado === 'EXIGIBLE');
+    const out: Hallazgo[] = [];
+    if (faltan.length) out.push({ ...base(registrosRes19, `preguntas-${anio}`, c), estado: 'OBSERVACION', titulo: `Registros ${anio}: faltan ${faltan.length} respuesta(s) del año`, detalle: 'Con esas respuestas el sistema sabe si la empresa se libera de RAI, DDAN y REX y qué anexos debe llevar.', cifras: [{ cantidad: true, etiqueta: 'Preguntas sin responder', valor: faltan.length, fuente: 'Registros tributarios (Res. 19)' }], evidencia: faltan.map(p => ({ ...ev, ref: p.texto })), devolverA: 'tributario', modulo: 'registrosRes19' });
+    out.push({ ...base(registrosRes19, `exigibles-${anio}`, c), estado: exigibles.length ? 'OBSERVACION' : 'OK', titulo: exigibles.length ? `Registros ${anio}: ${exigibles.length} exigible(s) para el F22 (${NOMBRE_REGIMEN_RES19[regimen]})` : `Registros ${anio}: nada exigible`, detalle: 'Se confeccionan antes de presentar el F22, con nombre, RUT y firma del representante y del contador, y fecha.', cifras: [{ cantidad: true, etiqueta: 'Registros exigibles', valor: exigibles.length, fuente: 'Registros tributarios (Res. 19)' }], evidencia: exigibles.map(e => ({ ...ev, ref: `${e.nombre} (${e.anexo})${e.faltaResponder ? ' · provisorio' : ''}` })), devolverA: 'tributario', modulo: 'registrosRes19' });
+    return out;
+  },
+};
+
+export const HABILIDADES_TRIBUTARIO: Habilidad[] = [f29, ddjj, depreciacion, registrosRes19];

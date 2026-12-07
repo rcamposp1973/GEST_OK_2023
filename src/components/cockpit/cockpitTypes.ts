@@ -435,6 +435,15 @@ const CATALOGO_COMPLETO: CockpitModuleItem[] = [
     description: 'Generación de DJ 1887, 1879 y declaraciones de renta anual'
   },
   {
+    id: 'registrosRes19',
+    label: 'Registros tributarios (Res. 19)',
+    shortLabel: 'Registros Res. 19',
+    category: 'IMPUESTOS',
+    icon: ShieldCheck,
+    colorScheme: 'rose',
+    description: 'Qué registros de rentas empresariales (RAI, DDAN, REX, SAC, RLI y anexos) se exigen a la empresa según su régimen'
+  },
+  {
     id: 'rentaAnual',
     label: 'Renta anual: RLI y capital propio',
     shortLabel: 'Renta anual',

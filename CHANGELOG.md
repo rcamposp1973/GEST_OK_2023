@@ -47,6 +47,11 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 - Agentes: al marcar "No corresponde" (en una observación o en un elemento) se elige si aplica solo a esta empresa o a todas las empresas del estudio. Lo enseñado para el estudio se ve en todas sus empresas, indicando dónde se enseñó; si una empresa tiene su propio criterio para lo mismo, manda el de la empresa.
 - Reglas de seguridad: nueva colección del estudio para ese aprendizaje (hay que publicar las reglas en Producción).
 
+## 1.46.0 — 07/12/2026
+
+- Nueva pantalla "Registros tributarios (Res. 19)" en Tributario, para todas las empresas: según el régimen (14 A, Pro Pyme general, transparente, renta presunta) y seis preguntas de sí o no del año, muestra cada registro (RAI/DDAN/REX, SAC, RLI, saldos iniciales, retiros en exceso, depreciación, término de giro, partidas art. 21, reinversiones) como exigible, propuesto, liberado o no aplica, con la norma que lo explica. Avisa; no bloquea.
+- Agente Tributario: nueva habilidad "Registros de rentas empresariales (Res. 19)", de diciembre a abril.
+
 ---
 
 ## 1.42.2 — 2026-12-05

@@ -76,6 +76,9 @@ export interface ContextoRevision {
   /** Índice de XML cargados: id (RUT emisor_tipo_folio) → período. null/undefined = la empresa no carga XML. */
   xmlIndice?: Record<string, string> | null;
   cierresAnalisis?: any[];
+  /** Régimen tributario de la empresa y respuestas anuales de los registros de rentas empresariales (Res. 19), por año comercial. */
+  regimenTributario?: string;
+  res19PorAnio?: Record<number, Record<string, boolean | null>>;
 }
 
 export interface Habilidad<C = ContextoRevision> {

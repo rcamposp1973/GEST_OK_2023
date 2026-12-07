@@ -178,7 +178,7 @@ export default function EquipoAgentesView(p: Props) {
     if (!base) { setError('No hay estudio seleccionado.'); return; }
     setCorriendo(true); setError('');
     try {
-      const [f29, pareos, cierres, ver, bancos, idx, activos] = await Promise.all([
+      const [f29, pareos, cierres, ver, bancos, idx, activos, res19] = await Promise.all([
         getDocs(collection(db, ...base, 'f29Declarations')),
         getDocs(collection(db, ...base, 'accountMatches')),
         getDocs(collection(db, ...base, 'analisisMensual')),
@@ -186,7 +186,10 @@ export default function EquipoAgentesView(p: Props) {
         getDocs(collection(db, ...base, 'bankReconciliations')),
         getDoc(doc(db, ...base, 'indices', 'dteXml')).catch(() => null),
         getDocs(collection(db, ...base, 'fixedAssets')).catch(() => null),
+        getDocs(collection(db, ...base, 'res19')).catch(() => null),
       ]);
+      const res19PorAnio: Record<number, Record<string, boolean | null>> = {};
+      res19?.docs.forEach(d => { const a = Number((d.data() as any).anioComercial) || Number(d.id.replace('AT', '')) - 1; res19PorAnio[a] = (d.data() as any).respuestas || {}; });
       const { vs, ds } = ver;
       setVeredictos(vs); setDescartes(ds);
       const reglas = agenteSel === 'tesoreria' || agenteSel === 'todos' ? await loadJuniorGlossRules(p.studyId, p.company.id).catch(() => []) : [];
@@ -202,6 +205,7 @@ export default function EquipoAgentesView(p: Props) {
         activosFijos: activos ? activos.docs.map(x => x.data()) : undefined,
         xmlIndice: idx && idx.exists() ? ((idx.data() as any).ids || null) : null,
         reglasGlosa: reglas, auxiliares: p.auxiliaries || [],
+        regimenTributario: (p.company as any).regimenTributario, res19PorAnio,
         descartados: new Map(ds.map(d => [claveDescarte(d.habilidadId, d.clave), d])),
       }, habilidadesSel);
       const hs = aplicarVeredictos(r.controles.flatMap(c => c.hallazgos), vs);

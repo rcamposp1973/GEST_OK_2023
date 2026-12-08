@@ -1,6 +1,6 @@
 import { formatearRut } from '../utils/rutFormato';
 import React, { useMemo, useState } from 'react';
-import { Search, ArrowRight, Settings, KeyRound, Plus, ChevronUp, ChevronDown, ChevronsUpDown, Building2, Eye, X, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Search, Settings, KeyRound, Plus, ChevronUp, ChevronDown, ChevronsUpDown, Building2, Eye, X, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { Company, User, Assignment, UserRole } from '../types';
 
 interface Props {
@@ -111,7 +111,7 @@ export default function ClientesGrid({ title = 'Mis clientes', subtitle, compani
               <span className="w-10 h-10 rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-md shrink-0"><Building2 className="w-5 h-5" /></span>
               <div className="min-w-0">
                 <h3 className="text-base font-extrabold text-slate-900 tracking-tight">{title} <span className="text-slate-400 font-semibold">({companies.length})</span></h3>
-                <p className="text-[11px] text-slate-500">{subtitle || 'Haz doble clic en un cliente o usa la flecha para abrir su contabilidad.'}</p>
+                <p className="text-[11px] text-slate-500">{subtitle || 'Presiona IR o haz doble clic en un cliente para abrir su contabilidad.'}</p>
               </div>
             </div>
             {canManage && onManage && (
@@ -159,18 +159,19 @@ export default function ClientesGrid({ title = 'Mis clientes', subtitle, compani
               <thead className="sticky top-0 z-10 bg-slate-900/95 backdrop-blur text-white text-[11px] uppercase tracking-wide">
                 <tr>
                   {thFijo('N°', 'w-12 text-center')}
+                  {thFijo('', 'w-14')}
                   {th('name', 'Cliente')}
                   {th('rut', 'RUT', 'w-36')}
                   {thFijo('Giro')}
                   {thFijo('Contador asignado')}
                   {thFijo('SII', 'w-32')}
                   {th('estado', 'Estado', 'w-28')}
-                  {thFijo('Acciones', 'w-52 text-right')}
+                  {thFijo('Acciones', 'w-24 text-right')}
                 </tr>
               </thead>
               <tbody>
                 {visibles.length === 0 && (
-                  <tr><td colSpan={8} className="px-4 py-10 text-center">
+                  <tr><td colSpan={9} className="px-4 py-10 text-center">
                     <p className="text-sm font-semibold text-slate-700">{companies.length === 0 ? 'Aún no hay clientes registrados.' : 'Ningún cliente coincide con los filtros.'}</p>
                     {companies.length === 0 && canManage ? (
                       <p className="text-xs text-slate-500 mt-1">Usa “Registrar y administrar” para crear la primera empresa.</p>
@@ -187,6 +188,12 @@ export default function ClientesGrid({ title = 'Mis clientes', subtitle, compani
                     className={`group cursor-pointer transition-colors ${selId === f.c.id ? 'bg-blue-100/70' : i % 2 ? 'bg-white/30 hover:bg-white/80' : 'bg-white/55 hover:bg-white/80'} ${f.inactiva ? 'opacity-70' : ''}`}
                   >
                     <td className="px-3 py-2.5 text-center font-mono text-[10px] text-slate-400 border-b border-r border-slate-200/60">{i + 1}</td>
+                    <td className="px-2 py-2.5 text-center border-b border-r border-slate-200/60">
+                      <button type="button" title={`Ir a la contabilidad de ${f.c.name}`} onClick={e => { e.stopPropagation(); onOpenAccounting(f.c); }}
+                        className="h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-blue-600 text-white text-[11px] font-bold shadow-sm transition-colors">
+                        IR
+                      </button>
+                    </td>
                     <td className="px-3 py-2.5 border-b border-r border-slate-200/60">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className={`w-8 h-8 rounded-xl bg-gradient-to-br ${tono(f.c.name)} text-white text-[11px] font-extrabold flex items-center justify-center shadow-sm shrink-0`}>{iniciales(f.c.name)}</span>
@@ -236,9 +243,6 @@ export default function ClientesGrid({ title = 'Mis clientes', subtitle, compani
                         {canManage && onConfigure && (
                           <button type="button" title="Configuración de la empresa" onClick={e => { e.stopPropagation(); onConfigure(f.c); }} className="w-8 h-8 rounded-xl bg-white/80 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-slate-600 hover:text-indigo-700 flex items-center justify-center transition-colors"><Settings className="w-4 h-4" /></button>
                         )}
-                        <button type="button" onClick={e => { e.stopPropagation(); onOpenAccounting(f.c); }} className="h-8 pl-3 pr-2.5 rounded-xl bg-slate-900 hover:bg-slate-700 text-white text-[11px] font-bold flex items-center gap-1.5 shadow-sm transition-colors">
-                          Contabilidad <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
-                        </button>
                       </div>
                     </td>
                   </tr>

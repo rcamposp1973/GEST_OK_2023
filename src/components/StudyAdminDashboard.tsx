@@ -1124,7 +1124,7 @@ export default function StudyAdminDashboard({
       {isRestrictedWorker ? (
         <ClientesGrid
           title="Empresas asignadas a tu cuenta"
-          subtitle="Haz doble clic en un cliente o usa la flecha para abrir sus libros, F29 y conciliación."
+          subtitle="Presiona IR o haz doble clic en un cliente para abrir sus libros, F29 y conciliación."
           companies={visibleCompanies}
           users={users}
           assignments={assignments}

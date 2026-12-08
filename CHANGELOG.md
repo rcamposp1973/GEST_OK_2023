@@ -83,6 +83,10 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 - Remuneraciones › Previred (.txt): nuevo "Resumen para comparar con Previred", con el mismo orden y montos del Informe de Cuadratura de Previred (Seguro Social; AFP con cotización, 0,1% cuenta individual, SIS, APV y seguro de cesantía; IPS/Fonasa; Isapre; CCAF; Mutual), calculado desde el mismo archivo que se descarga. Incluye el detalle por trabajador con el imponible declarado. Reemplaza las tarjetas que mostraban solo el descuento del trabajador.
 
+## 1.52.1 — 08/12/2026
+
+- Clientes del estudio: botón pequeño "IR" antes del nombre de cada cliente para entrar a su contabilidad (reemplaza el botón "Contabilidad" de la derecha).
+
 ---
 
 ## 1.42.2 — 2026-12-05

@@ -34,9 +34,17 @@ export interface Trabajador {
   centroTalana: string;    // "cod|nombre"
   centroPropio?: string;   // columna C_COSTO si el archivo la trae
   valores: number[];       // por índice de concepto
+  /** Totales de la fila del trabajador tal como vienen en el libro (para guardar su liquidación). */
+  resumen?: {
+    contrato: string; dias: number; diasLicencia: number; diasAusencia: number; sueldoBase: number;
+    imponible: number; noImponible: number; total: number; tributable: number;
+    descuentosLegales: number; otrosDescuentos: number; impuesto: number; liquidoAPago: number; anticipos: number;
+  };
 }
 
 export interface Libro {
+  /** RUT de la empresa según el libro (para no cargar el libro de otra empresa). */
+  rutEmpresa?: string;
   anio: number;
   mes: number;
   conceptos: Concepto[];
@@ -134,6 +142,9 @@ export function leerLibroRemuneraciones(rows: any[][]): { libro?: Libro; error?:
   const cAnt = find('anticipos');
   const cCod = find('centro costo (cod)'), cCcN = find('centro costo');
   const cCC = find('c_costo');
+  const cRutEmp = find('rut de la empresa'), cContrato = find('codigo de contrato'), cDias = find('dias trabajados');
+  const cLic = find('dias licencia'), cAus = find('dias ausencia'), cSB = find('sueldo base');
+  const cImpon = find('remuneracion imponible'), cNoImpon = find('remuneracion no imponible'), cTrib = find('renta tributable');
   const faltan = [['Remuneración Total', cRem], ['Descuentos Legales', cLeg], ['Otros Descuentos', cOtr], ['Impuestos', cImp],
     ['Sueldo Líquido A Pago', cLiqP], ['Centro Costo', cCcN]].filter(x => Number(x[1]) < 0).map(x => x[0]);
   if (faltan.length) return { error: 'Faltan columnas esperadas en el libro: ' + faltan.join(', ') + '.' };
@@ -172,6 +183,7 @@ export function leerLibroRemuneraciones(rows: any[][]): { libro?: Libro; error?:
   // 5) trabajadores
   const trabajadores: Trabajador[] = [];
   let anio = 0, mes = 0;
+  let rutEmpresaLibro = '';
   for (let i = h + 1; i < rows.length; i++) {
     const r = rows[i] || [];
     const rut = String(r[cRut] ?? '').trim();
@@ -185,7 +197,16 @@ export function leerLibroRemuneraciones(rows: any[][]): { libro?: Libro; error?:
       centroTalana: `${cc}|${String(r[cCcN] ?? '').replace(/\s+/g, ' ').trim()}`,
       centroPropio: cCC >= 0 && String(r[cCC] ?? '').trim() ? String(r[cCC]).trim() : undefined,
       valores: conceptos.map(c => num(r[c.col])),
+      resumen: {
+        contrato: cContrato >= 0 ? String(r[cContrato] ?? '').trim() : '',
+        dias: cDias >= 0 ? num(r[cDias]) : 0, diasLicencia: cLic >= 0 ? num(r[cLic]) : 0, diasAusencia: cAus >= 0 ? num(r[cAus]) : 0,
+        sueldoBase: cSB >= 0 ? num(r[cSB]) : 0,
+        imponible: cImpon >= 0 ? num(r[cImpon]) : 0, noImponible: cNoImpon >= 0 ? num(r[cNoImpon]) : 0, total: num(r[cRem]),
+        tributable: cTrib >= 0 ? num(r[cTrib]) : 0, descuentosLegales: num(r[cLeg]), otrosDescuentos: num(r[cOtr]),
+        impuesto: num(r[cImp]), liquidoAPago: num(r[cLiqP]), anticipos: cAnt >= 0 ? num(r[cAnt]) : 0,
+      },
     });
+    if (!rutEmpresaLibro && cRutEmp >= 0) rutEmpresaLibro = String(r[cRutEmp] ?? '').trim();
   }
   if (!trabajadores.length) return { error: 'El libro no tiene trabajadores (filas con RUT).' };
   conceptos.forEach((c, i) => { c.total = trabajadores.reduce((s, t) => s + t.valores[i], 0); });
@@ -193,6 +214,7 @@ export function leerLibroRemuneraciones(rows: any[][]): { libro?: Libro; error?:
   const suma = (col: number) => col < 0 ? 0 : rows.slice(h + 1).filter(r => r && String(r[cRut] ?? '').trim() && /^\d/.test(String(r[cRut]))).reduce((s, r) => s + num(r[col]), 0);
   return {
     libro: {
+      rutEmpresa: rutEmpresaLibro || undefined,
       anio, mes, conceptos, trabajadores,
       totales: {
         remuneracionTotal: suma(cRem), descuentosLegales: suma(cLeg), otrosDescuentos: suma(cOtr),

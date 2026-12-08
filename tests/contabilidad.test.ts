@@ -1481,6 +1481,16 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     const vr = RV.variacionesDelMes(ctx);
     ok('Agente Revisor: detecta una variación fuera de lo normal por centro de costo', vr.evaluado && vr.items.some((x: any) => x.dim === 'CC' && x.clave === 'A1' && Math.round(x.pct * 100) === 200) && !vr.items.some((x: any) => x.clave === 'A2'));
     ok('Agente Revisor: antes de abril no compara', RV.variacionesDelMes({ ...ctx, periodo: '2026-03' }).evaluado === false); }
+  { const II = await import('../src/utils/importacionInteligente'); const LT = await import('../src/utils/liquidacionesTalana');
+    const H = ['Año', 'Mes', 'Rut de la Empresa', 'Rut del Trabajador', 'Código de Contrato', 'Nombre', 'Apellido Paterno', 'Apellido Materno', 'Días Trabajados', 'Sueldo Base', 'Remuneración Imponible', 'Remuneración No Imponible', 'Remuneración Total', 'Renta Tributable', 'Descuentos Legales', 'Otros Descuentos', 'Impuestos', 'Sueldo Liquido Mas Anticipo', 'Sueldo Liquido A Pago', 'Anticipos', 'Área', 'Centro Costo (cod)', 'Centro Costo', 'Días Licencia', 'Días Ausencia', 'HHs. Extra 50%', 'HHs. Extra 100%', 'Horas a pago por días compensatorios vencidos',
+      'Sueldo Base', 'Colación', 'AFP', 'Salud 7% (Fonasa)', 'Seguro Cesantia Trabajador', 'Impuestos', 'Otros Descuentos', 'Capitalización Individual AFP', 'Seguro Invalidez y Supervivencia (SIS)'];
+    const F = [2026, 1, '76434554-1', '11752337-3', '001', 'Juana', 'Alarcon', 'Cautivo', 30, 1000000, 1000000, 50000, 1050000, 820000, 180000, 0, 20000, 850000, 850000, 0, '', '1313', 'BECS', 0, 0, 0, 0, 0,
+      1000000, 50000, 110000, 70000, 0, 20000, 0, 10000, 15000];
+    const lib = II.leerLibroRemuneraciones([H, F]).libro!;
+    const r = LT.liquidacionesDesdeLibro(lib, [], '76.434.554-1', 'x.xlsx');
+    const l = r.liquidaciones[0];
+    ok('Libro de remuneraciones: guarda la liquidación de cada trabajador con los montos del libro', r.liquidaciones.length === 1 && l.rentaAfectaImpuesto === 820000 && l.impuestoUnicoSegundaCategoria === 20000 && l.afpMonto === 110000 && l.saludMontoTotal === 70000 && l.totalAportesPatronales === 25000 && l.liquidoAPagar === 850000 && l.estado === 'CENTRALIZADA' && r.sinFicha.length === 1);
+    ok('Libro de remuneraciones: no guarda el libro de otra empresa', !!LT.liquidacionesDesdeLibro(lib, [], '11.111.111-1').error); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

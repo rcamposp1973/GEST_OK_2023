@@ -4,7 +4,8 @@ import * as XLSX from 'xlsx';
 import { doc, updateDoc } from 'firebase/firestore';
 import { Sparkles, Upload, CheckCircle2, AlertCircle, Download, Save, FileSpreadsheet, Users } from 'lucide-react';
 import { db } from '../lib/firebase';
-import type { Company, ChartOfAccount } from '../types';
+import type { Company, ChartOfAccount, Employee, PayrollSlip } from '../types';
+import { liquidacionesDesdeLibro } from '../utils/liquidacionesTalana';
 import {
   ReglasImportacion, REGLAS_VACIAS, Libro, leerLibroRemuneraciones, chequearLibro,
   generarComprobante, datosComprobante, filasPlantilla, ENCABEZADOS_PLANTILLA, aprender, norm, prefijo,
@@ -14,6 +15,9 @@ interface Props {
   studyId: string;
   company: Company;
   accounts: ChartOfAccount[];
+  employees?: Employee[];
+  payrollSlips?: PayrollSlip[];
+  onGuardarLiquidaciones?: (slips: PayrollSlip[]) => Promise<void>;
 }
 
 const fmt = (n: number) => Math.round(n).toLocaleString('es-CL');
@@ -23,7 +27,7 @@ const PROPOSITOS = [
   { id: 'otro', titulo: 'Otro tipo de planilla', desc: 'Próximamente: facturas, liquidaciones, cartolas y más', activo: false },
 ];
 
-export default function ImportacionInteligenteView({ studyId, company, accounts }: Props) {
+export default function ImportacionInteligenteView({ studyId, company, accounts, employees = [], payrollSlips = [], onGuardarLiquidaciones }: Props) {
   const reglasGuardadas: ReglasImportacion = (company as any).importReglas || REGLAS_VACIAS;
   const [reglas, setReglas] = useState<ReglasImportacion>(reglasGuardadas);
   const [proposito, setProposito] = useState<string>('');
@@ -59,6 +63,24 @@ export default function ImportacionInteligenteView({ studyId, company, accounts 
   };
 
   const chequeos = useMemo(() => (libro ? chequearLibro(libro) : []), [libro]);
+  // Liquidaciones por trabajador (para la DJ 1887, el impuesto único contra el F29 y los agentes)
+  const liqs = useMemo(() => (libro ? liquidacionesDesdeLibro(libro, employees, company.rut || '', nombreArchivo) : null), [libro, employees, company.rut, nombreArchivo]);
+  const periodoLibro = libro ? `${libro.anio}-${String(libro.mes).padStart(2, '0')}` : '';
+  const yaHay = useMemo(() => payrollSlips.filter(sl => sl.period === periodoLibro), [payrollSlips, periodoLibro]);
+  const yaHayPropias = yaHay.filter(sl => (sl as any).origen !== 'LIBRO_EXTERNO').length;
+  const [confirmoLiq, setConfirmoLiq] = useState(false);
+  const [msgLiq, setMsgLiq] = useState('');
+  const guardarLiquidaciones = async () => {
+    if (!liqs || liqs.error || !onGuardarLiquidaciones) return;
+    setGuardando(true); setMsgLiq('');
+    try {
+      await onGuardarLiquidaciones(liqs.liquidaciones.map(l => ({ ...l, companyId: company.id })) as any);
+      setMsgLiq(`Listo: ${liqs.liquidaciones.length} liquidaciones de ${periodoLibro} guardadas. Ya cuentan para la DJ 1887 y el impuesto único.`);
+      setConfirmoLiq(false);
+    } catch (e: any) {
+      setMsgLiq('No se pudieron guardar: ' + (e?.message || e));
+    } finally { setGuardando(false); }
+  };
   const resultado = useMemo(() => (libro ? generarComprobante(libro, reglas) : null), [libro, reglas]);
   const meta = useMemo(() => {
     const d = datosComprobante(anio, mes);
@@ -284,6 +306,43 @@ export default function ImportacionInteligenteView({ studyId, company, accounts 
               </div>
               {msg && <p className="text-sm mt-3 text-slate-600">{msg}</p>}
               <p className="text-xs text-slate-400 mt-2">El Excel sale en formato Plantilla de Carga Masiva: súbelo en Importaciones → Carga Masiva Comprobantes.</p>
+            </div>
+          )}
+
+          {/* Liquidaciones por trabajador */}
+          {liqs && onGuardarLiquidaciones && (
+            <div className={card}>
+              <h3 className="font-semibold text-slate-800 mb-1">6. Liquidaciones por trabajador (DJ 1887)</h3>
+              <p className="text-xs text-slate-500 mb-3">Guarda la liquidación de cada trabajador con los montos del libro, tal cual (no se recalculan). Con eso salen la DJ 1887, la cuadratura del impuesto único contra el F29 y las revisiones de los agentes.</p>
+              {liqs.error ? (
+                <div className="flex gap-2 text-sm text-red-700 bg-red-50 rounded-md p-3"><AlertCircle size={16} className="mt-0.5" />{liqs.error}</div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap gap-6 text-sm mb-3">
+                    <span>{liqs.liquidaciones.length} liquidaciones de {periodoLibro}</span>
+                    <span>Renta tributable: <b>{fmt(liqs.totalTributable)}</b></span>
+                    <span>Impuesto único: <b>{fmt(liqs.totalImpuesto)}</b></span>
+                  </div>
+                  {liqs.sinFicha.length > 0 && (
+                    <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-3 mb-3">
+                      {liqs.sinFicha.length} trabajador(es) no están en la ficha de trabajadores de Gest_OK. Sus liquidaciones se guardan igual, pero para la DJ 1887 conviene crear su ficha (jornada y fechas de contrato): {liqs.sinFicha.slice(0, 8).map(x => x.nombre).join(', ')}{liqs.sinFicha.length > 8 ? '…' : ''}.
+                    </div>
+                  )}
+                  {yaHay.length > 0 && (
+                    <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-3 mb-3">
+                      Ya hay {yaHay.length} liquidación(es) de {periodoLibro}{yaHayPropias ? `, ${yaHayPropias} hecha(s) en Gest_OK` : ''}. Las del libro reemplazan a las del mismo trabajador importadas antes; {yaHayPropias ? 'las hechas en Gest_OK no se tocan, revisa que no queden duplicadas.' : 'no se duplican.'}
+                    </div>
+                  )}
+                  <label className="flex items-center gap-2 text-xs text-slate-700 mb-3">
+                    <input type="checkbox" checked={confirmoLiq} onChange={e => setConfirmoLiq(e.target.checked)} />
+                    Revisé los totales y quiero guardar las liquidaciones de {periodoLibro}
+                  </label>
+                  <button onClick={guardarLiquidaciones} disabled={!confirmoLiq || guardando} className="inline-flex items-center gap-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white rounded-lg px-4 py-2 text-sm font-medium">
+                    <Save size={16} /> {guardando ? 'Guardando…' : `Guardar ${liqs.liquidaciones.length} liquidaciones`}
+                  </button>
+                </>
+              )}
+              {msgLiq && <p className="text-sm mt-3 text-slate-600">{msgLiq}</p>}
             </div>
           )}
         </>

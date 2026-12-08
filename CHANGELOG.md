@@ -75,6 +75,10 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 - Agente Registro, habilidad nueva "Gastos sin clasificar": líneas de gasto del mes sin centro de costo o ítem, cuando la cuenta lo exige o la empresa lo usa en la mayoría de las líneas de esa cuenta en el año. Lista los comprobantes con líneas y monto; aprende con "No corresponde" por comprobante.
 - Agente Revisor, habilidad nueva "Variaciones fuera de lo normal": desde abril, centros de costo, ítems y análisis propios cuyo gasto del mes se aleja 30% o más de su promedio del año y pesa al menos 3% del gasto clasificado del mes. Aprende con "No corresponde" por centro, ítem o análisis.
 
+## 1.51.0 — 07/12/2026
+
+- Importación inteligente › Libro de remuneraciones (Talana u otro): nuevo paso "Liquidaciones por trabajador (DJ 1887)". Guarda la liquidación de cada trabajador con los montos del libro, tal cual (imponible, no imponible, renta tributable, impuesto único, AFP, salud, cesantía, APV, aportes del empleador, líquido y cada concepto). Quedan como centralizadas (el asiento sale del mismo libro) y alimentan la DJ 1887, la cuadratura del impuesto único con el F29 y los agentes. Avisa los trabajadores sin ficha y no guarda el libro de otra empresa.
+
 ---
 
 ## 1.42.2 — 2026-12-05

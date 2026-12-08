@@ -10519,7 +10519,7 @@ export default function CompanyAccountingDashboard({
       )}</PestanaViva>}
 
       {pestanaViva('importacionInteligente') && <PestanaViva visible={activeTab === 'importacionInteligente'}>{(
-        <ImportacionInteligenteView studyId={studyId} company={company} accounts={accounts} />
+        <ImportacionInteligenteView studyId={studyId} company={company} accounts={accounts} employees={employees} payrollSlips={payrollSlips} onGuardarLiquidaciones={handleSavePayrollSlips} />
       )}</PestanaViva>}
 
       {/* TAB: EMISIÓN DIRECTA DTE (FACTURADOR SII) */}

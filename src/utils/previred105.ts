@@ -141,3 +141,35 @@ export function totalesPorInstitucion(filas: FilaPrevired[]) {
   }
   return [...t.entries()].map(([institucion, monto]) => ({ institucion, monto })).sort((a, b) => b.monto - a.monto);
 }
+
+/**
+ * Resumen igual al "Informe de Cuadratura" de Previred: total a pagar por grupo e institución.
+ * Se arma con las mismas filas del archivo de 105 campos, así compara exactamente lo que se declara.
+ * En la planilla de la AFP van la cotización (con el 0,1% del empleador a la cuenta individual), el SIS
+ * cuando se paga aparte, el APV y el seguro de cesantía (trabajador y empleador).
+ */
+export function cuadraturaPrevired(filas: FilaPrevired[], codigoMutual = '00') {
+  const grupos = new Map<string, Map<string, number>>();
+  const add = (g: string, inst: string, v: number) => {
+    if (!v) return;
+    if (!grupos.has(g)) grupos.set(g, new Map());
+    const m = grupos.get(g)!; m.set(inst, (m.get(inst) || 0) + v);
+  };
+  for (const f of filas) {
+    add('SEGURO SOCIAL', 'Seguro Social', f.seguroSocial);
+    if (f.afp !== '00') add('AFP', NOMBRE_AFP_POR_CODIGO[f.afp] || `AFP ${f.afp}`, f.cotizacionAfp + f.sis + f.apv + f.afcTrabajador + f.afcEmpleador);
+    else add('AFC', 'AFC (seguro de cesantía)', f.afcTrabajador + f.afcEmpleador);
+    add('IPS / FONASA', 'IPS (ex INP)', f.ips);
+    add('IPS / FONASA', 'Fonasa', f.salud === '07' ? f.fonasa : 0);
+    add('IPS / FONASA', 'ISL (accidentes del trabajo)', f.isl);
+    if (f.salud !== '07') add('ISAPRE', NOMBRE_SALUD_POR_CODIGO[f.salud] || `Isapre ${f.salud}`, f.isapreTotal);
+    add('CCAF', 'Caja de compensación', f.ccaf);
+    add('MUTUAL', NOMBRE_MUTUAL[codigoMutual] || 'Mutual', f.mutual);
+  }
+  const orden = ['SEGURO SOCIAL', 'AFP', 'AFC', 'IPS / FONASA', 'ISAPRE', 'CCAF', 'MUTUAL'];
+  const lista = orden.filter(g => grupos.has(g)).map(g => {
+    const instituciones = [...grupos.get(g)!.entries()].map(([nombre, monto]) => ({ nombre, monto })).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    return { grupo: g, instituciones, subtotal: instituciones.reduce((s, i) => s + i.monto, 0) };
+  });
+  return { grupos: lista, total: lista.reduce((s, g) => s + g.subtotal, 0) };
+}

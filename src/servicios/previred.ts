@@ -14,7 +14,7 @@ import { getPrevisionalParametersForPeriod } from '../utils/payrollCalculator';
 
 export {
   AFP_PREVIRED, SALUD_PREVIRED, NOMBRE_AFP_POR_CODIGO, NOMBRE_SALUD_POR_CODIGO, NOMBRE_MUTUAL, NOMBRE_CCAF, generarArchivoPrevired105,
-  leerArchivoPrevired105, totalesPorInstitucion,
+  leerArchivoPrevired105, totalesPorInstitucion, cuadraturaPrevired,
 } from '../utils/previred105';
 export type { FilaPrevired } from '../utils/previred105';
 

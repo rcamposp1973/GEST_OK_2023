@@ -79,6 +79,10 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 - Importación inteligente › Libro de remuneraciones (Talana u otro): nuevo paso "Liquidaciones por trabajador (DJ 1887)". Guarda la liquidación de cada trabajador con los montos del libro, tal cual (imponible, no imponible, renta tributable, impuesto único, AFP, salud, cesantía, APV, aportes del empleador, líquido y cada concepto). Quedan como centralizadas (el asiento sale del mismo libro) y alimentan la DJ 1887, la cuadratura del impuesto único con el F29 y los agentes. Avisa los trabajadores sin ficha y no guarda el libro de otra empresa.
 
+## 1.52.0 — 08/12/2026
+
+- Remuneraciones › Previred (.txt): nuevo "Resumen para comparar con Previred", con el mismo orden y montos del Informe de Cuadratura de Previred (Seguro Social; AFP con cotización, 0,1% cuenta individual, SIS, APV y seguro de cesantía; IPS/Fonasa; Isapre; CCAF; Mutual), calculado desde el mismo archivo que se descarga. Incluye el detalle por trabajador con el imponible declarado. Reemplaza las tarjetas que mostraban solo el descuento del trabajador.
+
 ---
 
 ## 1.42.2 — 2026-12-05

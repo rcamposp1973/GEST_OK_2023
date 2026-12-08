@@ -2,7 +2,7 @@ import { formatearRut } from '../utils/rutFormato';
 import { cuentaCorrientePersonal, imputarDescuento, TIPOS_DOC_PERSONAL } from '../utils/cuentaPersonal';
 import React, { useState, useMemo, useEffect } from 'react';
 import { obtenerIndicadoresPrevisionales, guardarIndicadoresPrevisionales, ajustarIndicadoresEmpresa } from '../servicios/previred';
-import { generarArchivoPrevired105, NOMBRE_MUTUAL, NOMBRE_CCAF } from '../servicios/previred';
+import { generarArchivoPrevired105, leerArchivoPrevired105, cuadraturaPrevired, NOMBRE_MUTUAL, NOMBRE_CCAF } from '../servicios/previred';
 import { generarLRE, aAnsi, REGIONES_LRE } from '../utils/lre';
 import PreviredLibroView from './payroll/PreviredLibroView';
 import { InputNumeroEvento } from './ui/NumeroCL';
@@ -995,6 +995,15 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
       setIsCentralizing(false);
     }
   };
+
+  // Resumen para comparar con Previred: se arma con el MISMO archivo que se descarga
+  const resumenPrevired = useMemo(() => {
+    if (!slipsForPeriod.length) return null;
+    const mp: any = masterParams || {};
+    const { texto } = generarArchivoPrevired105(slipsForPeriod, employees, periodStr, { codigoMutual: mp.previredMutual || '00', codigoCcaf: mp.previredCcaf || '00' });
+    const { filas } = leerArchivoPrevired105(texto);
+    return { ...cuadraturaPrevired(filas, mp.previredMutual || '00'), filas };
+  }, [slipsForPeriod, employees, periodStr, masterParams]);
 
   // Descarga de Archivo Plano Previred
   const handleDownloadPrevired = () => {
@@ -2455,36 +2464,58 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
 
           {studyId && <PreviredLibroView studyId={studyId} companyId={companyId} companyName={companyName} companyRut={companyRut} anioInicial={selectedYear} />}
 
-          {/* Resumen por Institución Previsional Previred */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-              <div className="flex items-center gap-2 mb-2">
-                <Shield className="w-4 h-4 text-indigo-600" />
-                <h4 className="text-xs font-bold uppercase text-slate-900">Fondos de Pensiones (AFP)</h4>
-              </div>
-              <p className="text-xl font-bold font-mono text-indigo-900">${totals.totalAfp.toLocaleString('es-CL')}</p>
-              <p className="text-[11px] text-slate-500 mt-1">Cotización obligatoria + comisiones</p>
+          {/* Resumen para comparar con el Informe de Cuadratura de Previred */}
+          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-3">
+            <div>
+              <h4 className="text-sm font-bold text-slate-900">Resumen para comparar con Previred · {periodStr}</h4>
+              <p className="text-xs text-slate-500">Mismo orden que el "Informe de Cuadratura" de Previred y con los mismos montos del archivo que se descarga arriba. En la AFP van la cotización, el 0,1% del empleador a la cuenta individual, el SIS cuando se paga aparte, el APV y el seguro de cesantía.</p>
             </div>
-
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-              <div className="flex items-center gap-2 mb-2">
-                <HeartPulse className="w-4 h-4 text-rose-600" />
-                <h4 className="text-xs font-bold uppercase text-slate-900">Salud (Fonasa / Isapres)</h4>
-              </div>
-              <p className="text-xl font-bold font-mono text-rose-700">${totals.totalSalud.toLocaleString('es-CL')}</p>
-              <p className="text-[11px] text-slate-500 mt-1">7% Obligatorio + Planes adicionales Isapre</p>
-            </div>
-
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-              <div className="flex items-center gap-2 mb-2">
-                <Building2 className="w-4 h-4 text-emerald-600" />
-                <h4 className="text-xs font-bold uppercase text-slate-900">AFC & Mutualidad</h4>
-              </div>
-              <p className="text-xl font-bold font-mono text-emerald-700">
-                ${(totals.totalAfcTrabajador + totals.totalAfcEmpleador + totals.totalMutual).toLocaleString('es-CL')}
-              </p>
-              <p className="text-[11px] text-slate-500 mt-1">Seguro de Cesantía y Accidentes del Trabajo</p>
-            </div>
+            {!resumenPrevired ? (
+              <p className="text-xs text-slate-500">No hay liquidaciones en {periodStr}.</p>
+            ) : (
+              <>
+                <div className="overflow-x-auto border border-slate-200 rounded-lg max-w-2xl">
+                  <table className="w-full text-xs">
+                    <thead className="bg-slate-50 text-slate-600"><tr><th className="text-left px-3 py-2">Institución</th><th className="text-right px-3 py-2">Total a pagar</th></tr></thead>
+                    <tbody>
+                      {resumenPrevired.grupos.map(g => (
+                        <React.Fragment key={g.grupo}>
+                          <tr className="bg-amber-50 text-amber-900 font-bold border-t border-amber-200"><td className="px-3 py-1.5" colSpan={2}>{g.grupo}</td></tr>
+                          {g.instituciones.map(i => (
+                            <tr key={g.grupo + i.nombre} className="border-t border-slate-100"><td className="px-3 py-1.5 pl-6">{i.nombre}</td><td className="px-3 py-1.5 text-right font-mono">${i.monto.toLocaleString('es-CL')}</td></tr>
+                          ))}
+                          <tr className="border-t border-slate-100 bg-slate-50"><td className="px-3 py-1.5 text-right text-slate-500">Subtotal {g.grupo}</td><td className="px-3 py-1.5 text-right font-mono font-semibold">${g.subtotal.toLocaleString('es-CL')}</td></tr>
+                        </React.Fragment>
+                      ))}
+                    </tbody>
+                    <tfoot><tr className="border-t-2 border-slate-300 bg-slate-100 font-bold"><td className="px-3 py-2">Total</td><td className="px-3 py-2 text-right font-mono">${resumenPrevired.total.toLocaleString('es-CL')}</td></tr></tfoot>
+                  </table>
+                </div>
+                <details className="text-xs">
+                  <summary className="cursor-pointer font-semibold text-indigo-700">Ver por trabajador (imponible declarado y montos)</summary>
+                  <div className="overflow-x-auto border border-slate-200 rounded-lg mt-2">
+                    <table className="w-full text-xs">
+                      <thead className="bg-slate-50 text-slate-600"><tr>
+                        <th className="text-left px-3 py-2">Trabajador</th><th className="text-right px-3 py-2">Imponible AFP</th><th className="text-right px-3 py-2">AFP + SIS + AFC</th>
+                        <th className="text-right px-3 py-2">Salud</th><th className="text-right px-3 py-2">Seguro Social</th><th className="text-right px-3 py-2">Mutual / ISL</th>
+                      </tr></thead>
+                      <tbody>
+                        {resumenPrevired.filas.map(f => (
+                          <tr key={f.rut} className="border-t border-slate-100">
+                            <td className="px-3 py-1.5">{f.nombre}<div className="text-[10px] text-slate-400">{f.rut}</div></td>
+                            <td className="px-3 py-1.5 text-right font-mono">${f.imponibleAfp.toLocaleString('es-CL')}</td>
+                            <td className="px-3 py-1.5 text-right font-mono">${(f.cotizacionAfp + f.sis + f.apv + f.afcTrabajador + f.afcEmpleador).toLocaleString('es-CL')}</td>
+                            <td className="px-3 py-1.5 text-right font-mono">${(f.salud === '07' ? f.fonasa : f.isapreTotal).toLocaleString('es-CL')}</td>
+                            <td className="px-3 py-1.5 text-right font-mono">${f.seguroSocial.toLocaleString('es-CL')}</td>
+                            <td className="px-3 py-1.5 text-right font-mono">${(f.mutual + f.isl).toLocaleString('es-CL')}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              </>
+            )}
           </div>
         </div>
       )}

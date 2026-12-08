@@ -1491,6 +1491,13 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     const l = r.liquidaciones[0];
     ok('Libro de remuneraciones: guarda la liquidación de cada trabajador con los montos del libro', r.liquidaciones.length === 1 && l.rentaAfectaImpuesto === 820000 && l.impuestoUnicoSegundaCategoria === 20000 && l.afpMonto === 110000 && l.saludMontoTotal === 70000 && l.totalAportesPatronales === 25000 && l.liquidoAPagar === 850000 && l.estado === 'CENTRALIZADA' && r.sinFicha.length === 1);
     ok('Libro de remuneraciones: no guarda el libro de otra empresa', !!LT.liquidacionesDesdeLibro(lib, [], '11.111.111-1').error); }
+  { const P = await import('../src/utils/previred105');
+    const slip: any = { employeeId: 'e1', employeeRut: '28271447-7', employeeName: 'Felipe Adrian Abril Arias', pensionSystem: 'UNO', healthSystem: 'CRUZ_BLANCA', baseImponibleAfp: 2200000, afpMonto: 230120, sisMonto: 0, cotizacionEmpleadorLey21735: 77000, saludLegal7: 154000, saludMontoTotal: 160828, saludAdicionalIsapre: 6828, baseImponibleAfc: 2200000, afcTrabajadorMonto: 13200, afcEmpleadorMonto: 52800, mutualMonto: 0, diasTrabajados: 30, apvMonto: 0 };
+    const emp: any = [{ id: 'e1', rut: '28271447-7', pensionSystem: 'UNO', healthSystem: 'CRUZ_BLANCA' }];
+    const { texto } = P.generarArchivoPrevired105([slip], emp, '2026-11', { codigoMutual: '00' });
+    const r = P.cuadraturaPrevired(P.leerArchivoPrevired105(texto).filas, '00');
+    const g = (n: string) => r.grupos.find(x => x.grupo === n)?.subtotal;
+    ok('Resumen Previred: igual al Informe de Cuadratura (Seguro Social, AFP con AFC, Isapre)', g('SEGURO SOCIAL') === 74800 && g('AFP') === 298320 && g('ISAPRE') === 160828 && r.total === 533948); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

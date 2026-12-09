@@ -1000,10 +1000,10 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
   const resumenPrevired = useMemo(() => {
     if (!slipsForPeriod.length) return null;
     const mp: any = masterParams || {};
-    const { texto } = generarArchivoPrevired105(slipsForPeriod, employees, periodStr, { codigoMutual: mp.previredMutual || '00', codigoCcaf: mp.previredCcaf || '00' });
+    const { texto } = generarArchivoPrevired105(slipsForPeriod, employees, periodStr, { codigoMutual: mp.previredMutual || '00', codigoCcaf: mp.previredCcaf || '00', tasaSisPercent: periodParams?.tasaSisPercent });
     const { filas } = leerArchivoPrevired105(texto);
     return { ...cuadraturaPrevired(filas, mp.previredMutual || '00'), filas };
-  }, [slipsForPeriod, employees, periodStr, masterParams]);
+  }, [slipsForPeriod, employees, periodStr, masterParams, periodParams]);
 
   // Descarga de Archivo Plano Previred
   const handleDownloadPrevired = () => {
@@ -1013,7 +1013,7 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
     }
 
     const mp: any = masterParams || {};
-    const { texto: txtContent, avisos } = generarArchivoPrevired105(slipsForPeriod, employees, periodStr, { codigoMutual: mp.previredMutual || '00', codigoCcaf: mp.previredCcaf || '00' });
+    const { texto: txtContent, avisos } = generarArchivoPrevired105(slipsForPeriod, employees, periodStr, { codigoMutual: mp.previredMutual || '00', codigoCcaf: mp.previredCcaf || '00', tasaSisPercent: periodParams?.tasaSisPercent });
     if (avisos.length) alert('Revisa antes de subir a Previred:\n\n• ' + avisos.join('\n• '));
     const blob = new Blob([txtContent], { type: 'text/plain;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -2496,7 +2496,7 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
                   <div className="overflow-x-auto border border-slate-200 rounded-lg mt-2">
                     <table className="w-full text-xs">
                       <thead className="bg-slate-50 text-slate-600"><tr>
-                        <th className="text-left px-3 py-2">Trabajador</th><th className="text-right px-3 py-2">Imponible AFP</th><th className="text-right px-3 py-2">AFP + SIS + AFC</th>
+                        <th className="text-left px-3 py-2">Trabajador</th><th className="text-right px-3 py-2">Imponible AFP</th><th className="text-right px-3 py-2">AFP + AFC</th>
                         <th className="text-right px-3 py-2">Salud</th><th className="text-right px-3 py-2">Seguro Social</th><th className="text-right px-3 py-2">Mutual / ISL</th>
                       </tr></thead>
                       <tbody>
@@ -2504,9 +2504,9 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
                           <tr key={f.rut} className="border-t border-slate-100">
                             <td className="px-3 py-1.5">{f.nombre}<div className="text-[10px] text-slate-400">{f.rut}</div></td>
                             <td className="px-3 py-1.5 text-right font-mono">${f.imponibleAfp.toLocaleString('es-CL')}</td>
-                            <td className="px-3 py-1.5 text-right font-mono">${(f.cotizacionAfp + f.sis + f.apv + f.afcTrabajador + f.afcEmpleador).toLocaleString('es-CL')}</td>
+                            <td className="px-3 py-1.5 text-right font-mono">${(f.cotizacionAfp + (f.periodo >= '2026-08' ? 0 : f.sis) + f.apv + f.afcTrabajador + f.afcEmpleador).toLocaleString('es-CL')}</td>
                             <td className="px-3 py-1.5 text-right font-mono">${(f.salud === '07' ? f.fonasa : f.isapreTotal).toLocaleString('es-CL')}</td>
-                            <td className="px-3 py-1.5 text-right font-mono">${f.seguroSocial.toLocaleString('es-CL')}</td>
+                            <td className="px-3 py-1.5 text-right font-mono">${(f.seguroSocial + (f.periodo >= '2026-08' ? f.sis : 0)).toLocaleString('es-CL')}</td>
                             <td className="px-3 py-1.5 text-right font-mono">${(f.mutual + f.isl).toLocaleString('es-CL')}</td>
                           </tr>
                         ))}

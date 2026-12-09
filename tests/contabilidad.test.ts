@@ -1494,10 +1494,17 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
   { const P = await import('../src/utils/previred105');
     const slip: any = { employeeId: 'e1', employeeRut: '28271447-7', employeeName: 'Felipe Adrian Abril Arias', pensionSystem: 'UNO', healthSystem: 'CRUZ_BLANCA', baseImponibleAfp: 2200000, afpMonto: 230120, sisMonto: 0, cotizacionEmpleadorLey21735: 77000, saludLegal7: 154000, saludMontoTotal: 160828, saludAdicionalIsapre: 6828, baseImponibleAfc: 2200000, afcTrabajadorMonto: 13200, afcEmpleadorMonto: 52800, mutualMonto: 0, diasTrabajados: 30, apvMonto: 0 };
     const emp: any = [{ id: 'e1', rut: '28271447-7', pensionSystem: 'UNO', healthSystem: 'CRUZ_BLANCA' }];
-    const { texto } = P.generarArchivoPrevired105([slip], emp, '2026-11', { codigoMutual: '00' });
+    const { texto } = P.generarArchivoPrevired105([slip], emp, '2026-11', { codigoMutual: '00', tasaSisPercent: 1.79 });
     const r = P.cuadraturaPrevired(P.leerArchivoPrevired105(texto).filas, '00');
     const g = (n: string) => r.grupos.find(x => x.grupo === n)?.subtotal;
     ok('Resumen Previred: igual al Informe de Cuadratura (Seguro Social, AFP con AFC, Isapre)', g('SEGURO SOCIAL') === 74800 && g('AFP') === 298320 && g('ISAPRE') === 160828 && r.total === 533948); }
+  { const P = await import('../src/utils/previred105');
+    // Caso real HAPPI nov-2026, con los valores que Previred espera
+    const slip: any = { employeeId: 'e1', employeeRut: '28271447-7', employeeName: 'Felipe Adrian Abril Arias', employeeDepartment: 'OPERACIONES', pensionSystem: 'UNO', healthSystem: 'CRUZ_BLANCA', baseImponibleAfp: 2297546, afpMonto: 240323, sisMonto: 0, cotizacionEmpleadorLey21735: 80414, porcentajeLey21735: 3.5, saludLegal7: 160828, saludMontoTotal: 160828, saludAdicionalIsapre: 0, baseImponibleAfc: 2297546, afcTrabajadorMonto: 13785, afcEmpleadorMonto: 55141, mutualMonto: 21367, diasTrabajados: 30, apvMonto: 0 };
+    const { texto } = P.generarArchivoPrevired105([slip], [{ id: 'e1', rut: '28271447-7', pensionSystem: 'UNO', healthSystem: 'CRUZ_BLANCA' } as any], '2026-11', { codigoMutual: '00', tasaSisPercent: 1.79 });
+    const c = texto.split(';');
+    ok('Previred: SIS en campo 29, Expectativa de Vida 0,71% en 94 y Rentabilidad Protegida 0,9% en 95 (desde ago-2026)', c[28] === '41126' && c[93] === '16313' && c[94] === '20678' && c[27] === '242621');
+    ok('Previred: jornada en campo 93, renta imponible IPS con cotización ISL, sin centro de costo no inscrito', c[92] === '1' && c[63] === '2297546' && c[70] === '21367' && c[104] === ''); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

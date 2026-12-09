@@ -87,6 +87,15 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 - Clientes del estudio: botón pequeño "IR" antes del nombre de cada cliente para entrar a su contabilidad (reemplaza el botón "Contabilidad" de la derecha).
 
+## 1.52.2 — 09/12/2026
+
+- Archivo Previred (105 campos), corregido según los errores de validación de Previred (nov-2026):
+  - Desde ago-2026, el aporte Ley 21.735 se informa separado: SIS en el campo 29 (tasa del período), Rentabilidad Protegida 0,9% en el campo 95 y Expectativa de Vida (el resto de la tasa, 0,71% en nov-2026) en el campo 94. El 0,1% a la cuenta individual sigue en el campo 28.
+  - Campo 93: tipo de jornada (1 completa, 2 parcial).
+  - Campo 64: renta imponible IPS cuando hay cotización al ISL o a Fonasa, aunque el trabajador cotice en AFP.
+  - Campo 105: el centro de costo ya no se envía (Previred lo rechaza si no está inscrito por el pagador).
+- Resumen para comparar con Previred: desde ago-2026 el SIS se muestra dentro del Seguro Social, como en la cuadratura de Previred.
+
 ---
 
 ## 1.42.2 — 2026-12-05

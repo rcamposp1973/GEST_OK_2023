@@ -19,7 +19,13 @@ export const NOMBRE_SALUD_POR_CODIGO: Record<string, string> = { '00': 'Sin Isap
 export const NOMBRE_MUTUAL: Record<string, string> = { '00': 'ISL', '01': 'ACHS', '02': 'Mutual de Seguridad CChC', '03': 'IST' };
 export const NOMBRE_CCAF: Record<string, string> = { '00': 'Sin CCAF', '01': 'Los Andes', '02': 'La Araucana', '03': 'Los Héroes', '06': '18 de Septiembre' };
 
-export interface OpcionesPrevired { codigoMutual?: string; codigoCcaf?: string }
+export interface OpcionesPrevired {
+  codigoMutual?: string; codigoCcaf?: string;
+  /** Tasa SIS del período (%): desde ago-2026 el SIS se informa aparte en el campo 29 aunque la liquidación lo incluya en la Ley 21.735. */
+  tasaSisPercent?: number;
+  /** Informar el centro de costo (campo 105) solo si está inscrito en Previred por el pagador. */
+  informarCentroCosto?: boolean;
+}
 
 const ent = (n: any) => String(Math.max(0, Math.round(Number(n) || 0)));
 const alfa = (t: any) => String(t ?? '').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[;\r\n]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -53,10 +59,28 @@ export function generarArchivoPrevired105(slips: PayrollSlip[], employees: Emplo
     const fonasa = hs === 'FONASA';
     const codSalud = SALUD_PREVIRED[hs] || (fonasa ? '07' : '00');
     const base = Math.round(s.baseImponibleAfp || 0);
-    // Ley 21.735: 0,1% del empleador a la cuenta individual (campo 28) y el resto del aporte al Seguro Social (campo 94)
+    // Ley 21.735 (aporte del empleador), como lo valida Previred:
+    //  · 0,1% a la cuenta individual, junto a la cotización AFP (campo 28)
+    //  · hasta jul-2026: el resto (0,9%) es Expectativa de Vida (campo 94) y el SIS va aparte (campo 29)
+    //  · desde ago-2026 (3,5%): SIS (campo 29), Rentabilidad Protegida 0,9% (campo 95) y Expectativa de Vida, el resto de la tasa (campo 94)
     const ley = Math.round(Number(s.cotizacionEmpleadorLey21735) || 0);
+    const pctLey = Number((s as any).porcentajeLey21735) || (base ? (ley / base) * 100 : 0);
     const ci = ley > 0 && regimen === 'AFP' && tipoTrab === '0' ? Math.round(base * 0.001) : 0;
-    const seguroSocial = Math.max(0, ley - ci);
+    const desdeAgo26 = periodo >= '2026-08';
+    const tasaSis = Number(op.tasaSisPercent) || 0;
+    let sis = Math.round(Number(s.sisMonto) || 0);
+    let rentabilidad = 0;
+    let expectativa = Math.max(0, ley - ci);
+    if (ley > 0 && desdeAgo26 && regimen === 'AFP' && tipoTrab === '0') {
+      if (!sis) {
+        if (tasaSis > 0) sis = Math.round(base * tasaSis / 100);
+        else avisos.push(`${s.employeeName}: falta la tasa SIS del período para informar el campo 29.`);
+      }
+      rentabilidad = Math.round(base * 0.009);
+      const tasaSisReal = sis && base ? (tasaSis > 0 ? tasaSis : (sis / base) * 100) : 0;
+      expectativa = Math.max(0, Math.round(base * (pctLey - 0.1 - 0.9 - tasaSisReal) / 100));
+    }
+    const seguroSocial = expectativa;
     const salud7 = Math.round(s.saludLegal7 || 0);
     const ccafSalud = fonasa && ccaf !== '00' ? Math.round(base * 0.042) : 0; // Previred: con CCAF, 4,2% a la CCAF y 2,8% a Fonasa
     const f: string[] = Array(105).fill('');
@@ -71,18 +95,24 @@ export function generarArchivoPrevired105(slips: PayrollSlip[], employees: Emplo
     set(19, ent((e as any)?.cargasFamiliares)); set(22, ent(s.asignacionFamiliar));
     set(25, 'N');
     set(26, codAfp);
-    if (regimen === 'AFP') { set(27, ent(base)); set(28, ent((s.afpMonto || 0) + ci)); set(29, ent(s.sisMonto)); }
+    if (regimen === 'AFP') { set(27, ent(base)); set(28, ent((s.afpMonto || 0) + ci)); set(29, ent(sis)); }
     if (s.apvMonto > 0 && regimen === 'AFP') { set(40, codAfp); set(42, '1'); set(43, ent(s.apvMonto)); }
     if (esIps) { set(64, ent(base)); set(65, ent(s.afpMonto)); }
     if (fonasa) set(70, ent(salud7 - ccafSalud));
     if (mutual === '00') set(71, ent(s.mutualMonto));
+    // Con cotización a Fonasa o al ISL hay que informar la Renta Imponible IPS (campo 64), aunque cotice en AFP
+    if (!esIps && ((fonasa && salud7 > 0) || (mutual === '00' && (s.mutualMonto || 0) > 0))) set(64, ent(base));
     set(75, codSalud);
     if (!fonasa) { set(77, ent(base)); set(78, '1'); set(79, ent(s.saludMontoTotal)); set(80, ent(salud7)); set(81, ent(s.saludAdicionalIsapre)); }
     set(83, ccaf); if (ccaf !== '00') { set(84, ent(base)); set(90, ent(ccafSalud)); }
+    // Campo 93: tipo de jornada (1 = completa, 2 = parcial)
+    set(93, (e as any)?.isPartTime ? '2' : '1');
     set(94, ent(seguroSocial));
+    if (rentabilidad) set(95, ent(rentabilidad));
     set(96, mutual); if (mutual !== '00') { set(97, ent(base)); set(98, ent(s.mutualMonto)); }
     set(100, ent(s.baseImponibleAfc)); set(101, ent(s.afcTrabajadorMonto)); set(102, ent(s.afcEmpleadorMonto));
-    set(105, alfa((s as any).employeeDepartment || ''));
+    // Campo 105: centro de costo. Previred lo rechaza si no está inscrito por el pagador: va solo si se configuró uno.
+    set(105, op.informarCentroCosto ? alfa((s as any).employeeDepartment || '') : '');
     return f.join(';');
   });
   return { texto: lineas.join('\r\n'), avisos };
@@ -118,7 +148,7 @@ export function leerArchivoPrevired105(texto: string): { filas: FilaPrevired[]; 
       isapreObligatoria: n(c[79]), isapreAdicional: n(c[80]), isapreTotal: String(c[74] || '') === '07' ? 0 : isapreTotal,
       ccaf: n(c[89]) + n(c[84]) + n(c[85]) + n(c[86]) + n(c[87]) + n(c[88]) + n(c[90]),
       isl: n(c[70]), mutual: n(c[97]), imponibleAfc: n(c[99]), afcTrabajador: n(c[100]), afcEmpleador: n(c[101]),
-      seguroSocial: n(c[93]), asignacionFamiliar: n(c[21]),
+      seguroSocial: n(c[93]) + n(c[94]), asignacionFamiliar: n(c[21]),
     });
   });
   return { filas, errores };
@@ -156,8 +186,10 @@ export function cuadraturaPrevired(filas: FilaPrevired[], codigoMutual = '00') {
     const m = grupos.get(g)!; m.set(inst, (m.get(inst) || 0) + v);
   };
   for (const f of filas) {
-    add('SEGURO SOCIAL', 'Seguro Social', f.seguroSocial);
-    if (f.afp !== '00') add('AFP', NOMBRE_AFP_POR_CODIGO[f.afp] || `AFP ${f.afp}`, f.cotizacionAfp + f.sis + f.apv + f.afcTrabajador + f.afcEmpleador);
+    // Desde ago-2026 el SIS se paga dentro del Seguro Social (Ley 21.735); antes, en la planilla de la AFP
+    const sisEnSeguroSocial = f.periodo >= '2026-08';
+    add('SEGURO SOCIAL', 'Seguro Social', f.seguroSocial + (sisEnSeguroSocial ? f.sis : 0));
+    if (f.afp !== '00') add('AFP', NOMBRE_AFP_POR_CODIGO[f.afp] || `AFP ${f.afp}`, f.cotizacionAfp + (sisEnSeguroSocial ? 0 : f.sis) + f.apv + f.afcTrabajador + f.afcEmpleador);
     else add('AFC', 'AFC (seguro de cesantía)', f.afcTrabajador + f.afcEmpleador);
     add('IPS / FONASA', 'IPS (ex INP)', f.ips);
     add('IPS / FONASA', 'Fonasa', f.salud === '07' ? f.fonasa : 0);

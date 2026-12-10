@@ -107,6 +107,10 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 - Contabilizar RCV y honorarios usa Cuenta Gasto en compras y honorarios, y Cuenta Ingreso en ventas. Si el auxiliar no tiene la cuenta de ese lado, se usa la de Parámetros RCV.
 - Excel de auxiliares (listado y base maestra): las columnas "Cuenta Ingreso" y "Cuenta Gasto" van separadas. Al importar se aceptan las columnas nuevas y también la antigua "Cuenta Ingreso / Gasto".
 
+## 1.53.1 — 10/12/2026
+
+- PDF: vuelven a generarse todos los PDF del sistema (liquidaciones de sueldo y los demás). El cambio de fechas dd/mm/aaaa de la v1.42.3 se aplicaba mal a la librería de PDF y dejaba sin texto cada documento, por eso el botón no hacía nada. Las fechas en los PDF siguen saliendo dd/mm/aaaa.
+
 ---
 
 ## 1.42.2 — 2026-12-05

@@ -126,6 +126,8 @@ import { leerDtesXml } from '../src/utils/dteXmlImport';
 import { puedeUsarAgente, puedeAsignarAgente } from '../src/utils/agenteAcceso';
 import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } from '../src/utils/agenteReclasificador';
 import { cuentaIngresoAux, cuentaGastoAux, repartirCuentaAntigua } from '../src/utils/cuentasAuxiliar';
+import { instalarFechasEnPdf } from '../src/utils/instalarFechasChile';
+import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
 {
   // Agentes congelados (utils/agentesCongelados): nadie los usa ni los asigna, ni siquiera el super admin.
   ok('agentes congelados: super admin no',!puedeUsarAgente({role:'SUPER_USER',email:'x@y.cl'}));
@@ -1524,6 +1526,19 @@ import { cuentaIngresoAux, cuentaGastoAux, repartirCuentaAntigua } from '../src/
     const rep = repartirCuentaAntigua({ defaultExpenseOrIncomeAccountId: 'gas' }, ctas);
     ok('Repartir ficha antigua por naturaleza', rep.gasto === 'gas' && rep.ingreso === '');
     ok('Auxiliar sin cuentas: queda en blanco (manda Parámetros RCV)', cuentaGastoAux({}, ctas) === '' && cuentaIngresoAux(null, ctas) === '');
+  }
+  {
+    // PDF: con el formato chileno de fechas instalado, los PDF se siguen generando (falla de la v1.42.3)
+    instalarFechasEnPdf();
+    let okPdf = false, fechaCL = false;
+    try {
+      const sl: any = { employeeName: 'TRABAJADORA PRUEBA', employeeRut: '11111111-1', diasTrabajados: 30, pensionSystem: 'HABITAT', afpTasa: 11.27, healthSystem: 'FONASA', contractType: 'PLAZO_FIJO', sueldoBasePactado: 500000, sueldoBaseProporcional: 500000, totalHaberesImponibles: 500000, totalHaberes: 500000, afpMonto: 56350, saludLegal7: 35000, totalDescuentos: 91350, liquidoAPagar: 408650, period: '2026-11' };
+      const d = crearPdfLiquidacion(sl, { nombre: 'EMPRESA PRUEBA', rut: '1-9', giro: 'Desde 2026-11-30' }, 'Noviembre de 2026', r => r);
+      const txt = Buffer.from(d.output('arraybuffer')).toString('latin1');
+      okPdf = txt.length > 1000; fechaCL = txt.includes('30/11/2026');
+    } catch { okPdf = false; }
+    ok('PDF de liquidación se genera con el formato de fechas instalado', okPdf);
+    ok('PDF: las fechas AAAA-MM-DD salen dd/mm/aaaa', fechaCL);
   }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');

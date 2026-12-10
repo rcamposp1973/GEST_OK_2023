@@ -35,6 +35,8 @@ import {
 import { cleanRutString, formatChileanRut, validateRutModulo11 } from '../utils/rutMatcher';
 import { analyzeRut } from './AuxiliariesGrid';
 import { repararTexto } from '../utils/repararTexto';
+import { cuentaGastoAux, cuentaIngresoAux } from '../utils/cuentasAuxiliar';
+import { getNaturaleza } from '../utils/ifrsClassification';
 
 export interface AuxiliaryUpgradeRow {
   rowIdx: number;
@@ -61,9 +63,13 @@ export interface AuxiliaryUpgradeRow {
   creditorAccountId?: string;
   creditorAccountName?: string;
   
-  expenseOrIncomeAccountCode: string;
-  expenseOrIncomeAccountId?: string;
-  expenseOrIncomeAccountName?: string;
+  incomeAccountCode: string;
+  incomeAccountId?: string;
+  incomeAccountName?: string;
+
+  expenseAccountCode: string;
+  expenseAccountId?: string;
+  expenseAccountName?: string;
   
   // Master dimensions
   defaultCostCenter: string;
@@ -210,7 +216,10 @@ export default function AuxiliaryUpgradeModal({
     const auxSheetData = auxiliaries.map((aux, idx) => {
       const dAcc = aux.defaultDebtorAccountId ? accountLookup.byId.get(aux.defaultDebtorAccountId) : null;
       const cAcc = aux.defaultCreditorAccountId ? accountLookup.byId.get(aux.defaultCreditorAccountId) : null;
-      const eAcc = aux.defaultExpenseOrIncomeAccountId ? accountLookup.byId.get(aux.defaultExpenseOrIncomeAccountId) : null;
+      const idIng = cuentaIngresoAux(aux, accounts);
+      const idGas = cuentaGastoAux(aux, accounts);
+      const iAcc = idIng ? accountLookup.byId.get(idIng) : null;
+      const gAcc = idGas ? accountLookup.byId.get(idGas) : null;
       const analysis = analyzeRut(aux.rut, aux.name);
 
       return {
@@ -225,8 +234,10 @@ export default function AuxiliaryUpgradeModal({
         'Nombre_Cuenta_Deudor': dAcc ? dAcc.name : '',
         'Codigo_Cuenta_Acreedor': cAcc ? cAcc.code : '',
         'Nombre_Cuenta_Acreedor': cAcc ? cAcc.name : '',
-        'Codigo_Cuenta_Gasto_Ingreso': eAcc ? eAcc.code : '',
-        'Nombre_Cuenta_Gasto_Ingreso': eAcc ? eAcc.name : '',
+        'Codigo_Cuenta_Ingreso': iAcc ? iAcc.code : '',
+        'Nombre_Cuenta_Ingreso': iAcc ? iAcc.name : '',
+        'Codigo_Cuenta_Gasto': gAcc ? gAcc.code : '',
+        'Nombre_Cuenta_Gasto': gAcc ? gAcc.name : '',
         'Centro_Costo': aux.defaultCostCenter || '',
         'Item_Gasto': aux.defaultExpenseItem || '',
         'Proyecto': aux.defaultProject || '',
@@ -250,8 +261,10 @@ export default function AuxiliaryUpgradeModal({
         'Nombre_Cuenta_Deudor': 'Clientes Nacionales',
         'Codigo_Cuenta_Acreedor': '2-1-01-01',
         'Nombre_Cuenta_Acreedor': 'Proveedores Nacionales',
-        'Codigo_Cuenta_Gasto_Ingreso': '5-1-01-01',
-        'Nombre_Cuenta_Gasto_Ingreso': 'Gastos Generales',
+        'Codigo_Cuenta_Ingreso': '',
+        'Nombre_Cuenta_Ingreso': '',
+        'Codigo_Cuenta_Gasto': '5-1-01-01',
+        'Nombre_Cuenta_Gasto': 'Gastos Generales',
         'Glosa_Sugerida': 'Servicios de Mantención y Soporte Mensual',
         'Centro_Costo': 'Administración',
         'Item_Gasto': 'Insumos',
@@ -453,13 +466,22 @@ export default function AuxiliaryUpgradeModal({
       const rawCreditorAcc = columna([['cuenta', 'cta'], ['acreedor', 'proveedor']], ['nombre']);
       const creditorMatch = findAccountMatch(rawCreditorAcc);
 
-      const rawExpenseAcc = columna([['cuenta', 'cta'], ['gasto', 'ingreso']], ['nombre']);
+      // Desde la v1.53.0: columnas separadas "Cuenta Ingreso" y "Cuenta Gasto".
+      // Se sigue aceptando la columna antigua "Cuenta Ingreso / Gasto": esa cuenta va al lado que corresponde a su naturaleza.
+      const rawIncomeAcc = columna([['cuenta', 'cta'], ['ingreso']], ['nombre', 'gasto']);
+      const rawOnlyExpenseAcc = columna([['cuenta', 'cta'], ['gasto']], ['nombre', 'ingreso']);
+      const rawLegacyAcc = columna([['cuenta', 'cta'], ['gasto'], ['ingreso']], ['nombre']);
       // Códigos escritos que no existen en el plan de cuentas: se avisan (antes se ignoraban en silencio)
       const cuentasNoEncontradas = [
-        [rawDebtorAcc, 'deudor'], [rawCreditorAcc, 'acreedor'], [rawExpenseAcc, 'gasto/ingreso'],
+        [rawDebtorAcc, 'deudor'], [rawCreditorAcc, 'acreedor'], [rawIncomeAcc, 'ingreso'], [rawOnlyExpenseAcc, 'gasto'], [rawLegacyAcc, 'ingreso/gasto'],
       ].filter(([raw, ]) => raw && !findAccountMatch(raw)).map(([raw, tipo]) => `${tipo} "${raw}"`);
       cuentasNoEncontradas.forEach(c => faltantes.set(c, (faltantes.get(c) || 0) + 1));
-      const expenseMatch = findAccountMatch(rawExpenseAcc);
+      const legacyMatch = rawLegacyAcc ? findAccountMatch(rawLegacyAcc) : null;
+      const natLegacy = legacyMatch ? getNaturaleza(legacyMatch as any) : '';
+      const incomeMatch = (rawIncomeAcc ? findAccountMatch(rawIncomeAcc) : null) || (legacyMatch && natLegacy !== 'GASTO' ? legacyMatch : null);
+      const expenseMatch = (rawOnlyExpenseAcc ? findAccountMatch(rawOnlyExpenseAcc) : null) || (legacyMatch && natLegacy !== 'INGRESO' ? legacyMatch : null);
+      const rawExpenseAcc = rawOnlyExpenseAcc || (expenseMatch ? rawLegacyAcc : '');
+      const rawIncomeCode = rawIncomeAcc || (incomeMatch ? rawLegacyAcc : '');
 
       // Dimensiones de análisis y glosa
       const defaultGloss = String(
@@ -542,13 +564,24 @@ export default function AuxiliaryUpgradeModal({
           });
         }
 
-        const oldExpenseAcc = existingAux.defaultExpenseOrIncomeAccountId ? accountLookup.byId.get(existingAux.defaultExpenseOrIncomeAccountId) : null;
-        if (expenseMatch && expenseMatch.id !== existingAux.defaultExpenseOrIncomeAccountId) {
-          changes.push({ 
-            field: 'defaultExpenseOrIncomeAccountId', 
-            label: 'Cuenta Gasto / Ingreso', 
-            oldValue: oldExpenseAcc ? `[${oldExpenseAcc.code}] ${oldExpenseAcc.name}` : '(Sin Asignar)', 
-            newValue: `[${expenseMatch.code}] ${expenseMatch.name}` 
+        const idIngActual = cuentaIngresoAux(existingAux, accounts);
+        const oldIncomeAcc = idIngActual ? accountLookup.byId.get(idIngActual) : null;
+        if (incomeMatch && incomeMatch.id !== idIngActual) {
+          changes.push({
+            field: 'defaultIncomeAccountId',
+            label: 'Cuenta Ingreso',
+            oldValue: oldIncomeAcc ? `[${oldIncomeAcc.code}] ${oldIncomeAcc.name}` : '(Sin Asignar)',
+            newValue: `[${incomeMatch.code}] ${incomeMatch.name}`
+          });
+        }
+        const idGasActual = cuentaGastoAux(existingAux, accounts);
+        const oldExpenseAcc = idGasActual ? accountLookup.byId.get(idGasActual) : null;
+        if (expenseMatch && expenseMatch.id !== idGasActual) {
+          changes.push({
+            field: 'defaultExpenseAccountId',
+            label: 'Cuenta Gasto',
+            oldValue: oldExpenseAcc ? `[${oldExpenseAcc.code}] ${oldExpenseAcc.name}` : '(Sin Asignar)',
+            newValue: `[${expenseMatch.code}] ${expenseMatch.name}`
           });
         }
 
@@ -599,9 +632,12 @@ export default function AuxiliaryUpgradeModal({
         creditorAccountCode: rawCreditorAcc,
         creditorAccountId: creditorMatch?.id,
         creditorAccountName: creditorMatch ? `[${creditorMatch.code}] ${creditorMatch.name}` : undefined,
-        expenseOrIncomeAccountCode: rawExpenseAcc,
-        expenseOrIncomeAccountId: expenseMatch?.id,
-        expenseOrIncomeAccountName: expenseMatch ? `[${expenseMatch.code}] ${expenseMatch.name}` : undefined,
+        incomeAccountCode: rawIncomeCode,
+        incomeAccountId: incomeMatch?.id,
+        incomeAccountName: incomeMatch ? `[${incomeMatch.code}] ${incomeMatch.name}` : undefined,
+        expenseAccountCode: rawExpenseAcc,
+        expenseAccountId: expenseMatch?.id,
+        expenseAccountName: expenseMatch ? `[${expenseMatch.code}] ${expenseMatch.name}` : undefined,
         defaultCostCenter,
         defaultExpenseItem,
         defaultProject,
@@ -679,7 +715,8 @@ export default function AuxiliaryUpgradeModal({
             if (row.numeroCuenta) updatePayload.numeroCuenta = row.numeroCuenta;
             if (row.debtorAccountId) updatePayload.defaultDebtorAccountId = row.debtorAccountId;
             if (row.creditorAccountId) updatePayload.defaultCreditorAccountId = row.creditorAccountId;
-            if (row.expenseOrIncomeAccountId) updatePayload.defaultExpenseOrIncomeAccountId = row.expenseOrIncomeAccountId;
+            if (row.incomeAccountId) updatePayload.defaultIncomeAccountId = row.incomeAccountId;
+            if (row.expenseAccountId) updatePayload.defaultExpenseAccountId = row.expenseAccountId;
             if (row.defaultCostCenter) updatePayload.defaultCostCenter = row.defaultCostCenter;
             if (row.defaultExpenseItem) updatePayload.defaultExpenseItem = row.defaultExpenseItem;
             if (row.defaultProject) updatePayload.defaultProject = row.defaultProject;
@@ -704,7 +741,8 @@ export default function AuxiliaryUpgradeModal({
               numeroCuenta: row.numeroCuenta || '',
               defaultDebtorAccountId: row.debtorAccountId || '',
               defaultCreditorAccountId: row.creditorAccountId || '',
-              defaultExpenseOrIncomeAccountId: row.expenseOrIncomeAccountId || '',
+              defaultIncomeAccountId: row.incomeAccountId || '',
+              defaultExpenseAccountId: row.expenseAccountId || '',
               defaultCostCenter: row.defaultCostCenter || '',
               defaultExpenseItem: row.defaultExpenseItem || '',
               defaultProject: row.defaultProject || '',

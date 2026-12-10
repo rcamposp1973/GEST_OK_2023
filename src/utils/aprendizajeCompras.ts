@@ -81,7 +81,7 @@ export function palabrasDelDetalle(items: ItemXml[]): string[] {
 
 /** Elige la regla del proveedor que mejor calza con el detalle; si ninguna calza, la cuenta por defecto de la ficha. */
 export function proponerContabilizacion(
-  ficha: { reglasContables?: ReglaContable[]; defaultExpenseOrIncomeAccountId?: string; defaultCostCenter?: string; defaultExpenseItem?: string; defaultProject?: string } | null | undefined,
+  ficha: { reglasContables?: ReglaContable[]; defaultExpenseOrIncomeAccountId?: string; defaultExpenseAccountId?: string; defaultIncomeAccountId?: string; defaultCostCenter?: string; defaultExpenseItem?: string; defaultProject?: string } | null | undefined,
   items: ItemXml[],
 ): Propuesta | null {
   const palabras = palabrasDelDetalle(items);
@@ -98,8 +98,10 @@ export function proponerContabilizacion(
     const r = mejor.r;
     return { accountId: r.accountId, costCenter: r.costCenter, expenseItem: r.expenseItem, project: r.project, glosa: r.glosa || glosaXml, regla: r, coincidencias: mejor.coinc };
   }
-  if (ficha?.defaultExpenseOrIncomeAccountId) {
-    return { accountId: ficha.defaultExpenseOrIncomeAccountId, costCenter: ficha.defaultCostCenter, expenseItem: ficha.defaultExpenseItem, project: ficha.defaultProject, glosa: glosaXml, coincidencias: [] };
+  // Compras: la Cuenta Gasto; la antigua única solo si la ficha no separa ingreso y gasto
+  const cuentaCompra = ficha?.defaultExpenseAccountId || (ficha?.defaultIncomeAccountId ? '' : ficha?.defaultExpenseOrIncomeAccountId);
+  if (cuentaCompra) {
+    return { accountId: cuentaCompra, costCenter: ficha.defaultCostCenter, expenseItem: ficha.defaultExpenseItem, project: ficha.defaultProject, glosa: glosaXml, coincidencias: [] };
   }
   return null;
 }

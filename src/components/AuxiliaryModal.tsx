@@ -11,6 +11,7 @@ import {
   CustomAnalysisTableItem 
 } from '../types';
 import { formatRut } from '../utils/rutMatcher';
+import { repartirCuentaAntigua } from '../utils/cuentasAuxiliar';
 import { 
   X, 
   Building2, 
@@ -75,7 +76,8 @@ export default function AuxiliaryModal({
   const [defaultPersonalAccountId, setDefaultPersonalAccountId] = useState('');
   const [defaultOtherDebtorAccountId, setDefaultOtherDebtorAccountId] = useState('');
   const [defaultOtherCreditorAccountId, setDefaultOtherCreditorAccountId] = useState('');
-  const [defaultExpenseOrIncomeAccountId, setDefaultExpenseOrIncomeAccountId] = useState('');
+  const [defaultIncomeAccountId, setDefaultIncomeAccountId] = useState('');
+  const [defaultExpenseAccountId, setDefaultExpenseAccountId] = useState('');
   const [defaultGloss, setDefaultGloss] = useState('');
 
   const [defaultCostCenter, setDefaultCostCenter] = useState('');
@@ -125,7 +127,10 @@ export default function AuxiliaryModal({
         setDefaultPersonalAccountId(editingAuxiliary.defaultPersonalAccountId || '');
         setDefaultOtherDebtorAccountId(editingAuxiliary.defaultOtherDebtorAccountId || '');
         setDefaultOtherCreditorAccountId(editingAuxiliary.defaultOtherCreditorAccountId || '');
-        setDefaultExpenseOrIncomeAccountId(editingAuxiliary.defaultExpenseOrIncomeAccountId || '');
+        // Fichas antiguas con una sola cuenta: se reparte en Ingreso o Gasto según su naturaleza
+        const rep = repartirCuentaAntigua(editingAuxiliary, accounts);
+        setDefaultIncomeAccountId(rep.ingreso);
+        setDefaultExpenseAccountId(rep.gasto);
         setDefaultGloss(editingAuxiliary.defaultGloss || '');
         setDefaultCostCenter(editingAuxiliary.defaultCostCenter || '');
         setDefaultExpenseItem(editingAuxiliary.defaultExpenseItem || '');
@@ -148,7 +153,8 @@ export default function AuxiliaryModal({
         setDefaultPersonalAccountId('');
         setDefaultOtherDebtorAccountId('');
         setDefaultOtherCreditorAccountId('');
-        setDefaultExpenseOrIncomeAccountId('');
+        setDefaultIncomeAccountId('');
+        setDefaultExpenseAccountId('');
         setDefaultGloss('');
         setDefaultCostCenter('');
         setDefaultExpenseItem('');
@@ -162,16 +168,17 @@ export default function AuxiliaryModal({
   }, [isOpen, editingAuxiliary]);
 
   // Analizar requerimientos de la cuenta de Ingreso / Costo seleccionada
-  const selectedIncomeExpenseAcc = useMemo(() => {
-    if (!defaultExpenseOrIncomeAccountId) return null;
-    return accounts.find(a => a.id === defaultExpenseOrIncomeAccountId || a.code === defaultExpenseOrIncomeAccountId) || null;
-  }, [accounts, defaultExpenseOrIncomeAccountId]);
+  const buscarCta = (id: string) => (id ? accounts.find(a => a.id === id || a.code === id) || null : null);
+  const selectedIncomeAcc = useMemo(() => buscarCta(defaultIncomeAccountId), [accounts, defaultIncomeAccountId]);
+  const selectedExpenseAcc = useMemo(() => buscarCta(defaultExpenseAccountId), [accounts, defaultExpenseAccountId]);
+  // Para el análisis se muestra primero la cuenta de gasto (es la que suele exigir centro de costo e ítem)
+  const selectedIncomeExpenseAcc = selectedExpenseAcc || selectedIncomeAcc;
 
   // Evaluamos si alguna de las cuentas asignadas exige análisis
-  const requiresCC = Boolean(selectedIncomeExpenseAcc?.requiereCentroCosto);
-  const requiresItem = Boolean(selectedIncomeExpenseAcc?.requiereItemGasto);
-  const requiresProj = Boolean(selectedIncomeExpenseAcc?.requiereProyecto);
-  const requiresProd = Boolean(selectedIncomeExpenseAcc?.requiereProducto);
+  const requiresCC = Boolean(selectedExpenseAcc?.requiereCentroCosto || selectedIncomeAcc?.requiereCentroCosto);
+  const requiresItem = Boolean(selectedExpenseAcc?.requiereItemGasto || selectedIncomeAcc?.requiereItemGasto);
+  const requiresProj = Boolean(selectedExpenseAcc?.requiereProyecto || selectedIncomeAcc?.requiereProyecto);
+  const requiresProd = Boolean(selectedExpenseAcc?.requiereProducto || selectedIncomeAcc?.requiereProducto);
 
   const hasRequiredAnalysis = requiresCC || requiresItem || requiresProj || requiresProd;
 
@@ -216,7 +223,9 @@ export default function AuxiliaryModal({
         defaultPersonalAccountId: defaultPersonalAccountId || undefined,
         defaultOtherDebtorAccountId: defaultOtherDebtorAccountId || undefined,
         defaultOtherCreditorAccountId: defaultOtherCreditorAccountId || undefined,
-        defaultExpenseOrIncomeAccountId: defaultExpenseOrIncomeAccountId || undefined,
+        defaultIncomeAccountId: defaultIncomeAccountId || undefined,
+        defaultExpenseAccountId: defaultExpenseAccountId || undefined,
+        defaultExpenseOrIncomeAccountId: '', // el campo antiguo único queda vacío: ahora se usan los dos de arriba
         defaultGloss: defaultGloss.trim() || undefined,
         defaultCostCenter: defaultCostCenter ? defaultCostCenter.toUpperCase() : undefined,
         defaultExpenseItem: defaultExpenseItem ? defaultExpenseItem.toUpperCase() : undefined,
@@ -492,16 +501,35 @@ export default function AuxiliaryModal({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-indigo-950 mb-1">
-                  Contrapartida Gasto / Ingreso
+                <label className="block text-xs font-semibold text-indigo-950 mb-1" title="Se usa cuando le vendes a este auxiliar (RCV ventas)">
+                  Cuenta Ingreso (ventas)
                 </label>
                 <select
-                  value={defaultExpenseOrIncomeAccountId}
-                  onChange={(e) => setDefaultExpenseOrIncomeAccountId(e.target.value)}
+                  value={defaultIncomeAccountId}
+                  onChange={(e) => setDefaultIncomeAccountId(e.target.value)}
                   disabled={isReadOnly}
                   className="w-full px-2.5 py-2 text-xs font-medium bg-indigo-50/50 border border-indigo-200 rounded-lg focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
                 >
-                  <option value="">(Cuenta de Gasto/Ingreso por defecto)</option>
+                  <option value="">(Usar la de Parámetros RCV)</option>
+                  {accounts.map(a => (
+                    <option key={a.id} value={a.id}>
+                      [{a.code}] {a.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-indigo-950 mb-1" title="Se usa cuando le compras a este auxiliar o te emite boletas de honorarios">
+                  Cuenta Gasto (compras y honorarios)
+                </label>
+                <select
+                  value={defaultExpenseAccountId}
+                  onChange={(e) => setDefaultExpenseAccountId(e.target.value)}
+                  disabled={isReadOnly}
+                  className="w-full px-2.5 py-2 text-xs font-medium bg-indigo-50/50 border border-indigo-200 rounded-lg focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
+                >
+                  <option value="">(Usar la de Parámetros RCV)</option>
                   {accounts.map(a => (
                     <option key={a.id} value={a.id}>
                       [{a.code}] {a.name}

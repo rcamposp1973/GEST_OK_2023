@@ -73,6 +73,8 @@ export function filterAuxiliariesForAccount<T extends {
   defaultOtherDebtorAccountId?: string;
   defaultOtherCreditorAccountId?: string;
   defaultExpenseOrIncomeAccountId?: string;
+  defaultIncomeAccountId?: string;
+  defaultExpenseAccountId?: string;
   defaultDebtorAccountIds?: string[];
   defaultCreditorAccountIds?: string[];
 }>(
@@ -94,6 +96,8 @@ export function filterAuxiliariesForAccount<T extends {
         aux.defaultOtherDebtorAccountId === accountId ||
         aux.defaultOtherCreditorAccountId === accountId ||
         aux.defaultExpenseOrIncomeAccountId === accountId ||
+        aux.defaultIncomeAccountId === accountId ||
+        aux.defaultExpenseAccountId === accountId ||
         aux.defaultDebtorAccountIds?.includes(accountId) ||
         aux.defaultCreditorAccountIds?.includes(accountId)
       ) {

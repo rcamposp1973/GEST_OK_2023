@@ -353,7 +353,9 @@ export interface Auxiliary {
   defaultPersonalAccountId?: string; // Cuenta Contable de Personal (ej. 1104009 Anticipo Trabajadores, 1104003 Préstamos Trabajadores)
   defaultOtherDebtorAccountId?: string; // Cuenta Contable Deudores Varios (no del giro)
   defaultOtherCreditorAccountId?: string; // Cuenta Contable Acreedores Varios (socios, bancos, previsionales)
-  defaultExpenseOrIncomeAccountId?: string; // Cuenta Contable de Ingreso o Costo/Gasto por Defecto
+  defaultExpenseOrIncomeAccountId?: string; // Antiguo: una sola cuenta de Ingreso o Costo/Gasto (se lee según su naturaleza)
+  defaultIncomeAccountId?: string; // Cuenta de Ingreso por defecto (ventas al auxiliar)
+  defaultExpenseAccountId?: string; // Cuenta de Gasto/Costo por defecto (compras y honorarios del auxiliar)
   defaultGloss?: string; // Glosa Predeterminada / Sugerida para Asientos y Comprobantes Contables
   defaultCostCenter?: string;
   defaultExpenseItem?: string;

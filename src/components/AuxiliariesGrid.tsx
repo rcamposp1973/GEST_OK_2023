@@ -1,4 +1,5 @@
 import { formatearRut } from '../utils/rutFormato';
+import { cuentaGastoAux, cuentaIngresoAux } from '../utils/cuentasAuxiliar';
 import React, { useState, useMemo } from 'react';
 import { 
   Auxiliary, 
@@ -209,7 +210,7 @@ export default function AuxiliariesGrid({
         const existing = map.get(clean)!;
         const scoreExisting = (existing.defaultCreditorAccountId ? 10 : 0) + 
                               (existing.defaultDebtorAccountId ? 10 : 0) + 
-                              (existing.defaultExpenseOrIncomeAccountId ? 8 : 0) +
+                              (existing.defaultExpenseOrIncomeAccountId || existing.defaultIncomeAccountId || existing.defaultExpenseAccountId ? 8 : 0) +
                               (existing.defaultGloss ? 6 : 0) +
                               (existing.defaultCostCenter ? 4 : 0) +
                               (existing.defaultExpenseItem ? 4 : 0) +
@@ -220,7 +221,7 @@ export default function AuxiliariesGrid({
                               (existing.phone ? 2 : 0);
         const scoreNew = (aux.defaultCreditorAccountId ? 10 : 0) + 
                          (aux.defaultDebtorAccountId ? 10 : 0) + 
-                         (aux.defaultExpenseOrIncomeAccountId ? 8 : 0) + 
+                         (aux.defaultExpenseOrIncomeAccountId || aux.defaultIncomeAccountId || aux.defaultExpenseAccountId ? 8 : 0) + 
                          (aux.defaultGloss ? 6 : 0) +
                          (aux.defaultCostCenter ? 4 : 0) + 
                          (aux.defaultExpenseItem ? 4 : 0) + 
@@ -251,6 +252,8 @@ export default function AuxiliariesGrid({
         if (!primary.defaultExpenseOrIncomeAccountId && secondary.defaultExpenseOrIncomeAccountId) {
           primary.defaultExpenseOrIncomeAccountId = secondary.defaultExpenseOrIncomeAccountId;
         }
+        if (!primary.defaultIncomeAccountId && secondary.defaultIncomeAccountId) primary.defaultIncomeAccountId = secondary.defaultIncomeAccountId;
+        if (!primary.defaultExpenseAccountId && secondary.defaultExpenseAccountId) primary.defaultExpenseAccountId = secondary.defaultExpenseAccountId;
         if (!primary.defaultCostCenter && secondary.defaultCostCenter) {
           primary.defaultCostCenter = secondary.defaultCostCenter;
         }
@@ -498,7 +501,10 @@ export default function AuxiliariesGrid({
     const data = filteredAuxiliaries.map((aux, idx) => {
       const dAcc = aux.defaultDebtorAccountId ? accountMap.get(aux.defaultDebtorAccountId) : null;
       const cAcc = aux.defaultCreditorAccountId ? accountMap.get(aux.defaultCreditorAccountId) : null;
-      const eAcc = aux.defaultExpenseOrIncomeAccountId ? accountMap.get(aux.defaultExpenseOrIncomeAccountId) : null;
+      const idIng = cuentaIngresoAux(aux, accounts);
+      const idGas = cuentaGastoAux(aux, accounts);
+      const iAcc = idIng ? accountMap.get(idIng) : null;
+      const gAcc = idGas ? accountMap.get(idGas) : null;
       const analysis = analyzeRut(aux.rut, aux.name);
 
       return {
@@ -514,7 +520,8 @@ export default function AuxiliariesGrid({
         'Teléfono': aux.phone || '',
         'Cuenta Deudor (Cliente)': dAcc ? `[${dAcc.code}] ${dAcc.name}` : '',
         'Cuenta Acreedor (Proveedor)': cAcc ? `[${cAcc.code}] ${cAcc.name}` : '',
-        'Cuenta Ingreso / Gasto': eAcc ? `[${eAcc.code}] ${eAcc.name}` : '',
+        'Cuenta Ingreso': iAcc ? `[${iAcc.code}] ${iAcc.name}` : '',
+        'Cuenta Gasto': gAcc ? `[${gAcc.code}] ${gAcc.name}` : '',
         'Centro de Costo': aux.defaultCostCenter || '',
         'Item de Gasto': aux.defaultExpenseItem || '',
         'Proyecto': aux.defaultProject || '',

@@ -100,6 +100,13 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 - RCV y honorarios: la "Cuenta Ingreso / Gasto" del auxiliar ya no se cruza. Si es una cuenta de ingreso no se usa en sus compras ni honorarios, y si es de gasto no se usa en sus ventas; en ese caso se usa la cuenta de Parámetros RCV. Evita que un auxiliar "Ambos" lleve sus compras a Ventas.
 
+## 1.53.0 — 09/12/2026
+
+- Ficha del auxiliar: la cuenta única "Contrapartida Gasto / Ingreso" se separa en dos: **Cuenta Ingreso (ventas)** y **Cuenta Gasto (compras y honorarios)**. Un auxiliar "Ambos" puede tener una cuenta para lo que se le vende y otra para lo que se le compra.
+- Las fichas antiguas no se pierden: al abrirlas, la cuenta que tenían aparece en el lado que corresponde a su naturaleza (ingreso o gasto). Al guardar, queda en los campos nuevos.
+- Contabilizar RCV y honorarios usa Cuenta Gasto en compras y honorarios, y Cuenta Ingreso en ventas. Si el auxiliar no tiene la cuenta de ese lado, se usa la de Parámetros RCV.
+- Excel de auxiliares (listado y base maestra): las columnas "Cuenta Ingreso" y "Cuenta Gasto" van separadas. Al importar se aceptan las columnas nuevas y también la antigua "Cuenta Ingreso / Gasto".
+
 ---
 
 ## 1.42.2 — 2026-12-05

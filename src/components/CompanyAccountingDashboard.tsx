@@ -22,6 +22,7 @@ import LibroDiarioView from './LibroDiarioView';
 import LibroMayorView from './LibroMayorView';
 import Balance8ColumnasView from './Balance8ColumnasView';
 import NormalizarReferenciasModal from './NormalizarReferenciasModal';
+import { cuentaGastoAux, cuentaIngresoAux } from '../utils/cuentasAuxiliar';
 import BalanceIFRSView from './BalanceIFRSView';
 import EstadoResultadosView from './EstadoResultadosView';
 import IndicadoresFinancierosView from './IndicadoresFinancierosView';
@@ -1233,6 +1234,8 @@ export default function CompanyAccountingDashboard({
               defaultDebtorAccountId: item.defaultDebtorAccountId || '',
               defaultCreditorAccountId: item.defaultCreditorAccountId || '',
               defaultExpenseOrIncomeAccountId: item.defaultExpenseOrIncomeAccountId || '',
+              defaultIncomeAccountId: item.defaultIncomeAccountId || '',
+              defaultExpenseAccountId: item.defaultExpenseAccountId || '',
               defaultGloss: item.defaultGloss || '',
               defaultCostCenter: item.defaultCostCenter || '',
               defaultExpenseItem: item.defaultExpenseItem || '',
@@ -1252,7 +1255,7 @@ export default function CompanyAccountingDashboard({
         const sorted = [...list].sort((a, b) => {
           const scoreA = (a.defaultCreditorAccountId ? 10 : 0) + 
                          (a.defaultDebtorAccountId ? 10 : 0) + 
-                         (a.defaultExpenseOrIncomeAccountId ? 8 : 0) + 
+                         (a.defaultExpenseOrIncomeAccountId || a.defaultIncomeAccountId || a.defaultExpenseAccountId ? 8 : 0) + 
                          (a.defaultGloss ? 6 : 0) + 
                          (a.defaultCostCenter ? 4 : 0) + 
                          (a.defaultExpenseItem ? 4 : 0) + 
@@ -1266,7 +1269,7 @@ export default function CompanyAccountingDashboard({
                          (a.name && a.name.length > 5 ? 2 : 0);
           const scoreB = (b.defaultCreditorAccountId ? 10 : 0) + 
                          (b.defaultDebtorAccountId ? 10 : 0) + 
-                         (b.defaultExpenseOrIncomeAccountId ? 8 : 0) + 
+                         (b.defaultExpenseOrIncomeAccountId || b.defaultIncomeAccountId || b.defaultExpenseAccountId ? 8 : 0) + 
                          (b.defaultGloss ? 6 : 0) + 
                          (b.defaultCostCenter ? 4 : 0) + 
                          (b.defaultExpenseItem ? 4 : 0) + 
@@ -1306,6 +1309,14 @@ export default function CompanyAccountingDashboard({
           }
           if (!primary.defaultExpenseOrIncomeAccountId && d.defaultExpenseOrIncomeAccountId) {
             primary.defaultExpenseOrIncomeAccountId = d.defaultExpenseOrIncomeAccountId;
+            changed = true;
+          }
+          if (!primary.defaultIncomeAccountId && d.defaultIncomeAccountId) {
+            primary.defaultIncomeAccountId = d.defaultIncomeAccountId;
+            changed = true;
+          }
+          if (!primary.defaultExpenseAccountId && d.defaultExpenseAccountId) {
+            primary.defaultExpenseAccountId = d.defaultExpenseAccountId;
             changed = true;
           }
           if (!primary.defaultGloss && d.defaultGloss) {
@@ -1355,6 +1366,8 @@ export default function CompanyAccountingDashboard({
           defaultDebtorAccountId: primary.defaultDebtorAccountId || '',
           defaultCreditorAccountId: primary.defaultCreditorAccountId || '',
           defaultExpenseOrIncomeAccountId: primary.defaultExpenseOrIncomeAccountId || '',
+          defaultIncomeAccountId: primary.defaultIncomeAccountId || '',
+          defaultExpenseAccountId: primary.defaultExpenseAccountId || '',
           defaultGloss: primary.defaultGloss || '',
           defaultCostCenter: primary.defaultCostCenter || '',
           defaultExpenseItem: primary.defaultExpenseItem || '',
@@ -3446,12 +3459,10 @@ export default function CompanyAccountingDashboard({
       };
     };
 
-    // La ficha del auxiliar tiene UNA "Cuenta Ingreso / Gasto". En un auxiliar que es cliente y proveedor (Ambos),
-    // una cuenta de ingreso no se usa en sus compras ni una de gasto en sus ventas: se pasa a Parámetros RCV.
-    const cuentaAux = aux?.defaultExpenseOrIncomeAccountId ? accounts.find(a => a.id === aux.defaultExpenseOrIncomeAccountId) : undefined;
-    const natAux = cuentaAux ? getNaturaleza(cuentaAux as any) : '';
-    const auxCuentaCompra = cuentaAux && natAux !== 'INGRESO' ? cuentaAux.id : '';
-    const auxCuentaVenta = cuentaAux && natAux !== 'GASTO' ? cuentaAux.id : '';
+    // La ficha del auxiliar tiene Cuenta Ingreso (ventas) y Cuenta Gasto (compras y honorarios). En fichas antiguas, con una sola
+    // cuenta, esa se usa solo del lado que corresponde a su naturaleza; para el otro lado se pasa a Parámetros RCV.
+    const auxCuentaCompra = cuentaGastoAux(aux, accounts);
+    const auxCuentaVenta = cuentaIngresoAux(aux, accounts);
 
     if (docItem.tipoRegistro === 'Compra') {
       // 1. Gasto / Costo -> PRIORIDAD: 1. Doc Override -> 2. Ficha Auxiliar (Proveedor) -> 3. Config General RCV
@@ -5828,6 +5839,8 @@ export default function CompanyAccountingDashboard({
       defaultDebtorAccountId: auxData.defaultDebtorAccountId || '',
       defaultCreditorAccountId: auxData.defaultCreditorAccountId || '',
       defaultExpenseOrIncomeAccountId: auxData.defaultExpenseOrIncomeAccountId || '',
+      defaultIncomeAccountId: auxData.defaultIncomeAccountId || '',
+      defaultExpenseAccountId: auxData.defaultExpenseAccountId || '',
       defaultCostCenter: auxData.defaultCostCenter || '',
       defaultExpenseItem: auxData.defaultExpenseItem || '',
       defaultProject: auxData.defaultProject || '',

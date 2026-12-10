@@ -1505,6 +1505,8 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
     const c = texto.split(';');
     ok('Previred: SIS en campo 29, Expectativa de Vida 0,71% en 94 y Rentabilidad Protegida 0,9% en 95 (desde ago-2026)', c[28] === '41126' && c[93] === '16313' && c[94] === '20678' && c[27] === '242621');
     ok('Previred: jornada en campo 93, renta imponible IPS con cotización ISL, sin centro de costo no inscrito', c[92] === '1' && c[63] === '2297546' && c[70] === '21367' && c[104] === ''); }
+  { const cd = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
+    ok('RCV: la cuenta del auxiliar no se cruza entre compras y ventas (auxiliar Ambos)', /auxCuentaCompra = cuentaAux && natAux !== 'INGRESO'/.test(cd) && /cuentaGastoId \|\| auxCuentaVenta \|\| rcvParams\?\.defaultSalesIncomeAccountId/.test(cd) && !/aux\?\.defaultExpenseOrIncomeAccountId \|\| rcvParams/.test(cd)); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

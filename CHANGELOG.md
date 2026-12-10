@@ -96,6 +96,10 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
   - Campo 105: el centro de costo ya no se envía (Previred lo rechaza si no está inscrito por el pagador).
 - Resumen para comparar con Previred: desde ago-2026 el SIS se muestra dentro del Seguro Social, como en la cuadratura de Previred.
 
+## 1.52.3 — 09/12/2026
+
+- RCV y honorarios: la "Cuenta Ingreso / Gasto" del auxiliar ya no se cruza. Si es una cuenta de ingreso no se usa en sus compras ni honorarios, y si es de gasto no se usa en sus ventas; en ese caso se usa la cuenta de Parámetros RCV. Evita que un auxiliar "Ambos" lleve sus compras a Ventas.
+
 ---
 
 ## 1.42.2 — 2026-12-05

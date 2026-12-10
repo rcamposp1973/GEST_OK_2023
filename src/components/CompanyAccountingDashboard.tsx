@@ -3446,10 +3446,17 @@ export default function CompanyAccountingDashboard({
       };
     };
 
+    // La ficha del auxiliar tiene UNA "Cuenta Ingreso / Gasto". En un auxiliar que es cliente y proveedor (Ambos),
+    // una cuenta de ingreso no se usa en sus compras ni una de gasto en sus ventas: se pasa a Parámetros RCV.
+    const cuentaAux = aux?.defaultExpenseOrIncomeAccountId ? accounts.find(a => a.id === aux.defaultExpenseOrIncomeAccountId) : undefined;
+    const natAux = cuentaAux ? getNaturaleza(cuentaAux as any) : '';
+    const auxCuentaCompra = cuentaAux && natAux !== 'INGRESO' ? cuentaAux.id : '';
+    const auxCuentaVenta = cuentaAux && natAux !== 'GASTO' ? cuentaAux.id : '';
+
     if (docItem.tipoRegistro === 'Compra') {
       // 1. Gasto / Costo -> PRIORIDAD: 1. Doc Override -> 2. Ficha Auxiliar (Proveedor) -> 3. Config General RCV
       const expenseAcc = resolveAccountDetails(
-        docItem.cuentaGastoId || aux?.defaultExpenseOrIncomeAccountId || rcvParams?.defaultCostOrExpenseAccountId,
+        docItem.cuentaGastoId || auxCuentaCompra || rcvParams?.defaultCostOrExpenseAccountId,
         ['4202002', '4202', '4.2.02', '4102', '4201', '4101', 'gasto', 'costo', 'compra'],
         'Gasto',
         '4202002',
@@ -3479,7 +3486,7 @@ export default function CompanyAccountingDashboard({
       const exentoAntiguo = accounts.find(a => a.id === rcvParams?.exentoAccountId);
       const exentoAntiguoEsGasto = exentoAntiguo && getNaturaleza(exentoAntiguo as any) === 'GASTO';
       const exentoAcc = resolveAccountDetails(
-        docItem.cuentaGastoId || aux?.defaultExpenseOrIncomeAccountId || rcvParams?.exentoCompraAccountId
+        docItem.cuentaGastoId || auxCuentaCompra || rcvParams?.exentoCompraAccountId
           || (exentoAntiguoEsGasto ? rcvParams?.exentoAccountId : '') || rcvParams?.defaultCostOrExpenseAccountId,
         ['exento', 'no gravado', 'no afecto', 'gasto', 'costo', 'compra'],
         'Gasto',
@@ -3626,7 +3633,7 @@ export default function CompanyAccountingDashboard({
 
       // 2. Ingreso por Ventas -> PRIORIDAD: 1. Doc Override -> 2. Ficha Auxiliar (Cliente) -> 3. Config General RCV
       const salesAcc = resolveAccountDetails(
-        docItem.cuentaGastoId || aux?.defaultExpenseOrIncomeAccountId || rcvParams?.defaultSalesIncomeAccountId,
+        docItem.cuentaGastoId || auxCuentaVenta || rcvParams?.defaultSalesIncomeAccountId,
         ['3101001', '3101', '3.1.01.001', '3.1.01', '5101001', '5101', 'venta', 'ingreso'],
         'Ingreso',
         '3101001',
@@ -3808,7 +3815,7 @@ export default function CompanyAccountingDashboard({
 
     } else { // Honorarios (BHE)
       const honorarioExpenseAcc = resolveAccountDetails(
-        docItem.cuentaGastoId || aux?.defaultExpenseOrIncomeAccountId || rcvParams?.defaultHonorariosExpenseAccountId,
+        docItem.cuentaGastoId || auxCuentaCompra || rcvParams?.defaultHonorariosExpenseAccountId,
         ['4201002', '4201', '4102001', '4.2.01', 'honorario', 'gasto'],
         'Gasto',
         '4201002',

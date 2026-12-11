@@ -111,6 +111,11 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 - PDF: vuelven a generarse todos los PDF del sistema (liquidaciones de sueldo y los demás). El cambio de fechas dd/mm/aaaa de la v1.42.3 se aplicaba mal a la librería de PDF y dejaba sin texto cada documento, por eso el botón no hacía nada. Las fechas en los PDF siguen saliendo dd/mm/aaaa.
 
+## 1.53.2 — 10/12/2026
+
+- Excel de auxiliares (Upgrade / Cargar Excel): el rol se lee completo (Honorarios, Personal, Deudores Varios, Acreedores Varios, Ambos, Cliente, Proveedor). Antes, todo rol que no fuera cliente, proveedor o ambos se grababa como "Deudor". Si la celda del rol viene vacía, ya no se cambia el rol que tiene la ficha.
+- Se actualiza todo lo que cambió en el Excel: datos de contacto, banco, glosa, las cuatro cuentas, centro de costo, ítem, proyecto y producto. Si una celda viene vacía y el Excel trae esa columna, el dato se borra de la ficha. La vista previa muestra cada cambio antes de aplicarlo.
+
 ---
 
 ## 1.42.2 — 2026-12-05

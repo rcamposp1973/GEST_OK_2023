@@ -37,6 +37,7 @@ import { analyzeRut } from './AuxiliariesGrid';
 import { repararTexto } from '../utils/repararTexto';
 import { cuentaGastoAux, cuentaIngresoAux } from '../utils/cuentasAuxiliar';
 import { getNaturaleza } from '../utils/ifrsClassification';
+import { leerRolAuxiliar } from '../utils/rolAuxiliar';
 
 export interface AuxiliaryUpgradeRow {
   rowIdx: number;
@@ -86,6 +87,7 @@ export interface AuxiliaryUpgradeRow {
     label: string;
     oldValue: string;
     newValue: string;
+    valor?: string; // lo que se graba en la ficha ('' = se deja en blanco)
   }[];
   errorMessage?: string;
 }
@@ -394,6 +396,10 @@ export default function AuxiliaryUpgradeModal({
           incluye.every(grupo => grupo.some(t => key.includes(t))) && !excluye.some(t => key.includes(t)) && String(normalizedRow[key]).trim() !== '');
         return k ? String(normalizedRow[k]).trim() : '';
       };
+      // ¿El Excel trae esa columna (aunque la celda esté vacía)? Si la trae vacía, el dato se borra de la ficha.
+      const hay = (...claves: string[]) => claves.some(c => c in normalizedRow);
+      const hayCol = (incluye: string[][], excluye: string[] = []) => Object.keys(normalizedRow).some(key =>
+        incluye.every(grupo => grupo.some(t => key.includes(t))) && !excluye.some(t => key.includes(t)));
 
       // Extraer campos con heurística flexible
       const rawRut = String(
@@ -436,10 +442,9 @@ export default function AuxiliaryUpgradeModal({
         ''
       ).trim().toLowerCase();
 
-      let role: 'Deudor' | 'Acreedor' | 'Ambos' = 'Deudor';
-      if (rawRole.includes('ambos') || rawRole.includes('both')) role = 'Ambos';
-      else if (rawRole.includes('acreedor') || rawRole.includes('proveedor') || rawRole.includes('supplier')) role = 'Acreedor';
-      else if (rawRole.includes('deudor') || rawRole.includes('cliente') || rawRole.includes('customer')) role = 'Deudor';
+      // Todos los roles de la ficha (Honorarios, Personal, Varios…). Vacío o no reconocido: no se cambia el rol actual.
+      const rolLeido = leerRolAuxiliar(rawRole);
+      const role = rolLeido || 'Deudor'; // solo para auxiliares nuevos
 
       // Estado
       const rawEstado = String(normalizedRow['estado'] || normalizedRow['status'] || 'Activo').trim().toLowerCase();
@@ -512,92 +517,47 @@ export default function AuxiliaryUpgradeModal({
         errorMessage = analysis.reason || 'RUT inválido o vacío';
         errorCount++;
       } else if (existingAux) {
-        // Comparar campo por campo para detectar upgrades
-        if (name && name !== existingAux.name) {
-          changes.push({ field: 'name', label: 'Razón Social', oldValue: existingAux.name || '(Vacío)', newValue: name });
-        }
-        if (role && role !== existingAux.role) {
-          changes.push({ field: 'role', label: 'Rol', oldValue: existingAux.role || 'Deudor', newValue: role });
-        }
-        if (estado && estado !== (existingAux.estado || 'Activo')) {
-          changes.push({ field: 'estado', label: 'Estado', oldValue: existingAux.estado || 'Activo', newValue: estado });
-        }
-        if (email && email !== existingAux.email) {
-          changes.push({ field: 'email', label: 'Email', oldValue: existingAux.email || '(Vacío)', newValue: email });
-        }
-        if (phone && phone !== existingAux.phone) {
-          changes.push({ field: 'phone', label: 'Teléfono', oldValue: existingAux.phone || '(Vacío)', newValue: phone });
-        }
-        if (banco && banco !== existingAux.banco) {
-          changes.push({ field: 'banco', label: 'Banco', oldValue: existingAux.banco || '(Vacío)', newValue: banco });
-        }
-        if (tipoCuenta && tipoCuenta !== existingAux.tipoCuenta) {
-          changes.push({ field: 'tipoCuenta', label: 'Tipo Cuenta', oldValue: existingAux.tipoCuenta || '(Vacío)', newValue: tipoCuenta });
-        }
-        if (numeroCuenta && numeroCuenta !== existingAux.numeroCuenta) {
-          changes.push({ field: 'numeroCuenta', label: 'N° Cuenta', oldValue: existingAux.numeroCuenta || '(Vacío)', newValue: numeroCuenta });
-        }
+        // Comparar campo por campo: se actualiza todo lo que cambió en el Excel.
+        // Una celda vacía borra el dato solo si el Excel trae esa columna.
+        const txt = (field: string, label: string, nuevo: string, actual: string | undefined, presente: boolean) => {
+          const act = String(actual || '');
+          if (nuevo && nuevo !== act) changes.push({ field, label, oldValue: act || '(Vacío)', newValue: nuevo, valor: nuevo });
+          else if (!nuevo && presente && act) changes.push({ field, label, oldValue: act, newValue: '(Vacío)', valor: '' });
+        };
+        const ver = (id?: string) => { const c = id ? accountLookup.byId.get(id) : null; return c ? `[${c.code}] ${c.name}` : '(Sin Asignar)'; };
+        const cta = (field: string, label: string, raw: string, match: ChartOfAccount | null | undefined, actual: string, presente: boolean) => {
+          if (match && match.id !== actual) changes.push({ field, label, oldValue: ver(actual), newValue: `[${match.code}] ${match.name}`, valor: match.id });
+          else if (!raw && presente && actual) changes.push({ field, label, oldValue: ver(actual), newValue: '(Sin Asignar)', valor: '' });
+        };
 
-        // Glosa sugerida
-        if (defaultGloss && defaultGloss !== (existingAux.defaultGloss || '')) {
-          changes.push({ field: 'defaultGloss', label: 'Glosa Sugerida', oldValue: existingAux.defaultGloss || '(Vacío)', newValue: defaultGloss });
+        if (name && name !== existingAux.name) {
+          changes.push({ field: 'name', label: 'Razón Social', oldValue: existingAux.name || '(Vacío)', newValue: name, valor: name });
         }
+        if (rolLeido && rolLeido !== (existingAux.role || 'Deudor')) {
+          changes.push({ field: 'role', label: 'Rol', oldValue: existingAux.role || 'Deudor', newValue: rolLeido, valor: rolLeido });
+        }
+        if (hay('estado', 'status') && estado !== (existingAux.estado || 'Activo')) {
+          changes.push({ field: 'estado', label: 'Estado', oldValue: existingAux.estado || 'Activo', newValue: estado, valor: estado });
+        }
+        txt('email', 'Email', email, existingAux.email, hay('email', 'correo', 'correoelectronico'));
+        txt('phone', 'Teléfono', phone, existingAux.phone, hay('telefono', 'fono', 'celular', 'phone'));
+        txt('banco', 'Banco', banco, existingAux.banco, hay('banco', 'bank'));
+        txt('tipoCuenta', 'Tipo Cuenta', tipoCuenta, existingAux.tipoCuenta, hay('tipocuenta', 'tipodecuenta'));
+        txt('numeroCuenta', 'N° Cuenta', numeroCuenta, existingAux.numeroCuenta, hay('numerocuenta', 'nrocuenta', 'ncuenta', 'nodecuenta'));
+        txt('defaultGloss', 'Glosa Sugerida', defaultGloss, existingAux.defaultGloss, hay('glosasugerida', 'glosa', 'glosapordefecto', 'glosadefecto', 'descripcion'));
 
         // Cuentas contables
-        const oldDebtorAcc = existingAux.defaultDebtorAccountId ? accountLookup.byId.get(existingAux.defaultDebtorAccountId) : null;
-        if (debtorMatch && debtorMatch.id !== existingAux.defaultDebtorAccountId) {
-          changes.push({ 
-            field: 'defaultDebtorAccountId', 
-            label: 'Cuenta Deudor (Cliente)', 
-            oldValue: oldDebtorAcc ? `[${oldDebtorAcc.code}] ${oldDebtorAcc.name}` : '(Sin Asignar)', 
-            newValue: `[${debtorMatch.code}] ${debtorMatch.name}` 
-          });
-        }
-
-        const oldCreditorAcc = existingAux.defaultCreditorAccountId ? accountLookup.byId.get(existingAux.defaultCreditorAccountId) : null;
-        if (creditorMatch && creditorMatch.id !== existingAux.defaultCreditorAccountId) {
-          changes.push({ 
-            field: 'defaultCreditorAccountId', 
-            label: 'Cuenta Acreedor (Proveedor)', 
-            oldValue: oldCreditorAcc ? `[${oldCreditorAcc.code}] ${oldCreditorAcc.name}` : '(Sin Asignar)', 
-            newValue: `[${creditorMatch.code}] ${creditorMatch.name}` 
-          });
-        }
-
-        const idIngActual = cuentaIngresoAux(existingAux, accounts);
-        const oldIncomeAcc = idIngActual ? accountLookup.byId.get(idIngActual) : null;
-        if (incomeMatch && incomeMatch.id !== idIngActual) {
-          changes.push({
-            field: 'defaultIncomeAccountId',
-            label: 'Cuenta Ingreso',
-            oldValue: oldIncomeAcc ? `[${oldIncomeAcc.code}] ${oldIncomeAcc.name}` : '(Sin Asignar)',
-            newValue: `[${incomeMatch.code}] ${incomeMatch.name}`
-          });
-        }
-        const idGasActual = cuentaGastoAux(existingAux, accounts);
-        const oldExpenseAcc = idGasActual ? accountLookup.byId.get(idGasActual) : null;
-        if (expenseMatch && expenseMatch.id !== idGasActual) {
-          changes.push({
-            field: 'defaultExpenseAccountId',
-            label: 'Cuenta Gasto',
-            oldValue: oldExpenseAcc ? `[${oldExpenseAcc.code}] ${oldExpenseAcc.name}` : '(Sin Asignar)',
-            newValue: `[${expenseMatch.code}] ${expenseMatch.name}`
-          });
-        }
+        cta('defaultDebtorAccountId', 'Cuenta Deudor (Cliente)', rawDebtorAcc, debtorMatch, existingAux.defaultDebtorAccountId || '', hayCol([['cuenta', 'cta'], ['deudor', 'cliente']], ['nombre']));
+        cta('defaultCreditorAccountId', 'Cuenta Acreedor (Proveedor)', rawCreditorAcc, creditorMatch, existingAux.defaultCreditorAccountId || '', hayCol([['cuenta', 'cta'], ['acreedor', 'proveedor']], ['nombre']));
+        // Ingreso y Gasto: se borran solo si el Excel trae su propia columna (con la columna antigua única no se sabe)
+        cta('defaultIncomeAccountId', 'Cuenta Ingreso', rawIncomeAcc, incomeMatch, cuentaIngresoAux(existingAux, accounts), hayCol([['cuenta', 'cta'], ['ingreso']], ['nombre', 'gasto']));
+        cta('defaultExpenseAccountId', 'Cuenta Gasto', rawOnlyExpenseAcc, expenseMatch, cuentaGastoAux(existingAux, accounts), hayCol([['cuenta', 'cta'], ['gasto']], ['nombre', 'ingreso']));
 
         // Dimensiones
-        if (defaultCostCenter && defaultCostCenter !== existingAux.defaultCostCenter) {
-          changes.push({ field: 'defaultCostCenter', label: 'Centro de Costo', oldValue: existingAux.defaultCostCenter || '(Vacío)', newValue: defaultCostCenter });
-        }
-        if (defaultExpenseItem && defaultExpenseItem !== existingAux.defaultExpenseItem) {
-          changes.push({ field: 'defaultExpenseItem', label: 'Item de Gasto', oldValue: existingAux.defaultExpenseItem || '(Vacío)', newValue: defaultExpenseItem });
-        }
-        if (defaultProject && defaultProject !== existingAux.defaultProject) {
-          changes.push({ field: 'defaultProject', label: 'Proyecto', oldValue: existingAux.defaultProject || '(Vacío)', newValue: defaultProject });
-        }
-        if (defaultProduct && defaultProduct !== existingAux.defaultProduct) {
-          changes.push({ field: 'defaultProduct', label: 'Producto', oldValue: existingAux.defaultProduct || '(Vacío)', newValue: defaultProduct });
-        }
+        txt('defaultCostCenter', 'Centro de Costo', defaultCostCenter, existingAux.defaultCostCenter, hay('centrocosto', 'centrodecosto', 'cc'));
+        txt('defaultExpenseItem', 'Item de Gasto', defaultExpenseItem, existingAux.defaultExpenseItem, hay('itemgasto', 'itemdegasto', 'item'));
+        txt('defaultProject', 'Proyecto', defaultProject, existingAux.defaultProject, hay('proyecto', 'project'));
+        txt('defaultProduct', 'Producto', defaultProduct, existingAux.defaultProduct, hay('producto', 'product'));
 
         if (changes.length > 0) {
           rowStatus = 'UPDATE';
@@ -705,23 +665,16 @@ export default function AuxiliaryUpgradeModal({
               lastModifiedBy: 'UPGRADE_EXCEL'
             };
 
-            if (row.name) updatePayload.name = row.name;
-            if (row.role) updatePayload.role = row.role;
-            if (row.estado) updatePayload.estado = row.estado;
-            if (row.email) updatePayload.email = row.email;
-            if (row.phone) updatePayload.phone = row.phone;
-            if (row.banco) updatePayload.banco = row.banco;
-            if (row.tipoCuenta) updatePayload.tipoCuenta = row.tipoCuenta;
-            if (row.numeroCuenta) updatePayload.numeroCuenta = row.numeroCuenta;
-            if (row.debtorAccountId) updatePayload.defaultDebtorAccountId = row.debtorAccountId;
-            if (row.creditorAccountId) updatePayload.defaultCreditorAccountId = row.creditorAccountId;
-            if (row.incomeAccountId) updatePayload.defaultIncomeAccountId = row.incomeAccountId;
-            if (row.expenseAccountId) updatePayload.defaultExpenseAccountId = row.expenseAccountId;
-            if (row.defaultCostCenter) updatePayload.defaultCostCenter = row.defaultCostCenter;
-            if (row.defaultExpenseItem) updatePayload.defaultExpenseItem = row.defaultExpenseItem;
-            if (row.defaultProject) updatePayload.defaultProject = row.defaultProject;
-            if (row.defaultProduct) updatePayload.defaultProduct = row.defaultProduct;
-            if (row.defaultGloss !== undefined) updatePayload.defaultGloss = row.defaultGloss || '';
+            // Se graba exactamente lo que cambió (incluye datos borrados en el Excel)
+            for (const c of row.changes) updatePayload[c.field] = c.valor ?? '';
+            // Cuentas Ingreso/Gasto: se dejan las dos explícitas y se limpia la cuenta antigua única
+            const cIng = row.changes.find(c => c.field === 'defaultIncomeAccountId');
+            const cGas = row.changes.find(c => c.field === 'defaultExpenseAccountId');
+            if (cIng || cGas) {
+              updatePayload.defaultIncomeAccountId = cIng ? (cIng.valor ?? '') : cuentaIngresoAux(row.existingAux, accounts);
+              updatePayload.defaultExpenseAccountId = cGas ? (cGas.valor ?? '') : cuentaGastoAux(row.existingAux, accounts);
+              updatePayload.defaultExpenseOrIncomeAccountId = '';
+            }
 
             batch.set(auxDocRef, updatePayload, { merge: true });
           } else if (row.status === 'NEW') {

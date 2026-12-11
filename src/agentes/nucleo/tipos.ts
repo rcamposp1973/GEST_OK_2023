@@ -79,6 +79,8 @@ export interface ContextoRevision {
   /** Régimen tributario de la empresa y respuestas anuales de los registros de rentas empresariales (Res. 19), por año comercial. */
   regimenTributario?: string;
   res19PorAnio?: Record<number, Record<string, boolean | null>>;
+  /** Fichas de trabajadores (fechas y tipo de contrato), para el movimiento de personal de Previred. */
+  trabajadores?: any[];
   /** Análisis propios de la empresa (comuna, ciudad, país…), para las habilidades de gestión. */
   columnasPropias?: string[];
 }

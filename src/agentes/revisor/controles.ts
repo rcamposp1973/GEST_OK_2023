@@ -339,4 +339,28 @@ const variaciones: Habilidad = {
   },
 };
 
-export const CONTROLES_REVISOR: Habilidad[] = [cuadratura, rcvPendiente, ivaLibros, ivaF29, bancoMayor, remuneraciones, ret1887, ret1879, rubros, compuestos, variaciones];
+
+// 12 · Caja y bancos con saldo acreedor --------------------------------------------------------------------------
+const cajaNegativa: Habilidad = {
+  id: 'saldos.caja_banco', version: 1, agente: 'revisor', nombre: 'Caja y bancos con saldo al revés',
+  descripcion: 'Al cierre del mes, una caja no puede quedar con saldo acreedor (salió más plata de la que había). Un banco con saldo acreedor se avisa: puede ser sobregiro o cheques girados no cobrados.',
+  ejecutar(c) {
+    const bancos = new Set(cuentasBanco(c).map(a => a.id));
+    const cajas = c.accounts.filter(a => a.isImputable !== false && !bancos.has(a.id) && /^1/.test(String(a.code || '').replace(/\D/g, '')) && /\b(caja|fondo fijo)\b/i.test(String(a.name || '')));
+    const out: Hallazgo[] = [];
+    for (const cta of [...cajas, ...c.accounts.filter(a => bancos.has(a.id))]) {
+      const saldo = saldoAlCierre(c, cta);
+      if (saldo >= 0) continue;
+      const esCaja = !bancos.has(cta.id);
+      out.push({ ...base(cajaNegativa, cta.id, c), estado: esCaja ? 'DIFERENCIA' : 'OBSERVACION',
+        titulo: `${cta.name}: saldo acreedor al cierre`,
+        detalle: esCaja ? 'Una caja no puede tener saldo negativo: falta registrar un ingreso o hay un egreso de más. Revisa el mayor de la cuenta.' : 'El banco quedó con saldo acreedor en libros: si no hay sobregiro, revisa la conciliación (cheques girados no cobrados o un pago registrado dos veces).',
+        cifras: [{ etiqueta: 'Saldo al cierre', valor: saldo, fuente: `Mayor cuenta ${cta.code}` }],
+        evidencia: [{ tipo: 'CUENTA', ref: `Cuenta ${cta.code} ${cta.name}`, modulo: 'libroMayor' }],
+        devolverA: 'tesoreria', modulo: esCaja ? 'libroMayor' : 'conciliacionBancaria' });
+    }
+    return out;
+  },
+};
+
+export const CONTROLES_REVISOR: Habilidad[] = [cuadratura, rcvPendiente, ivaLibros, ivaF29, bancoMayor, cajaNegativa, remuneraciones, ret1887, ret1879, rubros, compuestos, variaciones];

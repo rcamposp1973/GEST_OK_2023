@@ -1566,6 +1566,28 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Previred: sin cambios en el mes = código 0 sin aviso', n.codigo === '0' && !n.aviso);
     ok('Previred: menos de 30 días sin fechas en el mes = aviso', !!movimientoPersonal('2026-11', 'OBRA_FAENA', '2026-01-01', '', 23).aviso);
   }
+  {
+    // Nuevas habilidades (Camino 1): movimiento de personal, tasa de honorarios, caja/banco al revés
+    const { HABILIDADES_TRIBUTARIO: HT } = await import('../src/agentes/tributario/controles');
+    const { CONTROLES_REVISOR: CR } = await import('../src/agentes/revisor/controles');
+    const hab = (arr: any[], id: string) => arr.find(h => h.id === id);
+    const base: any = { periodo: '2026-11', hoy: '2026-12-11', vouchers: [], accounts: [], rcv: [], liquidaciones: [], f29: [], parametrosRcv: null, parametrosF29: null, conciliaciones: [] };
+    const slips = [{ period: '2026-11', employeeId: 'e1', employeeRut: '15460491-K', employeeName: 'BRIONES', diasTrabajados: 19, contractType: 'OBRA_FAENA' },
+      { period: '2026-11', employeeId: 'e2', employeeRut: '13037925-7', employeeName: 'VEGA', diasTrabajados: 23, contractType: 'OBRA_FAENA' }];
+    const trab = [{ id: 'e1', rut: '15.460.491-K', hireDate: '2026-11-06', terminationDate: '2026-11-24' }, { id: 'e2', rut: '13.037.925-7', hireDate: '2026-01-02' }];
+    const hm = hab(HT, 'sueldos.movimientos').ejecutar({ ...base, liquidaciones: slips, trabajadores: trab });
+    ok('Agente Tributario: avisa trabajador con menos de 30 días sin fecha que lo explique', hm.some((h: any) => h.estado === 'OBSERVACION' && h.cifras[0].valor === 1 && /VEGA/.test(h.evidencia[0].ref)));
+    const hm2 = hab(HT, 'sueldos.movimientos').ejecutar({ ...base, liquidaciones: slips.slice(0, 1), trabajadores: trab });
+    ok('Agente Tributario: movimiento listo (código 7 con inicio y término)', hm2.length === 1 && hm2[0].estado === 'OK' && /código 7 desde 06\/11\/2026 hasta 24\/11\/2026/.test(hm2[0].detalle));
+    const rcvH = [{ period: '2026-11', tipoRegistro: 'Honorarios', folio: '10', rutEmisor: '11111111-1', montoBruto: 100000, montoRetencion: 15250 },
+      { period: '2026-11', tipoRegistro: 'Honorarios', folio: '11', rutEmisor: '22222222-2', montoBruto: 100000, montoRetencion: 13750 }];
+    const ht = hab(HT, 'honorarios.tasa').ejecutar({ ...base, rcv: rcvH });
+    ok('Agente Tributario: boleta con retención distinta a la tasa del año', ht.length === 1 && ht[0].estado === 'OBSERVACION' && ht[0].cifras[0].valor === 1 && ht[0].cifras[1].valor === 1500);
+    const accs = [{ id: 'CJ', code: '1101001', name: 'Caja', isImputable: true }, { id: 'G', code: '4101001', name: 'Gastos', isImputable: true }];
+    const vs = [{ status: 'Contabilizado', date: '2026-11-10', period: '2026-11', lines: [{ accountId: 'G', debit: 5000, credit: 0 }, { accountId: 'CJ', debit: 0, credit: 5000 }] }];
+    const hc = hab(CR, 'saldos.caja_banco').ejecutar({ ...base, accounts: accs, vouchers: vs });
+    ok('Agente Revisor: caja con saldo acreedor es diferencia', hc.length === 1 && hc[0].estado === 'DIFERENCIA' && hc[0].cifras[0].valor === -5000);
+  }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

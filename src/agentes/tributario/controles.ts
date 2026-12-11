@@ -4,6 +4,9 @@ import type { ContextoRevision, Habilidad, Hallazgo } from '../nucleo/tipos';
 import { plazoPagoF29 } from '../../utils/plazoPagoF29';
 import { cuadratura1879, cuadratura1887 } from '../../utils/cuadraturaRetenciones';
 import { nombreMes } from '../nucleo/formato';
+import { movimientoPersonal } from '../../utils/previred105';
+import { esHonorario } from '../../utils/cuadraturaRetenciones';
+import { getOfficialHonorariosRate } from '../../utils/chileanEconomicIndicators';
 import { evaluarRegistrosRes19, preguntasDelRegimen, regimenRes19, NOMBRE_REGIMEN_RES19, RESPUESTAS_VACIAS } from '../../utils/res19/exigibilidad';
 
 function base(h: Habilidad, sub: string, c: ContextoRevision): Pick<Hallazgo, 'habilidadId' | 'habilidadVersion' | 'clave'> {
@@ -100,4 +103,47 @@ const registrosRes19: Habilidad = {
   },
 };
 
-export const HABILIDADES_TRIBUTARIO: Habilidad[] = [f29, ddjj, depreciacion, registrosRes19];
+
+// 5 · Previred: movimiento de personal del mes ---------------------------------------------------------------------
+const movimientos: Habilidad = {
+  id: 'sueldos.movimientos', version: 1, agente: 'tributario', nombre: 'Previred: movimiento de personal',
+  descripcion: 'Trabajadores con menos de 30 días en el mes: que la ficha tenga la fecha de ingreso o de término que explica esos días (Previred la pide). También avisa licencias y ausencias, que se informan a mano en Previred.',
+  ejecutar(c) {
+    const slips = c.liquidaciones.filter(s => s.period === c.periodo && s.estado !== 'BORRADOR');
+    if (!slips.length) return [];
+    if (!c.trabajadores) return [{ ...base(movimientos, 'todas', c), estado: 'SIN_DATOS', titulo: 'No se pudieron leer las fichas de los trabajadores', detalle: 'Sin las fichas no se puede revisar el movimiento de personal.', cifras: [], evidencia: [], devolverA: 'tributario', modulo: 'employees' }];
+    const rut = (x: any) => String(x || '').replace(/[^0-9kK]/g, '').toUpperCase();
+    const sinFecha: any[] = [], conMov: string[] = [], manual: any[] = [];
+    for (const s of slips) {
+      const e = c.trabajadores.find(t => t.id === s.employeeId || rut(t.rut) === rut(s.employeeRut));
+      const dias = Number(s.diasTrabajados ?? 30);
+      if ((Number(s.diasLicencia) || 0) > 0 || (Number(s.diasInasistencia) || 0) > 0) manual.push(s);
+      if (dias >= 30) continue;
+      const m = movimientoPersonal(c.periodo, s.contractType || e?.contractType, e?.hireDate, e?.terminationDate, dias);
+      if (m.codigo === '0') sinFecha.push(s);
+      else conMov.push(`${s.employeeName}: código ${m.codigo}${m.desde ? ` desde ${m.desde.replace(/-/g, '/')}` : ''}${m.hasta ? ` hasta ${m.hasta.replace(/-/g, '/')}` : ''}`);
+    }
+    const out: Hallazgo[] = [];
+    if (sinFecha.length) out.push({ ...base(movimientos, 'sin_fecha', c), estado: 'OBSERVACION', titulo: `${sinFecha.length} trabajador(es) con menos de 30 días sin fecha que lo explique`, detalle: 'Previred pide informar el movimiento de personal. Completa en la ficha la fecha de ingreso o de término del contrato y vuelve a generar el archivo Previred.', cifras: [{ cantidad: true, etiqueta: 'Trabajadores', valor: sinFecha.length, fuente: 'Liquidaciones del mes' }], evidencia: sinFecha.slice(0, 15).map(s => ({ tipo: 'LIQUIDACION' as const, ref: `${s.employeeName || s.employeeRut}: ${s.diasTrabajados} días`, modulo: 'employees', clave: rut(s.employeeRut) })), devolverA: 'tributario', modulo: 'employees' });
+    if (manual.length) out.push({ ...base(movimientos, 'manual', c), estado: 'OBSERVACION', titulo: `${manual.length} trabajador(es) con licencia o ausencias`, detalle: 'Las licencias (código 3) y las ausencias (código 11) se informan en Previred con sus fechas; el archivo de Gest_OK aún no las lleva.', cifras: [{ cantidad: true, etiqueta: 'Trabajadores', valor: manual.length, fuente: 'Liquidaciones del mes' }], evidencia: manual.slice(0, 15).map(s => ({ tipo: 'LIQUIDACION' as const, ref: `${s.employeeName || s.employeeRut}: ${Number(s.diasLicencia) || 0} días de licencia, ${Number(s.diasInasistencia) || 0} de ausencia`, modulo: 'liquidaciones', clave: rut(s.employeeRut) })), devolverA: 'tributario', modulo: 'liquidaciones' });
+    if (!sinFecha.length && !manual.length) out.push({ ...base(movimientos, 'ok', c), estado: 'OK', titulo: conMov.length ? `Movimiento de personal listo para Previred (${conMov.length})` : 'Sin movimiento de personal en el mes', detalle: conMov.length ? conMov.slice(0, 6).join('. ') + '.' : 'Todos los trabajadores tienen 30 días.', cifras: [], evidencia: [], devolverA: 'tributario', modulo: 'liquidaciones' });
+    return out;
+  },
+};
+
+// 6 · Retención de honorarios: tasa legal del año ------------------------------------------------------------------
+const tasaHonorarios: Habilidad = {
+  id: 'honorarios.tasa', version: 1, agente: 'tributario', nombre: 'Retención de honorarios con la tasa del año',
+  descripcion: 'Cada boleta de honorarios del mes con retención: que la retención sea el bruto por la tasa legal del año (Ley 21.133). Las boletas sin retención no se revisan.',
+  ejecutar(c) {
+    const docs = c.rcv.filter(d => d.period === c.periodo && esHonorario(d) && (Number(d.montoRetencion) || 0) > 0 && (Number(d.montoBruto) || 0) > 0);
+    if (!docs.length) return [];
+    const tasa = getOfficialHonorariosRate(c.periodo);
+    const malas = docs.filter(d => Math.abs(Math.round(Number(d.montoBruto) * tasa / 100) - Math.round(Number(d.montoRetencion))) > 1);
+    if (!malas.length) return [{ ...base(tasaHonorarios, 'ok', c), estado: 'OK', titulo: `Retenciones de honorarios al ${tasa.toLocaleString('es-CL')}%`, detalle: `Las ${docs.length} boletas con retención usan la tasa legal de ${c.periodo.slice(0, 4)}.`, cifras: [{ cantidad: true, etiqueta: 'Boletas revisadas', valor: docs.length, fuente: 'RCV honorarios' }], evidencia: [], devolverA: 'tributario', modulo: 'rcv' }];
+    const dif = malas.reduce((s, d) => s + Math.round(Number(d.montoBruto) * tasa / 100) - Math.round(Number(d.montoRetencion)), 0);
+    return [{ ...base(tasaHonorarios, 'tasa', c), estado: 'OBSERVACION', titulo: `${malas.length} boleta(s) con retención distinta al ${tasa.toLocaleString('es-CL')}%`, detalle: 'Puede ser una boleta emitida con otra tasa o un monto mal cargado. Lo que manda es el RCV del SII: si la boleta es así, márcala como "No corresponde".', cifras: [{ cantidad: true, etiqueta: 'Boletas', valor: malas.length, fuente: 'RCV honorarios' }, { etiqueta: 'Diferencia contra la tasa legal', valor: dif, fuente: `Bruto × ${tasa.toLocaleString('es-CL')}%` }], evidencia: malas.slice(0, 15).map(d => ({ tipo: 'RCV' as const, ref: `Boleta ${d.folio || ''} de ${d.rutEmisor || ''}: bruto ${Math.round(Number(d.montoBruto)).toLocaleString('es-CL')}, retención ${Math.round(Number(d.montoRetencion)).toLocaleString('es-CL')} (${(Number(d.montoRetencion) / Number(d.montoBruto) * 100).toFixed(2).replace('.', ',')}%)`, modulo: 'rcv', clave: `${d.rutEmisor || ''}_${d.folio || ''}` })), devolverA: 'registro', modulo: 'rcv' }];
+  },
+};
+
+export const HABILIDADES_TRIBUTARIO: Habilidad[] = [f29, ddjj, depreciacion, registrosRes19, movimientos, tasaHonorarios];

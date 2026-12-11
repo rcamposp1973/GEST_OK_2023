@@ -28,6 +28,7 @@ interface Props {
   payrollSlips: any[];
   rcvParams: Record<string, any> | null;
   auxiliaries?: any[];
+  employees?: any[];
   puedeRevisar: boolean;
   usuario: string;
   onAbrirModulo: (m: string) => void;
@@ -207,6 +208,7 @@ export default function EquipoAgentesView(p: Props) {
         reglasGlosa: reglas, auxiliares: p.auxiliaries || [],
         regimenTributario: (p.company as any).regimenTributario, res19PorAnio,
         columnasPropias: (p.company as any).customAccountColumns || [],
+        trabajadores: p.employees,
         descartados: new Map(ds.map(d => [claveDescarte(d.habilidadId, d.clave), d])),
       }, habilidadesSel);
       const hs = aplicarVeredictos(r.controles.flatMap(c => c.hallazgos), vs);

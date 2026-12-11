@@ -10325,6 +10325,7 @@ export default function CompanyAccountingDashboard({
         <EquipoAgentesView
           studyId={studyId}
           company={company}
+          employees={employees}
           vouchers={vouchers}
           accounts={accounts}
           rcvDocuments={rcvDocuments}

@@ -128,6 +128,13 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 - Archivo Previred: si el trabajador ingresó y terminó en el mismo mes, el movimiento de personal se informa con fecha de inicio (ingreso) y fecha de término.
 
+## 1.55.0 — 11/12/2026
+
+Agentes, Camino 1 (más habilidades), primera entrega:
+- Tributario, "Previred: movimiento de personal": revisa a los trabajadores con menos de 30 días que no tengan en la ficha la fecha de ingreso o de término que explica esos días, y avisa las licencias y ausencias que hay que informar a mano en Previred.
+- Tributario, "Retención de honorarios con la tasa del año": revisa las boletas del mes cuya retención no es el bruto por la tasa legal del año (15,25% en 2026).
+- Revisor, "Caja y bancos con saldo al revés": una caja con saldo acreedor al cierre del mes es una diferencia; un banco con saldo acreedor se avisa.
+
 ---
 
 ## 1.42.2 — 2026-12-05

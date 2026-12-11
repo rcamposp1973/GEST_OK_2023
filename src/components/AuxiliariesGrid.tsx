@@ -1,5 +1,6 @@
 import { formatearRut } from '../utils/rutFormato';
 import { cuentaGastoAux, cuentaIngresoAux } from '../utils/cuentasAuxiliar';
+import { pestanasAuxiliares, auxEnPestana } from '../utils/pestanasAuxiliar';
 import React, { useState, useMemo } from 'react';
 import { 
   Auxiliary, 
@@ -163,6 +164,7 @@ export default function AuxiliariesGrid({
   onNavigateToBulkImport
 }: AuxiliariesGridProps) {
   const [globalSearch, setGlobalSearch] = useState('');
+  const [pestanaRol, setPestanaRol] = useState('TODOS');
   const [columnFilters, setColumnFilters] = useState({
     rut: '',
     name: '',
@@ -298,8 +300,12 @@ export default function AuxiliariesGrid({
   }, [accounts]);
 
   // Filtrado reactivo multicriterio sobre la lista única
+  const pestanas = useMemo(() => pestanasAuxiliares(uniqueAuxiliaries.map(a => a.role)), [uniqueAuxiliaries]);
+  const pestanaActual = pestanas.find(p => p.key === pestanaRol) || pestanas[0];
+
   const filteredAuxiliaries = useMemo(() => {
     return uniqueAuxiliaries.filter(aux => {
+      if (!auxEnPestana(aux.role, pestanaActual)) return false;
       const analysis = analyzeRut(aux.rut, aux.name);
 
       // Búsqueda global
@@ -366,7 +372,7 @@ export default function AuxiliariesGrid({
 
       return true;
     });
-  }, [uniqueAuxiliaries, globalSearch, columnFilters, accountMap]);
+  }, [uniqueAuxiliaries, globalSearch, columnFilters, accountMap, pestanaActual]);
 
   // Ordenamiento secundario
   const sortedAuxiliaries = useMemo(() => {
@@ -586,27 +592,17 @@ export default function AuxiliariesGrid({
           </div>
 
           <div className="flex items-center gap-1.5 text-xs font-semibold flex-wrap">
-            <span className="bg-indigo-50 text-indigo-700 px-2.5 py-1 rounded-lg border border-indigo-100">
-              Total: {uniqueAuxiliaries.length}
-            </span>
-            <span className="bg-blue-50 text-blue-800 px-2.5 py-1 rounded-lg border border-blue-200" title="Clientes del giro">
-               Clientes: {uniqueAuxiliaries.filter(a => a.role === 'Deudor' || a.role === 'Ambos').length}
-            </span>
-            <span className="bg-amber-50 text-amber-800 px-2.5 py-1 rounded-lg border border-amber-200" title="Proveedores del giro">
-               Proveedores: {uniqueAuxiliaries.filter(a => a.role === 'Acreedor' || a.role === 'Ambos').length}
-            </span>
-            <span className="bg-emerald-50 text-emerald-800 px-2.5 py-1 rounded-lg border border-emerald-200" title="Personal / Trabajadores">
-               Personal: {uniqueAuxiliaries.filter(a => a.role === 'Personal').length}
-            </span>
-            <span className="bg-cyan-50 text-cyan-800 px-2.5 py-1 rounded-lg border border-cyan-200" title="Deudores Varios (no giro)">
-               Deud. Varios: {uniqueAuxiliaries.filter(a => a.role === 'Deudores Varios').length}
-            </span>
-            <span className="bg-orange-50 text-orange-800 px-2.5 py-1 rounded-lg border border-orange-200" title="Acreedores Varios (socios, previsión, bancos)">
-               Acred. Varios: {uniqueAuxiliaries.filter(a => a.role === 'Acreedores Varios').length}
-            </span>
-            <span className="bg-rose-50 text-rose-800 px-2.5 py-1 rounded-lg border border-rose-200" title="Prestadores de servicios con boleta de honorarios">
-               Honorarios: {uniqueAuxiliaries.filter(a => a.role === 'Honorarios').length}
-            </span>
+            {pestanas.map(p => {
+              const n = p.key === 'TODOS' ? uniqueAuxiliaries.length : uniqueAuxiliaries.filter(a => auxEnPestana(a.role, p)).length;
+              const activa = p.key === pestanaActual.key;
+              return (
+                <button key={p.key} type="button" onClick={() => setPestanaRol(p.key)}
+                  title={p.key === 'PROVEEDORES' || p.key === 'CLIENTES' ? 'Incluye los auxiliares "Ambos"' : undefined}
+                  className={`px-2.5 py-1 rounded-lg border transition-colors ${activa ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-300 hover:bg-indigo-50 hover:border-indigo-300'}`}>
+                  {p.label}: {n}
+                </button>
+              );
+            })}
             {garbageAuxiliaries.length > 0 && (
               <span className="bg-rose-100 text-rose-800 px-2.5 py-1 rounded-lg border border-rose-300 font-bold flex items-center gap-1">
                 <span> Malformados:</span>

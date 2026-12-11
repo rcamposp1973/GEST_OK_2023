@@ -128,6 +128,7 @@ import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } fro
 import { cuentaIngresoAux, cuentaGastoAux, repartirCuentaAntigua } from '../src/utils/cuentasAuxiliar';
 import { instalarFechasEnPdf } from '../src/utils/instalarFechasChile';
 import { leerRolAuxiliar } from '../src/utils/rolAuxiliar';
+import { pestanasAuxiliares, auxEnPestana } from '../src/utils/pestanasAuxiliar';
 import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
 {
   // Agentes congelados (utils/agentesCongelados): nadie los usa ni los asigna, ni siquiera el super admin.
@@ -1545,6 +1546,13 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     && leerRolAuxiliar('Personal') === 'Personal' && leerRolAuxiliar('Trabajador') === 'Personal' && leerRolAuxiliar('Acreedores Varios') === 'Acreedores Varios'
     && leerRolAuxiliar('Deudores varios') === 'Deudores Varios' && leerRolAuxiliar('Ambos') === 'Ambos');
   ok('Excel de auxiliares: rol vacío o desconocido no cambia la ficha', leerRolAuxiliar('') === '' && leerRolAuxiliar('xyz') === '');
+  {
+    const ps = pestanasAuxiliares(['Deudor', 'Ambos', 'Honorarios', 'Socio']);
+    const p = (k: string) => ps.find(x => x.key === k)!;
+    ok('Pestañas de auxiliares: Ambos aparece en Proveedores y en Clientes', auxEnPestana('Ambos', p('PROVEEDORES')) && auxEnPestana('Ambos', p('CLIENTES')) && !auxEnPestana('Ambos', p('HONORARIOS')));
+    ok('Pestañas de auxiliares: orden Todos, Proveedores, Clientes, Honorarios, Trabajadores, Varios', ps.slice(0, 7).map(x => x.label).join('|') === 'Todos|Proveedores|Clientes|Honorarios|Trabajadores|Deudores Varios|Acreedores Varios');
+    ok('Pestañas de auxiliares: un rol nuevo tiene su propia pestaña', ps.some(x => x.label === 'Socio') && auxEnPestana('Socio', ps.find(x => x.label === 'Socio')!));
+  }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

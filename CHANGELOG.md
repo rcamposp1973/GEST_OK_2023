@@ -116,6 +116,10 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 - Excel de auxiliares (Upgrade / Cargar Excel): el rol se lee completo (Honorarios, Personal, Deudores Varios, Acreedores Varios, Ambos, Cliente, Proveedor). Antes, todo rol que no fuera cliente, proveedor o ambos se grababa como "Deudor". Si la celda del rol viene vacía, ya no se cambia el rol que tiene la ficha.
 - Se actualiza todo lo que cambió en el Excel: datos de contacto, banco, glosa, las cuatro cuentas, centro de costo, ítem, proyecto y producto. Si una celda viene vacía y el Excel trae esa columna, el dato se borra de la ficha. La vista previa muestra cada cambio antes de aplicarlo.
 
+## 1.54.0 — 10/12/2026
+
+- Maestro de Auxiliares: pestañas por tipo — Todos, Proveedores, Clientes, Honorarios, Trabajadores, Deudores Varios y Acreedores Varios, cada una con su cantidad. Un auxiliar "Ambos" aparece en Proveedores y en Clientes. Si más adelante aparece un rol nuevo, tiene su propia pestaña. Los filtros, la búsqueda y Exportar Excel trabajan sobre la pestaña elegida.
+
 ---
 
 ## 1.42.2 — 2026-12-05

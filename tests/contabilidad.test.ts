@@ -129,6 +129,7 @@ import { cuentaIngresoAux, cuentaGastoAux, repartirCuentaAntigua } from '../src/
 import { instalarFechasEnPdf } from '../src/utils/instalarFechasChile';
 import { leerRolAuxiliar } from '../src/utils/rolAuxiliar';
 import { pestanasAuxiliares, auxEnPestana } from '../src/utils/pestanasAuxiliar';
+import { movimientoPersonal } from '../src/utils/previred105';
 import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
 {
   // Agentes congelados (utils/agentesCongelados): nadie los usa ni los asigna, ni siquiera el super admin.
@@ -1552,6 +1553,16 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Pestañas de auxiliares: Ambos aparece en Proveedores y en Clientes', auxEnPestana('Ambos', p('PROVEEDORES')) && auxEnPestana('Ambos', p('CLIENTES')) && !auxEnPestana('Ambos', p('HONORARIOS')));
     ok('Pestañas de auxiliares: orden Todos, Proveedores, Clientes, Honorarios, Trabajadores, Varios', ps.slice(0, 7).map(x => x.label).join('|') === 'Todos|Proveedores|Clientes|Honorarios|Trabajadores|Deudores Varios|Acreedores Varios');
     ok('Pestañas de auxiliares: un rol nuevo tiene su propia pestaña', ps.some(x => x.label === 'Socio') && auxEnPestana('Socio', ps.find(x => x.label === 'Socio')!));
+  }
+  {
+    const o = movimientoPersonal('2026-11', 'OBRA_FAENA', '2026-11-08', '');
+    ok('Previred: contrato por obra que ingresa en el mes = código 7 con fecha desde', o.codigo === '7' && o.desde === '08-11-2026' && o.hasta === '');
+    ok('Previred: indefinido que ingresa en el mes = código 1', movimientoPersonal('2026-11', 'INDEFINIDO', '2026-11-12').codigo === '1');
+    const t = movimientoPersonal('2026-11', 'OBRA_FAENA', '2026-09-01', '2026-11-19');
+    ok('Previred: término en el mes = código 2 con fecha hasta', t.codigo === '2' && t.hasta === '19-11-2026' && t.desde === '');
+    const n = movimientoPersonal('2026-11', 'INDEFINIDO', '2025-01-01', '', 30);
+    ok('Previred: sin cambios en el mes = código 0 sin aviso', n.codigo === '0' && !n.aviso);
+    ok('Previred: menos de 30 días sin fechas en el mes = aviso', !!movimientoPersonal('2026-11', 'OBRA_FAENA', '2026-01-01', '', 23).aviso);
   }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');

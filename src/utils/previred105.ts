@@ -38,6 +38,34 @@ export function separarNombre(nombre: string): { paterno: string; materno: strin
   return { nombres: p[0] || '', paterno: '', materno: '' };
 }
 
+/** Fecha AAAA-MM-DD (o dd/mm/aaaa) a dd-mm-aaaa, como la pide Previred. */
+function fechaPrevired(f?: string): string {
+  const t = String(f || '').trim();
+  let m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  m = t.match(/^(\d{2})[/-](\d{2})[/-](\d{4})/);
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
+}
+const mesDe = (f?: string) => { const d = fechaPrevired(f); return d ? `${d.slice(6)}-${d.slice(3, 5)}` : ''; };
+
+/** Movimiento de personal (campos 15, 16 y 17, Tabla N°7 de Previred) según las fechas del contrato en la ficha.
+ *  Ingreso en el mes: 1 contrato indefinido, 7 plazo fijo u obra/faena (fecha desde = ingreso).
+ *  Término en el mes: 2 retiro (fecha hasta = término). */
+export function movimientoPersonal(periodo: string, contrato: string | undefined, ingreso?: string, termino?: string, dias = 30):
+  { codigo: string; desde: string; hasta: string; aviso?: string } {
+  const entra = mesDe(ingreso) === periodo;
+  const sale = mesDe(termino) === periodo;
+  const ct = String(contrato || '').toUpperCase();
+  if (entra) {
+    const codigo = ct === 'PLAZO_FIJO' || ct === 'OBRA_FAENA' ? '7' : '1';
+    return { codigo, desde: fechaPrevired(ingreso), hasta: '',
+      aviso: sale ? 'ingresó y terminó en el mismo mes: se informa la contratación; el retiro hay que agregarlo en Previred como movimiento adicional.' : undefined };
+  }
+  if (sale) return { codigo: '2', desde: '', hasta: fechaPrevired(termino) };
+  return { codigo: '0', desde: '', hasta: '',
+    aviso: dias < 30 ? `${dias} días trabajados sin fecha de ingreso ni de término en el mes: revise las fechas del contrato en la ficha (o informe el movimiento en Previred).` : undefined };
+}
+
 export function generarArchivoPrevired105(slips: PayrollSlip[], employees: Employee[], periodo: string, op: OpcionesPrevired = {}): { texto: string; avisos: string[] } {
   const [y, m] = periodo.split('-');
   const mmaaaa = `${m}${y}`;
@@ -91,6 +119,10 @@ export function generarArchivoPrevired105(slips: PayrollSlip[], employees: Emplo
     set(6, (e as any)?.gender === 'F' ? 'F' : 'M');
     set(7, '0'); set(8, '01'); set(9, mmaaaa); set(10, '0');
     set(11, regimen); set(12, tipoTrab); set(13, ent(s.diasTrabajados)); set(14, '00');
+    // Campos 15-17: movimiento de personal (contratación, plazo fijo u obra, retiro) según las fechas del contrato
+    const mov = movimientoPersonal(periodo, (s as any).contractType || (e as any)?.contractType, (e as any)?.hireDate, (e as any)?.terminationDate, Number(s.diasTrabajados ?? 30));
+    set(15, mov.codigo); set(16, mov.desde); set(17, mov.hasta);
+    if (mov.aviso) avisos.push(`${s.employeeName}: ${mov.aviso}`);
     set(18, String((e as any)?.tramoCargaFamiliar || 'D').replace('SIN_TRAMO', 'D'));
     set(19, ent((e as any)?.cargasFamiliares)); set(22, ent(s.asignacionFamiliar));
     set(25, 'N');

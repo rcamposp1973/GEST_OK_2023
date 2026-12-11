@@ -120,6 +120,10 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 - Maestro de Auxiliares: pestañas por tipo — Todos, Proveedores, Clientes, Honorarios, Trabajadores, Deudores Varios y Acreedores Varios, cada una con su cantidad. Un auxiliar "Ambos" aparece en Proveedores y en Clientes. Si más adelante aparece un rol nuevo, tiene su propia pestaña. Los filtros, la búsqueda y Exportar Excel trabajan sobre la pestaña elegida.
 
+## 1.54.1 — 11/12/2026
+
+- Archivo Previred: informa el movimiento de personal (campos 15, 16 y 17) según las fechas del contrato en la ficha del trabajador. Si ingresó en el mes: código 7 para plazo fijo u obra/faena, código 1 para indefinido, con la fecha de ingreso. Si terminó en el mes: código 2 (retiro), con la fecha de término. Si tiene menos de 30 días y no hay fechas en el mes, avisa antes de subir el archivo.
+
 ---
 
 ## 1.42.2 — 2026-12-05

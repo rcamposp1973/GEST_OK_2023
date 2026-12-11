@@ -50,7 +50,7 @@ const mesDe = (f?: string) => { const d = fechaPrevired(f); return d ? `${d.slic
 
 /** Movimiento de personal (campos 15, 16 y 17, Tabla N°7 de Previred) según las fechas del contrato en la ficha.
  *  Ingreso en el mes: 1 contrato indefinido, 7 plazo fijo u obra/faena (fecha desde = ingreso).
- *  Término en el mes: 2 retiro (fecha hasta = término). */
+ *  Término en el mes: 2 retiro (fecha hasta = término). Ingreso y término en el mismo mes: código de contratación con las dos fechas. */
 export function movimientoPersonal(periodo: string, contrato: string | undefined, ingreso?: string, termino?: string, dias = 30):
   { codigo: string; desde: string; hasta: string; aviso?: string } {
   const entra = mesDe(ingreso) === periodo;
@@ -58,8 +58,9 @@ export function movimientoPersonal(periodo: string, contrato: string | undefined
   const ct = String(contrato || '').toUpperCase();
   if (entra) {
     const codigo = ct === 'PLAZO_FIJO' || ct === 'OBRA_FAENA' ? '7' : '1';
-    return { codigo, desde: fechaPrevired(ingreso), hasta: '',
-      aviso: sale ? 'ingresó y terminó en el mismo mes: se informa la contratación; el retiro hay que agregarlo en Previred como movimiento adicional.' : undefined };
+    // Ingresó y terminó en el mismo mes: se informan las dos fechas (inicio y término) en el mismo movimiento
+    return { codigo, desde: fechaPrevired(ingreso), hasta: sale ? fechaPrevired(termino) : '',
+      aviso: sale && codigo === '1' ? 'contrato indefinido que ingresó y terminó en el mismo mes: se informa con fecha de inicio y de término; revise en Previred si pide además el retiro (código 2).' : undefined };
   }
   if (sale) return { codigo: '2', desde: '', hasta: fechaPrevired(termino) };
   return { codigo: '0', desde: '', hasta: '',

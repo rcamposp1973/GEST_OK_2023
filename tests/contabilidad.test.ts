@@ -1560,6 +1560,8 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Previred: indefinido que ingresa en el mes = código 1', movimientoPersonal('2026-11', 'INDEFINIDO', '2026-11-12').codigo === '1');
     const t = movimientoPersonal('2026-11', 'OBRA_FAENA', '2026-09-01', '2026-11-19');
     ok('Previred: término en el mes = código 2 con fecha hasta', t.codigo === '2' && t.hasta === '19-11-2026' && t.desde === '');
+    const am = movimientoPersonal('2026-11', 'OBRA_FAENA', '2026-11-06', '2026-11-24');
+    ok('Previred: obra que ingresa y termina en el mes = código 7 con fecha inicio y término', am.codigo === '7' && am.desde === '06-11-2026' && am.hasta === '24-11-2026' && !am.aviso);
     const n = movimientoPersonal('2026-11', 'INDEFINIDO', '2025-01-01', '', 30);
     ok('Previred: sin cambios en el mes = código 0 sin aviso', n.codigo === '0' && !n.aviso);
     ok('Previred: menos de 30 días sin fechas en el mes = aviso', !!movimientoPersonal('2026-11', 'OBRA_FAENA', '2026-01-01', '', 23).aviso);

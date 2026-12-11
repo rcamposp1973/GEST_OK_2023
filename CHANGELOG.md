@@ -124,6 +124,10 @@ Cada versión que pasa a producción queda marcada en GitHub (etiqueta `vX.Y.Z`)
 
 - Archivo Previred: informa el movimiento de personal (campos 15, 16 y 17) según las fechas del contrato en la ficha del trabajador. Si ingresó en el mes: código 7 para plazo fijo u obra/faena, código 1 para indefinido, con la fecha de ingreso. Si terminó en el mes: código 2 (retiro), con la fecha de término. Si tiene menos de 30 días y no hay fechas en el mes, avisa antes de subir el archivo.
 
+## 1.54.2 — 11/12/2026
+
+- Archivo Previred: si el trabajador ingresó y terminó en el mismo mes, el movimiento de personal se informa con fecha de inicio (ingreso) y fecha de término.
+
 ---
 
 ## 1.42.2 — 2026-12-05

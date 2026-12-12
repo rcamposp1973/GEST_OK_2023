@@ -133,6 +133,7 @@ import { movimientoPersonal } from '../src/utils/previred105';
 import { limpiarPregunta, temaDePregunta, buscarHabilidades, agenteSugerido, agruparPorTema } from '../src/agentes/nucleo/preguntas';
 import { HABILIDADES as HAB_TODAS } from '../src/agentes/equipo';
 import { buscarModulos } from '../src/agentes/nucleo/modulosGestOk';
+import { glosaComprobante } from '../src/utils/glosaComprobante';
 import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
 {
   // Agentes congelados (utils/agentesCongelados): nadie los usa ni los asigna, ni siquiera el super admin.
@@ -1623,6 +1624,11 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Tesorería: vencimientos y cuentas por pagar (total, vencido, por vencer a la fecha elegida, sin fecha)', r.length === 1 && cf('Total') === 200000 && cf('Vencido') === 100000 && cf('Vence hasta') === 70000 && cf('Sin fecha') === 0 && /19\/12\/2026/.test(r[0].detalle));
     ok('Preguntas a los agentes: "¿qué vence esta semana?" lleva a Vencimientos', buscarHabilidades('¿qué proveedores vencen esta semana?', HAB_TODAS)[0]?.habilidad.id === 'pagos.vencimientos' && buscarHabilidades('cuentas por pagar', HAB_TODAS)[0]?.habilidad.id === 'pagos.vencimientos');
   }
+  ok('Glosa RCV: concepto / F.folio - razón social', glosaComprobante({ concepto: 'ARTS DE ASEO', tipoDoc: '33', folio: '37933', nombre: 'PH SOLUCIONES SPA', tipoRegistro: 'Compra' }) === 'ARTS DE ASEO / F.37933 - PH SOLUCIONES SPA');
+  ok('Glosa RCV: exenta FE, nota de crédito NC, honorarios BH', glosaComprobante({ tipoDoc: '34', folio: '5', nombre: 'X', tipoRegistro: 'Compra' }) === 'COMPRA / FE.5 - X'
+    && glosaComprobante({ concepto: 'ARTS DE ASEO', tipoDoc: '61', folio: '88', nombre: 'X' }) === 'ARTS DE ASEO / NC.88 - X'
+    && glosaComprobante({ tipoDoc: 'BHE', folio: '12', nombre: 'JUAN', tipoRegistro: 'Honorarios' }) === 'HONORARIOS / BH.12 - JUAN');
+  ok('Glosa RCV: sin glosa sugerida en venta = VENTA', glosaComprobante({ tipoDoc: '33', folio: '9', nombre: 'CLIENTE', tipoRegistro: 'Venta' }) === 'VENTA / F.9 - CLIENTE');
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

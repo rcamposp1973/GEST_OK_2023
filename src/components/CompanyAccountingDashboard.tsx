@@ -23,6 +23,7 @@ import LibroMayorView from './LibroMayorView';
 import Balance8ColumnasView from './Balance8ColumnasView';
 import NormalizarReferenciasModal from './NormalizarReferenciasModal';
 import { cuentaGastoAux, cuentaIngresoAux } from '../utils/cuentasAuxiliar';
+import { glosaComprobante } from '../utils/glosaComprobante';
 import BalanceIFRSView from './BalanceIFRSView';
 import EstadoResultadosView from './EstadoResultadosView';
 import IndicadoresFinancierosView from './IndicadoresFinancierosView';
@@ -3871,7 +3872,12 @@ export default function CompanyAccountingDashboard({
       lines.push(makeLine(honorariosPayableAcc, 0, liquido, payableBheGloss, docItem.rutEmisor, docItem.razonSocialEmisor, docRefStr));
     }
 
-    const sanitizedLines = sanitizeVoucherLines(lines, accounts);
+    // Glosa única para todas las líneas: CONCEPTO / SIGLA.FOLIO - RAZÓN SOCIAL (concepto = glosa sugerida del auxiliar)
+    const nombreGlosa = docItem.tipoRegistro === 'Venta'
+      ? (docItem.razonSocialReceptor || docItem.razonSocialEmisor || '')
+      : (docItem.razonSocialEmisor || docItem.razonSocialReceptor || '');
+    const glosaUnica = glosaComprobante({ concepto: aux?.defaultGloss, tipoDoc: docItem.tipoDoc, folio: docItem.folio, nombre: nombreGlosa, tipoRegistro: docItem.tipoRegistro });
+    const sanitizedLines = sanitizeVoucherLines(lines.map(l => ({ ...l, gloss: glosaUnica })), accounts);
 
     const totalDebit = sanitizedLines.reduce((acc, l) => acc + (Number(l.debit) || 0), 0);
     const totalCredit = sanitizedLines.reduce((acc, l) => acc + (Number(l.credit) || 0), 0);
@@ -3930,7 +3936,7 @@ export default function CompanyAccountingDashboard({
       date: accountingDate,
       period: docItem.period,
       type: 'Traspaso',
-      gloss: `Centralización RCV ${docItem.tipoRegistro} Doc ${docItem.tipoDoc} N° ${docItem.folio}${refNoticeGloss} - ${mainPartyName}${aux?.defaultGloss ? ` - ${aux.defaultGloss.trim()}` : ''}`,
+      gloss: `${glosaUnica}${refNoticeGloss}`, // mainPartyName queda en la glosa única
       lines: sanitizedLines,
       totalDebit,
       totalCredit,

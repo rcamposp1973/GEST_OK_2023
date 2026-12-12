@@ -156,6 +156,15 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - En Tesorería y en "Todo el equipo" aparece el campo "Vencimientos hasta" para elegir la fecha (por defecto, una semana desde hoy).
 - Pregúntale al equipo: "¿qué vence esta semana?" o "cuentas por pagar" llevan a esta habilidad.
 
+## 1.58.0 — 12/12/2026
+
+- Glosa de los comprobantes del RCV con el formato del contador: CONCEPTO / SIGLA.FOLIO - RAZÓN SOCIAL (ej.: ARTS DE ASEO / F.37933 - PH SOLUCIONES SPA). Todas las líneas del comprobante llevan la misma glosa.
+- El concepto es la "Glosa sugerida" de la ficha del auxiliar; si no tiene, va COMPRA, VENTA u HONORARIOS.
+- Siglas: F. factura (33), FE factura exenta (34), FC factura de compra (46), NC nota de crédito (61), ND nota de débito (56), BH boleta de honorarios, BOL boleta (39/41), DIN importación (914).
+- Se usa la razón social completa.
+- Ficha del auxiliar: debajo de la glosa sugerida se ve cómo quedará la glosa de sus comprobantes.
+- Rige para los comprobantes que se contabilicen desde ahora; los ya hechos no cambian.
+
 ---
 
 ## 1.42.2 — 2026-12-05

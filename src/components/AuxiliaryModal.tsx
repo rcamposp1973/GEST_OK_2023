@@ -12,6 +12,7 @@ import {
 } from '../types';
 import { formatRut } from '../utils/rutMatcher';
 import { repartirCuentaAntigua } from '../utils/cuentasAuxiliar';
+import { glosaComprobante } from '../utils/glosaComprobante';
 import { 
   X, 
   Building2, 
@@ -63,7 +64,7 @@ export default function AuxiliaryModal({
 }: AuxiliaryModalProps) {
   const [rut, setRut] = useState('');
   const [name, setName] = useState('');
-  const [role, setRole] = useState<'Deudor' | 'Acreedor' | 'Personal' | 'Deudores Varios' | 'Acreedores Varios' | 'Ambos'>('Deudor');
+  const [role, setRole] = useState<'Deudor' | 'Acreedor' | 'Personal' | 'Deudores Varios' | 'Acreedores Varios' | 'Honorarios' | 'Ambos'>('Deudor');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [region, setRegion] = useState<number | ''>('');
@@ -573,6 +574,9 @@ export default function AuxiliaryModal({
                 )}
               </div>
 
+              <p className="text-[10.5px] text-slate-500">
+                Así quedará la glosa de sus comprobantes del RCV: <span className="font-semibold text-slate-700">{glosaComprobante({ concepto: defaultGloss, tipoDoc: role === 'Honorarios' ? 'BHE' : '33', folio: '12345', nombre: name || 'RAZÓN SOCIAL', tipoRegistro: role === 'Honorarios' ? 'Honorarios' : role === 'Deudor' ? 'Venta' : 'Compra' })}</span>. Escribe aquí solo el concepto (ej.: ARTS DE ASEO).
+              </p>
               {/* Sugerencias Rápidas */}
               {!isReadOnly && (
                 <div className="space-y-1.5 pt-1">

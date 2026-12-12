@@ -135,6 +135,15 @@ Agentes, Camino 1 (más habilidades), primera entrega:
 - Tributario, "Retención de honorarios con la tasa del año": revisa las boletas del mes cuya retención no es el bruto por la tasa legal del año (15,25% en 2026).
 - Revisor, "Caja y bancos con saldo al revés": una caja con saldo acreedor al cierre del mes es una diferencia; un banco con saldo acreedor se avisa.
 
+## 1.56.0 — 12/12/2026
+
+Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
+- Equipo de Agentes › "Pregúntale al equipo": se escribe qué se quiere revisar. Si una habilidad ya lo cubre, el sistema la muestra con un botón para ir al agente. Si no, responde "Aún no sé revisar esto" y registra la pregunta sin datos de la empresa: se quitan RUT, montos, folios y correos. La respuesta aparece después en la misma lista.
+- Agente Coordinador: junta las preguntas sin respuesta de todos los estudios, agrupadas por tema y de la más pedida a la menos pedida, y sugiere qué agente debe aprenderla. Se responde una vez por tema y la respuesta les llega a todos los que preguntaron. También se puede marcar un tema para convertirlo en habilidad, o cerrarlo.
+- Aviso "Coordinador: N temas por enseñar" en cualquier pantalla, para el Súper Admin y para el administrador del estudio maestro. El estudio maestro lo elige el Súper Admin dentro del mismo Coordinador.
+- Reglas de seguridad nuevas: hay que publicarlas (Panel Súper Admin › Datos › Publicar reglas en Producción).
+- Pendiente, cuando se contrate la API: respuesta provisoria automática con IA.
+
 ---
 
 ## 1.42.2 — 2026-12-05

@@ -14,6 +14,7 @@ import { razonadorDeterminista, resumirVerificado } from '../../agentes/nucleo/r
 import { conteo, ejecutarRevisor, semaforo, type ResultadoRevision, type Semaforo } from '../../agentes/revisor/revisor';
 import { nombreMes } from '../../agentes/revisor/controles';
 import { formatearRut } from '../../utils/rutFormato';
+import PreguntarAgentes from './PreguntarAgentes';
 
 // EQUIPO DE AGENTES · Pantalla del equipo. Cada agente activo tiene su panel con el mismo motor y la misma verificación.
 // Revisor: corre controles fijos, entrega un informe con semáforo y devuelve cada observación
@@ -328,6 +329,8 @@ export default function EquipoAgentesView(p: Props) {
           Todo el equipo: correr los cuatro agentes juntos y ver un solo informe
         </button>
       </div>
+
+      {p.studyId && <PreguntarAgentes studyId={p.studyId} usuario={p.usuario} onElegirAgente={id => { if (id !== agenteSel) { setAgenteSel(id); setResultado(null); setResumen(''); setError(''); } }} />}
 
       <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">

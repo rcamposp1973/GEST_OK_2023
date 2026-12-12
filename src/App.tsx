@@ -14,6 +14,7 @@ import CreateStudy from './components/CreateStudy';
 import React, { useEffect, useState } from 'react';
 import SimpleApiConsumoPanel from './components/SimpleApiConsumoPanel';
 import InactividadGuard from './components/InactividadGuard';
+import CoordinadorAgentes from './components/agentes/CoordinadorAgentes';
 import { instalarCierreConEscape } from './utils/escapeCloser';
 import { doc, collection, collectionGroup, onSnapshot, deleteDoc, getDoc, getDocs, query, where, addDoc } from 'firebase/firestore';
 import { db, auth, ES_BASE_PRUEBAS, BASE_DATOS } from './lib/firebase';
@@ -279,6 +280,7 @@ function Dashboard() {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col text-slate-900">
       {currentUser && <InactividadGuard uid={currentUser.uid} onLogout={handleLogout} />}
+      {currentUser && role && <CoordinadorAgentes esSuper={role === UserRole.SUPER_USER} esAdminEstudio={role === UserRole.STUDY_ADMIN} studyId={userData?.studyId || null} />}
       {/* Encabezado Principal Persistente (Executive Header para Vistas Generales) */}
       {!activeCompany && (
         <ExecutiveHeader

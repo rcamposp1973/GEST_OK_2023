@@ -130,6 +130,8 @@ import { instalarFechasEnPdf } from '../src/utils/instalarFechasChile';
 import { leerRolAuxiliar } from '../src/utils/rolAuxiliar';
 import { pestanasAuxiliares, auxEnPestana } from '../src/utils/pestanasAuxiliar';
 import { movimientoPersonal } from '../src/utils/previred105';
+import { limpiarPregunta, temaDePregunta, buscarHabilidades, agenteSugerido, agruparPorTema } from '../src/agentes/nucleo/preguntas';
+import { HABILIDADES as HAB_TODAS } from '../src/agentes/equipo';
 import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
 {
   // Agentes congelados (utils/agentesCongelados): nadie los usa ni los asigna, ni siquiera el super admin.
@@ -1587,6 +1589,18 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const vs = [{ status: 'Contabilizado', date: '2026-11-10', period: '2026-11', lines: [{ accountId: 'G', debit: 5000, credit: 0 }, { accountId: 'CJ', debit: 0, credit: 5000 }] }];
     const hc = hab(CR, 'saldos.caja_banco').ejecutar({ ...base, accounts: accs, vouchers: vs });
     ok('Agente Revisor: caja con saldo acreedor es diferencia', hc.length === 1 && hc[0].estado === 'DIFERENCIA' && hc[0].cifras[0].valor === -5000);
+  }
+  {
+    const l = limpiarPregunta('Por qué la factura 45812 de 76.123.456-7 por $1.250.000 no cuadra? escribir a juan@empresa.cl');
+    ok('Preguntas a los agentes: se quitan RUT, montos, folios y correos', !/76\.123|1\.250|45812|juan@/.test(l) && /\[RUT\]/.test(l) && /\[monto\]/.test(l));
+    ok('Preguntas a los agentes: misma pregunta con otras palabras = mismo tema', temaDePregunta('¿Revisan el impuesto específico a los combustibles?') === temaDePregunta('revisar impuesto especifico combustibles'));
+    const c = buscarHabilidades('¿revisan que la retención de honorarios esté bien calculada con la tasa?', HAB_TODAS);
+    ok('Preguntas a los agentes: encuentra la habilidad que ya responde', c.length > 0 && c.some(x => x.habilidad.id === 'honorarios.tasa'));
+    ok('Preguntas a los agentes: entiende siglas (IVA, F29)', buscarHabilidades('¿cuadra el IVA del RCV con el F29?', HAB_TODAS).some(x => x.habilidad.id === 'iva.f29' || /F29/.test(x.habilidad.nombre)));
+    ok('Preguntas a los agentes: tema desconocido no inventa habilidad', buscarHabilidades('impuesto especifico combustibles diesel camiones', HAB_TODAS).length === 0);
+    ok('Preguntas a los agentes: sugiere el agente que debe aprender', agenteSugerido('impuesto especifico combustibles diesel', HAB_TODAS) === 'tributario');
+    const g = agruparPorTema([{ tema: 'a', agente: 'revisor', texto: 'x', estado: 'SIN_RESPUESTA', creadoEn: '', creadoPor: '' } as any, { tema: 'b', agente: 'tributario', texto: 'y', estado: 'SIN_RESPUESTA', creadoEn: '', creadoPor: '' } as any, { tema: 'b', agente: 'tributario', texto: 'y2', estado: 'SIN_RESPUESTA', creadoEn: '', creadoPor: '' } as any]);
+    ok('Coordinador: agrupa por tema, el más pedido primero', g.length === 2 && g[0].tema === 'b' && g[0].preguntas.length === 2);
   }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');

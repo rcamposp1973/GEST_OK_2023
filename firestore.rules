@@ -21,6 +21,12 @@ service cloud.firestore {
     function inStudy(studyId) { return signedIn() && myStudy() != null && myStudy() == studyId; }
     function isStudyAdmin() { return userRole() == 'STUDY_ADMIN'; }
     function canWriteData() { return userRole() in ['STUDY_ADMIN', 'ACCOUNTANT', 'ANALYST']; }
+    // Estudio maestro de los agentes: su administrador coordina las preguntas que los agentes aún no saben responder
+    function esEstudioMaestro() {
+      return signedIn() && myStudy() != null && isStudyAdmin()
+        && exists(/databases/$(database)/documents/system_config/agentes)
+        && get(/databases/$(database)/documents/system_config/agentes).data.get('estudioMaestro', '') == myStudy();
+    }
 
     // ── Bóveda de credenciales: las claves del SII, el certificado y su clave se guardan solo cifradas por el servidor ──
     // Desde el navegador nadie (tampoco el super usuario) puede escribirlas en claro en la ficha de la empresa.
@@ -64,6 +70,14 @@ service cloud.firestore {
 
       // Empresas y todo lo que cuelga de ellas (comprobantes, auxiliares, RCV, bancos, remuneraciones, etc.)
       // Aprendizaje de los agentes que el contador decide aplicar a todas las empresas del estudio
+      // Preguntas escritas a los agentes que ningún agente supo responder (se guardan sin datos de las empresas)
+      match /agentesPreguntas/{itemId} {
+        allow read: if isSuper() || inStudy(studyId) || esEstudioMaestro();
+        allow create: if isSuper() || inStudy(studyId);
+        allow update: if isSuper() || esEstudioMaestro();
+        allow delete: if isSuper();
+      }
+
       match /agentesAprendizajeEstudio/{itemId} {
         allow read: if isSuper() || inStudy(studyId);
         allow write: if isSuper() || (inStudy(studyId) && canWriteData());
@@ -134,6 +148,10 @@ service cloud.firestore {
     match /landing_pricing/{id} { allow read: if true; allow write: if isSuper(); }
     match /landing_testimonials/{id} { allow read: if true; allow write: if isSuper(); }
     match /system_config/marketing_promo { allow read: if true; allow write: if isSuper(); }
+    // Configuración de los agentes (estudio maestro): todos la leen para saber si deben mostrar el Coordinador
+    match /system_config/agentes { allow read: if signedIn(); allow write: if isSuper(); }
+    // Coordinador de agentes: el Súper Admin y el estudio maestro leen las preguntas sin responder de todos los estudios
+    match /{path=**}/agentesPreguntas/{itemId} { allow read, update: if isSuper() || esEstudioMaestro(); }
     match /system_config/{id} { allow read, write: if isSuper(); }
     // Consumo de APIs externas (SimpleAPI): sólo lo ve el Super Admin; lo escribe el servidor.
     match /systemUsage/{id} { allow read: if isSuper(); allow write: if false; }

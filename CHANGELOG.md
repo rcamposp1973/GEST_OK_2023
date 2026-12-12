@@ -165,6 +165,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Ficha del auxiliar: debajo de la glosa sugerida se ve cómo quedará la glosa de sus comprobantes.
 - Rige para los comprobantes que se contabilicen desde ahora; los ya hechos no cambian.
 
+## 1.58.1 — 12/12/2026
+
+- Auxiliar "Ambos" (cliente y proveedor): la ficha tiene "Glosa compras" y "Glosa ventas", cada una con su vista previa. En las ventas se usa la glosa de ventas; si no hay, va VENTA (nunca la glosa de compras). Las compras y los honorarios siguen usando la glosa sugerida.
+- Excel de auxiliares: nueva columna "Glosa Ventas" (exportar e importar).
+
 ---
 
 ## 1.42.2 — 2026-12-05

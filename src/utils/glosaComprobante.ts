@@ -30,3 +30,14 @@ export function glosaComprobante(p: { concepto?: string; tipoDoc: unknown; folio
   const nombre = String(p.nombre || '').trim();
   return `${concepto} / ${doc}${nombre ? ` - ${nombre}` : ''}`.replace(/\s+/g, ' ').trim();
 }
+
+/** Concepto de la glosa según el auxiliar y el lado del documento.
+ *  Ventas: la "Glosa ventas"; si no tiene, la glosa sugerida solo si el auxiliar es cliente (no de un proveedor o "Ambos").
+ *  Compras y honorarios: la glosa sugerida (en un "Ambos" es la de compras). */
+export function conceptoAuxiliar(aux: { role?: string; defaultGloss?: string; defaultGlossVentas?: string } | null | undefined, tipoRegistro?: string): string {
+  if (!aux) return '';
+  const rol = aux.role || 'Deudor';
+  const esCliente = rol === 'Deudor' || rol === 'Deudores Varios';
+  if (tipoRegistro === 'Venta') return (aux.defaultGlossVentas || '').trim() || (esCliente ? (aux.defaultGloss || '').trim() : '');
+  return (aux.defaultGloss || '').trim();
+}

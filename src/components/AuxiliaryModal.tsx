@@ -12,7 +12,7 @@ import {
 } from '../types';
 import { formatRut } from '../utils/rutMatcher';
 import { repartirCuentaAntigua } from '../utils/cuentasAuxiliar';
-import { glosaComprobante } from '../utils/glosaComprobante';
+import { glosaComprobante, conceptoAuxiliar } from '../utils/glosaComprobante';
 import { 
   X, 
   Building2, 
@@ -80,6 +80,7 @@ export default function AuxiliaryModal({
   const [defaultIncomeAccountId, setDefaultIncomeAccountId] = useState('');
   const [defaultExpenseAccountId, setDefaultExpenseAccountId] = useState('');
   const [defaultGloss, setDefaultGloss] = useState('');
+  const [defaultGlossVentas, setDefaultGlossVentas] = useState('');
 
   const [defaultCostCenter, setDefaultCostCenter] = useState('');
   const [defaultExpenseItem, setDefaultExpenseItem] = useState('');
@@ -133,6 +134,7 @@ export default function AuxiliaryModal({
         setDefaultIncomeAccountId(rep.ingreso);
         setDefaultExpenseAccountId(rep.gasto);
         setDefaultGloss(editingAuxiliary.defaultGloss || '');
+        setDefaultGlossVentas(editingAuxiliary.defaultGlossVentas || '');
         setDefaultCostCenter(editingAuxiliary.defaultCostCenter || '');
         setDefaultExpenseItem(editingAuxiliary.defaultExpenseItem || '');
         setDefaultProject(editingAuxiliary.defaultProject || '');
@@ -157,6 +159,7 @@ export default function AuxiliaryModal({
         setDefaultIncomeAccountId('');
         setDefaultExpenseAccountId('');
         setDefaultGloss('');
+        setDefaultGlossVentas('');
         setDefaultCostCenter('');
         setDefaultExpenseItem('');
         setDefaultProject('');
@@ -228,6 +231,7 @@ export default function AuxiliaryModal({
         defaultExpenseAccountId: defaultExpenseAccountId || undefined,
         defaultExpenseOrIncomeAccountId: '', // el campo antiguo único queda vacío: ahora se usan los dos de arriba
         defaultGloss: defaultGloss.trim() || undefined,
+        defaultGlossVentas: role === 'Ambos' ? (defaultGlossVentas.trim() || '') : (editingAuxiliary?.defaultGlossVentas ? '' : undefined),
         defaultCostCenter: defaultCostCenter ? defaultCostCenter.toUpperCase() : undefined,
         defaultExpenseItem: defaultExpenseItem ? defaultExpenseItem.toUpperCase() : undefined,
         defaultProject: defaultProject ? defaultProject.toUpperCase() : undefined,
@@ -553,6 +557,7 @@ export default function AuxiliaryModal({
                 </span>
               </div>
               
+              {role === 'Ambos' && <p className="text-[11px] font-bold text-indigo-950">Glosa compras (lo que le compras)</p>}
               <div className="relative">
                 <input
                   type="text"
@@ -575,8 +580,21 @@ export default function AuxiliaryModal({
               </div>
 
               <p className="text-[10.5px] text-slate-500">
-                Así quedará la glosa de sus comprobantes del RCV: <span className="font-semibold text-slate-700">{glosaComprobante({ concepto: defaultGloss, tipoDoc: role === 'Honorarios' ? 'BHE' : '33', folio: '12345', nombre: name || 'RAZÓN SOCIAL', tipoRegistro: role === 'Honorarios' ? 'Honorarios' : role === 'Deudor' ? 'Venta' : 'Compra' })}</span>. Escribe aquí solo el concepto (ej.: ARTS DE ASEO).
+                Así quedará la glosa de sus comprobantes del RCV: <span className="font-semibold text-slate-700">{role === 'Honorarios'
+                  ? glosaComprobante({ concepto: defaultGloss, tipoDoc: 'BHE', folio: '12345', nombre: name || 'RAZÓN SOCIAL', tipoRegistro: 'Honorarios' })
+                  : glosaComprobante({ concepto: conceptoAuxiliar({ role, defaultGloss, defaultGlossVentas }, role === 'Deudor' || role === 'Deudores Varios' ? 'Venta' : 'Compra'), tipoDoc: '33', folio: '12345', nombre: name || 'RAZÓN SOCIAL', tipoRegistro: role === 'Deudor' || role === 'Deudores Varios' ? 'Venta' : 'Compra' })}</span>. Escribe aquí solo el concepto (ej.: ARTS DE ASEO).
               </p>
+              {role === 'Ambos' && (
+                <div className="space-y-1">
+                  <p className="text-[11px] font-bold text-indigo-950">Glosa ventas (lo que le vendes)</p>
+                  <input type="text" value={defaultGlossVentas} onChange={(e) => setDefaultGlossVentas(e.target.value)} disabled={isReadOnly}
+                    placeholder="Ej. SERVICIO CALL CENTER"
+                    className="w-full px-3 py-2 text-xs bg-white border border-indigo-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none text-slate-800 placeholder-slate-400 font-medium" />
+                  <p className="text-[10.5px] text-slate-500">
+                    En sus ventas: <span className="font-semibold text-slate-700">{glosaComprobante({ concepto: conceptoAuxiliar({ role, defaultGloss, defaultGlossVentas }, 'Venta'), tipoDoc: '33', folio: '12345', nombre: name || 'RAZÓN SOCIAL', tipoRegistro: 'Venta' })}</span>
+                  </p>
+                </div>
+              )}
               {/* Sugerencias Rápidas */}
               {!isReadOnly && (
                 <div className="space-y-1.5 pt-1">

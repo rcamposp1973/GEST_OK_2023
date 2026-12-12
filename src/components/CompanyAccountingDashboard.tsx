@@ -23,7 +23,7 @@ import LibroMayorView from './LibroMayorView';
 import Balance8ColumnasView from './Balance8ColumnasView';
 import NormalizarReferenciasModal from './NormalizarReferenciasModal';
 import { cuentaGastoAux, cuentaIngresoAux } from '../utils/cuentasAuxiliar';
-import { glosaComprobante } from '../utils/glosaComprobante';
+import { glosaComprobante, conceptoAuxiliar } from '../utils/glosaComprobante';
 import BalanceIFRSView from './BalanceIFRSView';
 import EstadoResultadosView from './EstadoResultadosView';
 import IndicadoresFinancierosView from './IndicadoresFinancierosView';
@@ -3876,7 +3876,7 @@ export default function CompanyAccountingDashboard({
     const nombreGlosa = docItem.tipoRegistro === 'Venta'
       ? (docItem.razonSocialReceptor || docItem.razonSocialEmisor || '')
       : (docItem.razonSocialEmisor || docItem.razonSocialReceptor || '');
-    const glosaUnica = glosaComprobante({ concepto: aux?.defaultGloss, tipoDoc: docItem.tipoDoc, folio: docItem.folio, nombre: nombreGlosa, tipoRegistro: docItem.tipoRegistro });
+    const glosaUnica = glosaComprobante({ concepto: conceptoAuxiliar(aux as any, docItem.tipoRegistro), tipoDoc: docItem.tipoDoc, folio: docItem.folio, nombre: nombreGlosa, tipoRegistro: docItem.tipoRegistro });
     const sanitizedLines = sanitizeVoucherLines(lines.map(l => ({ ...l, gloss: glosaUnica })), accounts);
 
     const totalDebit = sanitizedLines.reduce((acc, l) => acc + (Number(l.debit) || 0), 0);
@@ -5857,6 +5857,7 @@ export default function CompanyAccountingDashboard({
       defaultOtherDebtorAccountId: auxData.defaultOtherDebtorAccountId || '',
       defaultOtherCreditorAccountId: auxData.defaultOtherCreditorAccountId || '',
       defaultGloss: (auxData.defaultGloss || '').trim(),
+      defaultGlossVentas: (auxData.defaultGlossVentas || '').trim(),
       reglasContables: auxData.reglasContables ?? (editingAuxiliary as any)?.reglasContables ?? [],
       estado: editingAuxiliary ? editingAuxiliary.estado : 'Activo',
       lastModifiedBy: userUid,

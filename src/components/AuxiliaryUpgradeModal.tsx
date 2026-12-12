@@ -78,6 +78,7 @@ export interface AuxiliaryUpgradeRow {
   defaultProject: string;
   defaultProduct: string;
   defaultGloss: string;
+  defaultGlossVentas: string;
   
   // Upgrade comparison
   status: 'UPDATE' | 'NEW' | 'UNCHANGED' | 'ERROR';
@@ -228,6 +229,7 @@ export default function AuxiliaryUpgradeModal({
         'RUT': analysis.formatted || aux.rut || '',
         'Razon_Social': aux.name || '',
         'Glosa_Sugerida': aux.defaultGloss || '',
+        'Glosa_Ventas': aux.defaultGlossVentas || '',
         'Rol': aux.role || 'Deudor',
         'Estado': aux.estado || 'Activo',
         'Email': aux.email || '',
@@ -268,6 +270,7 @@ export default function AuxiliaryUpgradeModal({
         'Codigo_Cuenta_Gasto': '5-1-01-01',
         'Nombre_Cuenta_Gasto': 'Gastos Generales',
         'Glosa_Sugerida': 'Servicios de Mantención y Soporte Mensual',
+        'Glosa_Ventas': '',
         'Centro_Costo': 'Administración',
         'Item_Gasto': 'Insumos',
         'Proyecto': 'General',
@@ -489,6 +492,8 @@ export default function AuxiliaryUpgradeModal({
       const rawIncomeCode = rawIncomeAcc || (incomeMatch ? rawLegacyAcc : '');
 
       // Dimensiones de análisis y glosa
+      // Glosa de ventas (auxiliares "Ambos"): columna "Glosa Ventas"
+      const defaultGlossVentas = String(normalizedRow['glosaventas'] || normalizedRow['glosaventa'] || '').trim();
       const defaultGloss = String(
         normalizedRow['glosasugerida'] || 
         normalizedRow['glosa'] || 
@@ -544,6 +549,7 @@ export default function AuxiliaryUpgradeModal({
         txt('banco', 'Banco', banco, existingAux.banco, hay('banco', 'bank'));
         txt('tipoCuenta', 'Tipo Cuenta', tipoCuenta, existingAux.tipoCuenta, hay('tipocuenta', 'tipodecuenta'));
         txt('numeroCuenta', 'N° Cuenta', numeroCuenta, existingAux.numeroCuenta, hay('numerocuenta', 'nrocuenta', 'ncuenta', 'nodecuenta'));
+        txt('defaultGlossVentas', 'Glosa Ventas', defaultGlossVentas, existingAux.defaultGlossVentas, hay('glosaventas', 'glosaventa'));
         txt('defaultGloss', 'Glosa Sugerida', defaultGloss, existingAux.defaultGloss, hay('glosasugerida', 'glosa', 'glosapordefecto', 'glosadefecto', 'descripcion'));
 
         // Cuentas contables
@@ -603,6 +609,7 @@ export default function AuxiliaryUpgradeModal({
         defaultProject,
         defaultProduct,
         defaultGloss,
+        defaultGlossVentas,
         status: rowStatus,
         existingAux,
         changes,
@@ -701,6 +708,7 @@ export default function AuxiliaryUpgradeModal({
               defaultProject: row.defaultProject || '',
               defaultProduct: row.defaultProduct || '',
               defaultGloss: row.defaultGloss || '',
+              defaultGlossVentas: row.defaultGlossVentas || '',
               creationMode: 'IMPORTACION_MASIVA',
               createdAt: new Date().toISOString()
             };

@@ -241,6 +241,7 @@ export default function AuxiliariesGrid({
         if (!primary.phone && secondary.phone) primary.phone = secondary.phone;
         if (!primary.banco && secondary.banco) primary.banco = secondary.banco;
         if (!primary.defaultGloss && secondary.defaultGloss) primary.defaultGloss = secondary.defaultGloss;
+        if (!primary.defaultGlossVentas && secondary.defaultGlossVentas) primary.defaultGlossVentas = secondary.defaultGlossVentas;
         if (!primary.numeroCuenta && secondary.numeroCuenta) {
           primary.numeroCuenta = secondary.numeroCuenta;
           primary.tipoCuenta = secondary.tipoCuenta || primary.tipoCuenta;
@@ -519,6 +520,7 @@ export default function AuxiliariesGrid({
         'RUT Original': aux.rut,
         'Razón Social / Nombre': aux.name,
         'Glosa Sugerida': aux.defaultGloss || '',
+        'Glosa Ventas': aux.defaultGlossVentas || '',
         'Rol Principal': aux.role,
         'Estado': aux.estado || 'Activo',
         'Estado RUT': analysis.isGarbage ? 'MALFORMADO / INVÁLIDO' : analysis.isValid ? 'VÁLIDO' : 'OBSERVADO (DV)',

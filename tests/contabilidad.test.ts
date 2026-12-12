@@ -133,7 +133,7 @@ import { movimientoPersonal } from '../src/utils/previred105';
 import { limpiarPregunta, temaDePregunta, buscarHabilidades, agenteSugerido, agruparPorTema } from '../src/agentes/nucleo/preguntas';
 import { HABILIDADES as HAB_TODAS } from '../src/agentes/equipo';
 import { buscarModulos } from '../src/agentes/nucleo/modulosGestOk';
-import { glosaComprobante } from '../src/utils/glosaComprobante';
+import { glosaComprobante, conceptoAuxiliar } from '../src/utils/glosaComprobante';
 import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
 {
   // Agentes congelados (utils/agentesCongelados): nadie los usa ni los asigna, ni siquiera el super admin.
@@ -1629,6 +1629,12 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     && glosaComprobante({ concepto: 'ARTS DE ASEO', tipoDoc: '61', folio: '88', nombre: 'X' }) === 'ARTS DE ASEO / NC.88 - X'
     && glosaComprobante({ tipoDoc: 'BHE', folio: '12', nombre: 'JUAN', tipoRegistro: 'Honorarios' }) === 'HONORARIOS / BH.12 - JUAN');
   ok('Glosa RCV: sin glosa sugerida en venta = VENTA', glosaComprobante({ tipoDoc: '33', folio: '9', nombre: 'CLIENTE', tipoRegistro: 'Venta' }) === 'VENTA / F.9 - CLIENTE');
+  {
+    const ambos = { role: 'Ambos', defaultGloss: 'SEGUROS DE VIDA', defaultGlossVentas: 'SERVICIO CALL CENTER' };
+    ok('Glosa RCV: auxiliar Ambos usa glosa compras y glosa ventas por separado', conceptoAuxiliar(ambos, 'Compra') === 'SEGUROS DE VIDA' && conceptoAuxiliar(ambos, 'Venta') === 'SERVICIO CALL CENTER');
+    ok('Glosa RCV: Ambos sin glosa ventas no usa la de compras en ventas', conceptoAuxiliar({ role: 'Ambos', defaultGloss: 'SEGUROS DE VIDA' }, 'Venta') === '');
+    ok('Glosa RCV: cliente usa su glosa en ventas; un proveedor no la usa en ventas', conceptoAuxiliar({ role: 'Deudor', defaultGloss: 'ASESORIAS' }, 'Venta') === 'ASESORIAS' && conceptoAuxiliar({ role: 'Acreedor', defaultGloss: 'ARTS DE ASEO' }, 'Venta') === '' && conceptoAuxiliar({ role: 'Deudor', defaultGloss: 'ARTS DE ASEO' }, 'Compra') === 'ARTS DE ASEO');
+  }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

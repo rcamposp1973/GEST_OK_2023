@@ -356,7 +356,8 @@ export interface Auxiliary {
   defaultExpenseOrIncomeAccountId?: string; // Antiguo: una sola cuenta de Ingreso o Costo/Gasto (se lee según su naturaleza)
   defaultIncomeAccountId?: string; // Cuenta de Ingreso por defecto (ventas al auxiliar)
   defaultExpenseAccountId?: string; // Cuenta de Gasto/Costo por defecto (compras y honorarios del auxiliar)
-  defaultGloss?: string; // Glosa Predeterminada / Sugerida para Asientos y Comprobantes Contables
+  defaultGloss?: string; // Glosa Predeterminada / Sugerida para Asientos y Comprobantes Contables (en un auxiliar "Ambos": la de compras)
+  defaultGlossVentas?: string; // Auxiliar "Ambos": glosa sugerida para lo que se le vende
   defaultCostCenter?: string;
   defaultExpenseItem?: string;
   defaultProject?: string;

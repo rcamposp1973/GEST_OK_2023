@@ -330,7 +330,7 @@ export default function EquipoAgentesView(p: Props) {
         </button>
       </div>
 
-      {p.studyId && <PreguntarAgentes studyId={p.studyId} usuario={p.usuario} onElegirAgente={id => { if (id !== agenteSel) { setAgenteSel(id); setResultado(null); setResumen(''); setError(''); } }} />}
+      {p.studyId && <PreguntarAgentes studyId={p.studyId} usuario={p.usuario} onAbrirModulo={p.onAbrirModulo} onElegirAgente={id => { if (id !== agenteSel) { setAgenteSel(id); setResultado(null); setResumen(''); setError(''); } }} />}
 
       <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">

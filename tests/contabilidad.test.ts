@@ -132,6 +132,7 @@ import { pestanasAuxiliares, auxEnPestana } from '../src/utils/pestanasAuxiliar'
 import { movimientoPersonal } from '../src/utils/previred105';
 import { limpiarPregunta, temaDePregunta, buscarHabilidades, agenteSugerido, agruparPorTema } from '../src/agentes/nucleo/preguntas';
 import { HABILIDADES as HAB_TODAS } from '../src/agentes/equipo';
+import { buscarModulos } from '../src/agentes/nucleo/modulosGestOk';
 import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
 {
   // Agentes congelados (utils/agentesCongelados): nadie los usa ni los asigna, ni siquiera el super admin.
@@ -1597,6 +1598,9 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const c = buscarHabilidades('¿revisan que la retención de honorarios esté bien calculada con la tasa?', HAB_TODAS);
     ok('Preguntas a los agentes: encuentra la habilidad que ya responde', c.length > 0 && c.some(x => x.habilidad.id === 'honorarios.tasa'));
     ok('Preguntas a los agentes: entiende siglas (IVA, F29)', buscarHabilidades('¿cuadra el IVA del RCV con el F29?', HAB_TODAS).some(x => x.habilidad.id === 'iva.f29' || /F29/.test(x.habilidad.nombre)));
+    ok('Preguntas a los agentes: "resumen formulario 29 (f.29) enero 2026" lleva al módulo F29', buscarModulos('resumen formulario 29 (f.29) mes de enero 2026')[0]?.id === 'formulario29' && buscarModulos('resuen F.29 enero')[0]?.id === 'formulario29');
+    ok('Preguntas a los agentes: el año no se borra como dato', limpiarPregunta('F29 de enero 2026, folio 458122') === 'F29 de enero 2026, folio [número]');
+    ok('Preguntas a los agentes: tema nuevo (combustibles) no se manda a un módulo cualquiera', buscarModulos('como aplica el impuesto a los combustibles?').length === 0);
     ok('Preguntas a los agentes: tema desconocido no inventa habilidad', buscarHabilidades('impuesto especifico combustibles diesel camiones', HAB_TODAS).length === 0);
     ok('Preguntas a los agentes: sugiere el agente que debe aprender', agenteSugerido('impuesto especifico combustibles diesel', HAB_TODAS) === 'tributario');
     const g = agruparPorTema([{ tema: 'a', agente: 'revisor', texto: 'x', estado: 'SIN_RESPUESTA', creadoEn: '', creadoPor: '' } as any, { tema: 'b', agente: 'tributario', texto: 'y', estado: 'SIN_RESPUESTA', creadoEn: '', creadoPor: '' } as any, { tema: 'b', agente: 'tributario', texto: 'y2', estado: 'SIN_RESPUESTA', creadoEn: '', creadoPor: '' } as any]);

@@ -5,7 +5,7 @@ import type { Habilidad, IdAgente } from './tipos';
 
 const PALABRAS_VACIAS = new Set(('a al algo como con cual cuales cuando de del el ella en entre es esta este esto hay la las le lo los mas me mi mis muy no nos o para pero por porque que se si sin sobre su sus te tiene tu un una uno unos y ya yo puedo puede debo debe hacer revisar revisa revise saber quiero necesito como donde cuanto cuanta favor').split(' '));
 
-const SIGLAS = new Set(['iva', 'f29', 'rcv', 'afp', 'ppm', 'sii', 'xml', 'dte', 'bhe', 'lre', 'rut', 'dj', 'rli', 'rai', 'sac', 'rex', 'isl', 'sis', 'afc']);
+const SIGLAS = new Set(['iva', 'f29', 'f22', 'res19', 'rcv', 'afp', 'ppm', 'sii', 'xml', 'dte', 'bhe', 'lre', 'rut', 'dj', 'rli', 'rai', 'sac', 'rex', 'isl', 'sis', 'afc']);
 
 export const normalizar = (t: string) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
@@ -16,13 +16,17 @@ export function limpiarPregunta(texto: string): string {
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[correo]')
     .replace(/\$\s?[\d.,]+/g, '[monto]')
     .replace(/\b\d{1,3}(\.\d{3})+(,\d+)?\b/g, '[monto]')
-    .replace(/\b\d{4,}\b/g, '[número]')
+    .replace(/\b\d{4,}\b/g, n => (/^(19|20)\d{2}$/.test(n) ? n : '[número]'))
     .replace(/\s+/g, ' ').trim().slice(0, 500);
 }
 
 /** Raíces de las palabras con contenido (6 letras), para comparar sin importar plurales ni conjugaciones. */
 export function raices(texto: string): string[] {
-  return [...new Set(normalizar(texto).replace(/\[[^\]]*\]/g, ' ').split(/[^a-z0-9ñ]+/)
+  const t = normalizar(texto)
+    .replace(/formulario\s*(n[°º.]?\s*)?29\b/g, ' f29 ').replace(/\bf\.?\s?29\b/g, ' f29 ')
+    .replace(/formulario\s*(n[°º.]?\s*)?22\b/g, ' f22 ').replace(/\bf\.?\s?22\b/g, ' f22 ')
+    .replace(/\bres(olucion)?\.?\s*(ex\.?\s*)?(n[°º.]?\s*)?19\b/g, ' res19 ');
+  return [...new Set(t.replace(/\[[^\]]*\]/g, ' ').split(/[^a-z0-9ñ]+/)
     .filter(w => (SIGLAS.has(w) || (w.length >= 4 && !PALABRAS_VACIAS.has(w))) && !/^(revis|verific|control|chequ|consult|pregunt)/.test(w)).map(w => w.slice(0, 6)))];
 }
 
@@ -43,7 +47,9 @@ export function buscarHabilidades(texto: string, habilidades: Habilidad[], minim
     const enNombre = new Set(raices(h.nombre));
     const comunes = r.filter(w => hr.has(w));
     const puntaje = comunes.reduce((s, w) => s + (enNombre.has(w) ? 2 : 1), 0);
-    return { habilidad: h, puntaje, distintas: comunes.length };
+    // Una sigla que está en el nombre de la habilidad (F29, IVA, RCV…) basta por sí sola
+    const siglaEnNombre = comunes.some(w => SIGLAS.has(w) && enNombre.has(w));
+    return { habilidad: h, puntaje: siglaEnNombre ? Math.max(puntaje, minimo) : puntaje, distintas: siglaEnNombre ? 2 : comunes.length };
   }).filter(x => x.puntaje >= minimo && x.distintas >= Math.min(2, r.length)).map(({ habilidad, puntaje }) => ({ habilidad, puntaje })).sort((a, b) => b.puntaje - a.puntaje).slice(0, 3);
 }
 

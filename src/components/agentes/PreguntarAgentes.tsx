@@ -5,17 +5,18 @@ import { db } from '../../lib/firebase';
 import { HABILIDADES, EQUIPO } from '../../agentes/equipo';
 import { agenteSugerido, buscarHabilidades, limpiarPregunta, temaDePregunta, type PreguntaAgente } from '../../agentes/nucleo/preguntas';
 import type { IdAgente } from '../../agentes/nucleo/tipos';
+import { buscarModulos, type ModuloGestOk } from '../../agentes/nucleo/modulosGestOk';
 
 const nombreAgente = (id: IdAgente) => EQUIPO.find(a => a.id === id)?.nombre || id;
 const fechaCL = (iso?: string) => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '';
 
-interface Props { studyId: string; usuario: string; onElegirAgente: (id: IdAgente) => void }
+interface Props { studyId: string; usuario: string; onElegirAgente: (id: IdAgente) => void; onAbrirModulo?: (m: string) => void }
 
 /** Caja para escribirle al equipo de agentes. Sin IA: responde con las habilidades que ya tiene;
  *  si no sabe, registra la pregunta sin datos para que el Coordinador la enseñe. */
-export default function PreguntarAgentes({ studyId, usuario, onElegirAgente }: Props) {
+export default function PreguntarAgentes({ studyId, usuario, onElegirAgente, onAbrirModulo }: Props) {
   const [texto, setTexto] = useState('');
-  const [respuesta, setRespuesta] = useState<null | { tipo: 'SABE' | 'NO_SABE'; coincidencias?: ReturnType<typeof buscarHabilidades>; limpio?: string }>(null);
+  const [respuesta, setRespuesta] = useState<null | { tipo: 'SABE' | 'NO_SABE'; coincidencias?: ReturnType<typeof buscarHabilidades>; modulos?: ModuloGestOk[]; limpio?: string }>(null);
   const [mias, setMias] = useState<PreguntaAgente[]>([]);
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
@@ -47,7 +48,8 @@ export default function PreguntarAgentes({ studyId, usuario, onElegirAgente }: P
     if (t.length < 8) { setError('Escribe la pregunta con un poco más de detalle.'); return; }
     setError('');
     const c = buscarHabilidades(t, HABILIDADES);
-    if (c.length) setRespuesta({ tipo: 'SABE', coincidencias: c });
+    const m = buscarModulos(t);
+    if (c.length || m.length) setRespuesta({ tipo: 'SABE', coincidencias: c, modulos: m });
     else registrar(t);
   }
 
@@ -70,7 +72,17 @@ export default function PreguntarAgentes({ studyId, usuario, onElegirAgente }: P
 
       {respuesta?.tipo === 'SABE' && (
         <div className="border border-emerald-200 bg-emerald-50 rounded-xl p-3 space-y-2 text-xs">
-          <p className="font-bold text-emerald-900">Esto ya lo revisamos:</p>
+          {!!respuesta.modulos?.length && <p className="font-bold text-emerald-900">Eso lo encuentras en:</p>}
+          {respuesta.modulos?.map(m => (
+            <div key={m.id} className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="font-semibold text-slate-900">{m.nombre}</p>
+                <p className="text-slate-600">{m.para}</p>
+              </div>
+              {onAbrirModulo && <button type="button" onClick={() => onAbrirModulo(m.id)} className="shrink-0 px-2 py-1 rounded-lg border border-emerald-300 bg-white font-bold text-emerald-800">Abrir</button>}
+            </div>
+          ))}
+          {!!respuesta.coincidencias?.length && <p className="font-bold text-emerald-900">{respuesta.modulos?.length ? 'Y lo revisa el equipo:' : 'Esto ya lo revisamos:'}</p>}
           {respuesta.coincidencias!.map(({ habilidad: h }) => (
             <div key={h.id} className="flex items-start justify-between gap-2">
               <div className="min-w-0">

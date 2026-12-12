@@ -144,6 +144,12 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Reglas de seguridad nuevas: hay que publicarlas (Panel Súper Admin › Datos › Publicar reglas en Producción).
 - Pendiente, cuando se contrate la API: respuesta provisoria automática con IA.
 
+## 1.56.1 — 12/12/2026
+
+- Pregúntale al equipo: también responde "¿dónde veo…?" o "dame el resumen de…", mostrando el módulo de Gest_OK con un botón para abrirlo. Por ejemplo, "resumen del F29 de enero" lleva a Impuestos F29.
+- Entiende "formulario 29", "F.29" y "F 29" como F29 (igual con F22 y Res. 19).
+- El año que se escribe en la pregunta (2026) ya no se borra como si fuera un dato de la empresa.
+
 ---
 
 ## 1.42.2 — 2026-12-05

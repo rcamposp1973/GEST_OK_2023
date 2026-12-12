@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { addDoc, collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import { MessageSquare, Send } from 'lucide-react';
-import { db } from '../../lib/firebase';
+import { auth, db } from '../../lib/firebase';
 import { HABILIDADES, EQUIPO } from '../../agentes/equipo';
 import { agenteSugerido, buscarHabilidades, limpiarPregunta, temaDePregunta, type PreguntaAgente } from '../../agentes/nucleo/preguntas';
 import type { IdAgente } from '../../agentes/nucleo/tipos';
@@ -16,7 +16,7 @@ interface Props { studyId: string; usuario: string; onElegirAgente: (id: IdAgent
  *  si no sabe, registra la pregunta sin datos para que el Coordinador la enseñe. */
 export default function PreguntarAgentes({ studyId, usuario, onElegirAgente, onAbrirModulo }: Props) {
   const [texto, setTexto] = useState('');
-  const [respuesta, setRespuesta] = useState<null | { tipo: 'SABE' | 'NO_SABE'; coincidencias?: ReturnType<typeof buscarHabilidades>; modulos?: ModuloGestOk[]; limpio?: string }>(null);
+  const [respuesta, setRespuesta] = useState<null | { tipo: 'SABE' | 'NO_SABE'; coincidencias?: ReturnType<typeof buscarHabilidades>; modulos?: ModuloGestOk[]; limpio?: string; provisoria?: string; motivoSinIA?: string }>(null);
   const [mias, setMias] = useState<PreguntaAgente[]>([]);
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
@@ -33,9 +33,18 @@ export default function PreguntarAgentes({ studyId, usuario, onElegirAgente, onA
     const limpio = limpiarPregunta(t);
     setGuardando(true); setError('');
     try {
-      const p: PreguntaAgente = { texto: limpio, tema: temaDePregunta(limpio), agente: agenteSugerido(limpio, HABILIDADES), estado: 'SIN_RESPUESTA', creadoEn: new Date().toISOString(), creadoPor: usuario };
+      const agente = agenteSugerido(limpio, HABILIDADES);
+      // Respuesta provisoria con IA (solo en el estudio maestro; si no corresponde o falla, se registra igual)
+      let provisoria = '', modelo = '', motivoSinIA = '';
+      try {
+        const token = await auth.currentUser?.getIdToken();
+        const r = await fetch('/api/ia/pregunta', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token || ''}` }, body: JSON.stringify({ texto: limpio, agente }) });
+        const j: any = await r.json().catch(() => ({}));
+        if (j?.respuesta) { provisoria = String(j.respuesta); modelo = String(j.modelo || ''); } else motivoSinIA = j?.motivo || '';
+      } catch { motivoSinIA = 'No se pudo consultar la IA.'; }
+      const p: PreguntaAgente = { texto: limpio, tema: temaDePregunta(limpio), agente, estado: 'SIN_RESPUESTA', creadoEn: new Date().toISOString(), creadoPor: usuario, ...(provisoria ? { respuestaProvisoria: provisoria, modeloIA: modelo } : {}) };
       await addDoc(collection(db, 'studies', studyId, 'agentesPreguntas'), p);
-      setRespuesta({ tipo: 'NO_SABE', limpio });
+      setRespuesta({ tipo: 'NO_SABE', limpio, provisoria, motivoSinIA });
       setTexto('');
       cargar();
     } catch (e: any) {
@@ -98,7 +107,13 @@ export default function PreguntarAgentes({ studyId, usuario, onElegirAgente, onA
       {respuesta?.tipo === 'NO_SABE' && (
         <div className="border border-amber-200 bg-amber-50 rounded-xl p-3 text-xs space-y-1">
           <p className="font-bold text-amber-900">Aún no sé revisar esto.</p>
-          <p className="text-amber-900">Registré la pregunta, sin datos de tu empresa, para que el equipo la aprenda. La respuesta aparecerá aquí abajo.</p>
+          {respuesta.provisoria && (
+            <div className="bg-white border border-indigo-200 rounded-lg p-2 my-1">
+              <p className="text-[10px] font-bold text-indigo-700 mb-1">Respuesta provisoria (IA, aún no validada por Gest_OK)</p>
+              <p className="text-slate-800 whitespace-pre-line">{respuesta.provisoria}</p>
+            </div>
+          )}
+          <p className="text-amber-900">Registré la pregunta, sin datos de tu empresa, para que el equipo la aprenda.{respuesta.provisoria ? ' Cuando se valide, la respuesta definitiva aparecerá aquí abajo.' : ' La respuesta aparecerá aquí abajo.'}</p>
           <p className="text-slate-600">Se registró así: “{respuesta.limpio}”</p>
         </div>
       )}
@@ -115,6 +130,7 @@ export default function PreguntarAgentes({ studyId, usuario, onElegirAgente, onA
                 </span>
               </div>
               <p className="text-[10px] text-slate-500">{fechaCL(p.creadoEn)} · {nombreAgente(p.agente)}</p>
+              {!p.respuesta && p.respuestaProvisoria && <p className="mt-1 text-slate-700 bg-indigo-50/60 rounded p-2 whitespace-pre-line"><span className="font-bold text-indigo-700">Provisoria (IA):</span> {p.respuestaProvisoria}</p>}
               {p.respuesta && <p className="mt-1 text-slate-700 bg-slate-50 rounded p-2"><span className="font-bold">Respuesta de Gest_OK{p.respondidaEn ? ` (${fechaCL(p.respondidaEn)})` : ''}:</span> {p.respuesta}</p>}
             </div>
           ))}

@@ -77,6 +77,8 @@ export interface PreguntaAgente {
   respuesta?: string;
   respondidaEn?: string;
   paraHabilidad?: boolean;  // el Coordinador la marcó para convertirla en habilidad
+  respuestaProvisoria?: string; // respuesta de la IA al momento de preguntar (no validada)
+  modeloIA?: string;
   ruta?: string;            // ruta del documento (la llena quien lee)
 }
 

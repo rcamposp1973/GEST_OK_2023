@@ -117,6 +117,15 @@ export default function CoordinadorAgentes({ esSuper, esAdminEstudio, studyId }:
                 <ul className="list-disc pl-4 text-xs text-slate-700">
                   {[...new Set(g.preguntas.map(p => p.texto))].slice(0, 5).map(t => <li key={t}>{t}</li>)}
                 </ul>
+                {(() => { const prov = g.preguntas.find(p => p.respuestaProvisoria)?.respuestaProvisoria; return prov ? (
+                  <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-2 text-xs">
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <p className="font-bold text-indigo-800">Respuesta provisoria de la IA (ya la vio quien preguntó)</p>
+                      <button type="button" onClick={() => setRespuestas(r => ({ ...r, [g.tema]: prov }))} className="shrink-0 px-2 py-0.5 rounded border border-indigo-300 bg-white font-bold text-indigo-800">Usarla como base</button>
+                    </div>
+                    <p className="text-slate-700 whitespace-pre-line">{prov}</p>
+                  </div>
+                ) : null; })()}
                 <textarea value={respuestas[g.tema] || ''} onChange={e => setRespuestas(r => ({ ...r, [g.tema]: e.target.value }))} rows={3}
                   placeholder="Respuesta para quienes preguntaron (criterio general, sin datos de ninguna empresa)"
                   className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none" />

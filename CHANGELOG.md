@@ -186,6 +186,12 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Cómo propone: primero con IA (Claude, modelo económico), usando solo el nombre del auxiliar, el detalle de sus facturas (XML) y el nombre de la cuenta; no se envían montos, folios ni RUT. Si la IA no está conectada o no corresponde, toma el detalle de los XML y, si no hay, el nombre de la cuenta. Siempre es una propuesta: hay que revisarla antes de guardar.
 - La IA está activa solo para el Súper Admin y el estudio maestro, y requiere la clave de la API (variable ANTHROPIC_API_KEY en Vercel). Mientras no esté, el botón igual funciona con los XML o con la cuenta.
 
+## 1.62.0 — 12/12/2026
+
+- Pregúntale al equipo, con IA: si ninguna habilidad ni módulo responde, la IA (Claude) contesta al instante con un criterio general, marcado "Respuesta provisoria (IA, aún no validada por Gest_OK)". No ve datos de la empresa (la pregunta va sin RUT, montos, folios ni correos), no calcula cifras y dice cuando no sabe o cuando algo depende del caso.
+- La pregunta igual queda registrada para el Coordinador, que ve la respuesta provisoria y puede usarla como base ("Usarla como base") para la respuesta validada que les llega a todos los que preguntaron.
+- Por ahora la IA responde solo en el estudio maestro y para el Súper Admin. En los demás estudios sigue como antes: "Aún no sé revisar esto" y se registra la pregunta.
+
 ---
 
 ## 1.42.2 — 2026-12-05

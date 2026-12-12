@@ -441,6 +441,10 @@ export default function CompanyAccountingDashboard({
   const [rcvBuscar, setRcvBuscar] = useState('');
   // Grilla del RCV: ver el año completo del período elegido y ordenar por columna (por defecto, mes y fecha)
   const [rcvVerAnio, setRcvVerAnio] = useState(false);
+  // Desde la grilla del RCV: abrir la ficha del auxiliar (o crearla) y marcar los RUT nuevos sin configurar
+  const [auxModalRcvOpen, setAuxModalRcvOpen] = useState(false);
+  const [auxNuevoDesdeRcv, setAuxNuevoDesdeRcv] = useState<{ rut: string; name?: string; role?: string } | null>(null);
+  const [rcvSoloNuevos, setRcvSoloNuevos] = useState(false);
   const [rcvOrden, setRcvOrden] = useState<{ campo: 'periodo' | 'fecha' | 'rut' | 'nombre' | 'folio' | 'neto' | 'iva' | 'total'; dir: 1 | -1 }>({ campo: 'periodo', dir: 1 });
   const [rcvFiltroEstado, setRcvFiltroEstado] = useState<'TODOS' | 'PENDIENTE' | 'CONTABILIZADO'>('TODOS');
   const [rcvFiltroTipoDoc, setRcvFiltroTipoDoc] = useState('TODOS');
@@ -4191,7 +4195,28 @@ export default function CompanyAccountingDashboard({
   const ordenarPor = (campo: typeof rcvOrden.campo) => setRcvOrden(o => o.campo === campo ? { campo, dir: (o.dir === 1 ? -1 : 1) as 1 | -1 } : { campo, dir: (['neto', 'iva', 'total'].includes(campo) ? -1 : 1) as 1 | -1 });
   const flechaOrden = (campo: typeof rcvOrden.campo) => rcvOrden.campo === campo ? (rcvOrden.dir === 1 ? ' ▲' : ' ▼') : '';
 
+  const auxPorRut = useMemo(() => {
+    const m = new Map<string, Auxiliary>();
+    for (const a of auxiliaries) { const k = String(a.rut || '').replace(/[^0-9kK]/g, '').toUpperCase(); if (k && !m.has(k)) m.set(k, a); }
+    return m;
+  }, [auxiliaries]);
+  const auxDeRut = (rut?: string) => auxPorRut.get(String(rut || '').replace(/[^0-9kK]/g, '').toUpperCase());
+  /** RUT nuevo: sin ficha en el Maestro, o con ficha creada sin configurar (sin cuentas ni glosa). */
+  const esRutNuevo = (rut?: string) => {
+    const a: any = auxDeRut(rut);
+    if (!a) return true;
+    return !a.defaultGloss && !a.defaultGlossVentas && !a.defaultDebtorAccountId && !a.defaultCreditorAccountId
+      && !a.defaultIncomeAccountId && !a.defaultExpenseAccountId && !a.defaultExpenseOrIncomeAccountId;
+  };
+  const abrirAuxDesdeRcv = (rut: string, nombre: string, tipoRegistro?: string) => {
+    const a = auxDeRut(rut);
+    setEditingAuxiliary(a || null);
+    setAuxNuevoDesdeRcv(a ? null : { rut, name: nombre, role: tipoRegistro === 'Venta' ? 'Deudor' : tipoRegistro === 'Honorarios' ? 'Honorarios' : 'Acreedor' });
+    setAuxModalRcvOpen(true);
+  };
+
   const pasaFiltrosRcv = (d: any) => {
+    if (rcvSoloNuevos && !esRutNuevo(contraparteRcv(d).rut)) return false;
     if (rcvFiltroEstado === 'CONTABILIZADO' && !(d.estadoContabilizado || d.voucherId)) return false;
     if (rcvFiltroEstado === 'PENDIENTE' && (d.estadoContabilizado || d.voucherId)) return false;
     if (rcvFiltroTipoDoc !== 'TODOS' && String(d.tipoDoc) !== rcvFiltroTipoDoc) return false;
@@ -7069,6 +7094,22 @@ export default function CompanyAccountingDashboard({
       {/* TAB 4: RCV & SII IMPORT */}
       {pestanaViva('rcv') && <PestanaViva visible={activeTab === 'rcv'}>{(
         <div className="space-y-6">
+          {/* Ficha del auxiliar abierta desde la grilla del RCV (clic en el RUT) */}
+          <AuxiliaryModal
+            isOpen={auxModalRcvOpen}
+            onClose={() => { setAuxModalRcvOpen(false); setEditingAuxiliary(null); setAuxNuevoDesdeRcv(null); }}
+            onSave={async (d) => { await handleSaveAuxiliary(d); }}
+            editingAuxiliary={editingAuxiliary}
+            nuevoDesde={auxNuevoDesdeRcv}
+            accounts={accounts}
+            costCenters={costCenters}
+            expenseItems={expenseItems}
+            projects={projects}
+            products={products as unknown as ProductMaster[]}
+            customAccountColumns={company.customAccountColumns || []}
+            customAnalysisItems={customAnalysisItems}
+            isReadOnly={isReadOnly}
+          />
           {/* Executive Control Header */}
           <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
             <div>
@@ -7484,6 +7525,15 @@ export default function CompanyAccountingDashboard({
             )}
             {/* Filtros de la grilla */}
             <div className="flex flex-wrap items-end gap-2 mb-2">
+              {(() => {
+                const nuevos = new Set(rcvDocuments.filter(enVistaRcv).map(d => contraparteRcv(d).rut).filter(r => r && esRutNuevo(r)).map(r => String(r).replace(/[^0-9kK]/g, '').toUpperCase()));
+                return nuevos.size > 0 || rcvSoloNuevos ? (
+                  <label className={`text-[11px] font-bold flex items-center gap-1.5 self-center border rounded-lg px-2.5 py-1.5 cursor-pointer ${rcvSoloNuevos ? 'bg-amber-500 text-white border-amber-500' : 'bg-amber-50 text-amber-800 border-amber-300'}`} title="RUT sin ficha o con ficha sin configurar (sin cuentas ni glosa). Haz clic en el RUT para configurarlo.">
+                    <input type="checkbox" checked={rcvSoloNuevos} onChange={e => setRcvSoloNuevos(e.target.checked)} />
+                    Solo RUT nuevos ({nuevos.size})
+                  </label>
+                ) : null;
+              })()}
               <label className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5 self-center bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 cursor-pointer" title="Muestra en la grilla todos los meses del año del período elegido. Contabilizar y las demás acciones del mes siguen siendo del mes elegido.">
                 <input type="checkbox" checked={rcvVerAnio} onChange={e => setRcvVerAnio(e.target.checked)} />
                 Ver año {selectedRcvPeriod.slice(0, 4)} completo
@@ -7637,7 +7687,10 @@ export default function CompanyAccountingDashboard({
                           </span>
                         </td>
                         <td className="p-3 font-mono">{rcvVerAnio && <span className="block text-[10px] font-bold text-indigo-700">{nombreMesCorto(docItem.period)}</span>}{docItem.fechaEmision}</td>
-                        <td className="p-3 font-mono font-medium text-slate-800" title={displayRut}>{displayRut}</td>
+                        <td className="p-3 font-mono font-medium text-slate-800">
+                          <button type="button" onClick={() => abrirAuxDesdeRcv(displayRut, displayRazon, docItem.tipoRegistro)} className="text-left hover:text-indigo-700 hover:underline" title="Ver o configurar la ficha de este RUT en el Maestro">{displayRut}</button>
+                          {esRutNuevo(displayRut) && <span className="ml-1 text-[9px] font-bold px-1 py-0.5 rounded bg-amber-100 text-amber-800 align-middle" title={auxDeRut(displayRut) ? 'Ficha creada al cargar el RCV y aún sin configurar (sin cuentas ni glosa)' : 'Sin ficha en el Maestro de RUT'}>Nuevo</span>}
+                        </td>
                         <td className="p-3 font-medium text-slate-900" title={displayRazon}>{displayRazon}</td>
                         <td className="p-3">
                           <div className="font-semibold text-slate-800 text-[11px]">{formatChileanDteType(docItem.tipoDoc)}</div>

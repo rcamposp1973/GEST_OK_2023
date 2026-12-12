@@ -46,6 +46,8 @@ interface AuxiliaryModalProps {
   customAccountColumns?: string[];
   customAnalysisItems?: CustomAnalysisTableItem[];
   isReadOnly?: boolean;
+  /** Para crear una ficha nueva con RUT, nombre y rol ya escritos (por ejemplo, desde el RCV). */
+  nuevoDesde?: { rut: string; name?: string; role?: string } | null;
 }
 
 export default function AuxiliaryModal({
@@ -60,7 +62,8 @@ export default function AuxiliaryModal({
   products,
   customAccountColumns = [],
   customAnalysisItems = [],
-  isReadOnly = false
+  isReadOnly = false,
+  nuevoDesde = null
 }: AuxiliaryModalProps) {
   const [rut, setRut] = useState('');
   const [name, setName] = useState('');
@@ -142,9 +145,9 @@ export default function AuxiliaryModal({
         setDefaultProduct(editingAuxiliary.defaultProduct || '');
         setDefaultCustomAnalyses(editingAuxiliary.defaultCustomAnalyses || {});
       } else {
-        setRut('');
-        setName('');
-        setRole('Deudor');
+        setRut(nuevoDesde?.rut || '');
+        setName(nuevoDesde?.name || '');
+        setRole(((nuevoDesde?.role as any) || 'Deudor'));
         setEmail('');
         setPhone('');
         setRegion('');

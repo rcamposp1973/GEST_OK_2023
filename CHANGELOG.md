@@ -175,6 +175,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - RCV: casilla "Ver año completo" en los filtros de la grilla. Muestra todos los meses del año del período elegido, con el mes de cada documento sobre su fecha de emisión. El resumen superior (documentos, neto, IVA, total) también pasa a ser del año. Contabilizar y las demás acciones del mes siguen siendo del mes elegido.
 - Grilla del RCV ordenable por columna (clic en el título, otro clic invierte el orden): mes/fecha de emisión, RUT, razón social, folio, neto, IVA y total. Por defecto se ordena por mes y fecha. El buscador sigue filtrando por RUT, razón social, folio o monto.
 
+## 1.60.0 — 12/12/2026
+
+- RCV: el RUT de cada documento abre su ficha del Maestro de RUT ahí mismo, para ver o cambiar su configuración (rol, cuentas, glosas). Si el RUT no tiene ficha, abre una nueva con el RUT, el nombre y el rol ya escritos.
+- RCV: etiqueta "Nuevo" junto a los RUT sin ficha o con ficha sin configurar (sin cuentas ni glosa), como las que se crean solas al cargar el RCV o los honorarios. La casilla "Solo RUT nuevos (N)" deja en la grilla solo sus documentos; al configurar la ficha, la etiqueta desaparece.
+
 ---
 
 ## 1.42.2 — 2026-12-05

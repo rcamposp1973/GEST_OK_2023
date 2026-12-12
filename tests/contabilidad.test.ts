@@ -1606,6 +1606,23 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const g = agruparPorTema([{ tema: 'a', agente: 'revisor', texto: 'x', estado: 'SIN_RESPUESTA', creadoEn: '', creadoPor: '' } as any, { tema: 'b', agente: 'tributario', texto: 'y', estado: 'SIN_RESPUESTA', creadoEn: '', creadoPor: '' } as any, { tema: 'b', agente: 'tributario', texto: 'y2', estado: 'SIN_RESPUESTA', creadoEn: '', creadoPor: '' } as any]);
     ok('Coordinador: agrupa por tema, el más pedido primero', g.length === 2 && g[0].tema === 'b' && g[0].preguntas.length === 2);
   }
+  {
+    // Tesorería: vencimientos y cuentas por pagar
+    const { HABILIDADES_TESORERIA: HTe } = await import('../src/agentes/tesoreria/controles');
+    const h = HTe.find(x => x.id === 'pagos.vencimientos')!;
+    const accs = [{ id: 'PR', code: '2101001', name: 'Proveedores', isImputable: true }, { id: 'G', code: '4101001', name: 'Gastos', isImputable: true }];
+    const ln = (cr: number, rut: string, folio: string, due?: string) => [{ accountId: 'G', debit: cr, credit: 0 }, { accountId: 'PR', debit: 0, credit: cr, auxiliaryRut: rut, auxiliaryName: 'PROV ' + rut, documentRef: '33-' + folio, ...(due ? { dueDate: due } : {}) }];
+    const vs = [
+      { id: 'v1', voucherNumber: 1, status: 'Valido', date: '2026-11-05', period: '2026-11', lines: ln(100000, '11111111-1', '10', '2026-12-01') },
+      { id: 'v2', voucherNumber: 2, status: 'Valido', date: '2026-11-20', period: '2026-11', lines: ln(50000, '22222222-2', '11', '2026-12-15') },
+      { id: 'v3', voucherNumber: 3, status: 'Valido', date: '2026-11-25', period: '2026-11', lines: ln(30000, '33333333-3', '12', '2027-01-30') },
+      { id: 'v4', voucherNumber: 4, status: 'Valido', date: '2026-11-28', period: '2026-11', lines: ln(20000, '44444444-4', '13') },
+    ];
+    const r = h.ejecutar({ periodo: '2026-11', hoy: '2026-12-12', vouchers: vs, accounts: accs, rcv: [{ rutEmisor: '44444444-4', folio: '13', fechaVencimiento: '2026-12-18' }], liquidaciones: [], f29: [], parametrosRcv: { defaultSupplierAccountId: 'PR' }, parametrosF29: null, pareos: [], fechaVencimientos: '2026-12-19' } as any);
+    const cf = (e: string) => r[0].cifras.find(c => c.etiqueta.startsWith(e))!.valor;
+    ok('Tesorería: vencimientos y cuentas por pagar (total, vencido, por vencer a la fecha elegida, sin fecha)', r.length === 1 && cf('Total') === 200000 && cf('Vencido') === 100000 && cf('Vence hasta') === 70000 && cf('Sin fecha') === 0 && /19\/12\/2026/.test(r[0].detalle));
+    ok('Preguntas a los agentes: "¿qué vence esta semana?" lleva a Vencimientos', buscarHabilidades('¿qué proveedores vencen esta semana?', HAB_TODAS)[0]?.habilidad.id === 'pagos.vencimientos' && buscarHabilidades('cuentas por pagar', HAB_TODAS)[0]?.habilidad.id === 'pagos.vencimientos');
+  }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

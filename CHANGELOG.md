@@ -150,6 +150,12 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Entiende "formulario 29", "F.29" y "F 29" como F29 (igual con F22 y Res. 19).
 - El año que se escribe en la pregunta (2026) ya no se borra como si fuera un dato de la empresa.
 
+## 1.57.0 — 12/12/2026
+
+- Tesorería, nueva habilidad "Vencimientos y cuentas por pagar": muestra el total por pagar a proveedores y honorarios a hoy, lo vencido, lo que vence hasta la fecha que elijas y lo que no tiene fecha de vencimiento registrada, con el detalle por documento ordenado por fecha. La fecha de vencimiento se toma del comprobante o, si no está, del documento en el RCV; no se suponen plazos.
+- En Tesorería y en "Todo el equipo" aparece el campo "Vencimientos hasta" para elegir la fecha (por defecto, una semana desde hoy).
+- Pregúntale al equipo: "¿qué vence esta semana?" o "cuentas por pagar" llevan a esta habilidad.
+
 ---
 
 ## 1.42.2 — 2026-12-05

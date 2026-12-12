@@ -25,7 +25,8 @@ export function raices(texto: string): string[] {
   const t = normalizar(texto)
     .replace(/formulario\s*(n[°º.]?\s*)?29\b/g, ' f29 ').replace(/\bf\.?\s?29\b/g, ' f29 ')
     .replace(/formulario\s*(n[°º.]?\s*)?22\b/g, ' f22 ').replace(/\bf\.?\s?22\b/g, ' f22 ')
-    .replace(/\bres(olucion)?\.?\s*(ex\.?\s*)?(n[°º.]?\s*)?19\b/g, ' res19 ');
+    .replace(/\bres(olucion)?\.?\s*(ex\.?\s*)?(n[°º.]?\s*)?19\b/g, ' res19 ')
+    .replace(/\bvenc(e|en|era|eran|ido|idos|ida|idas|er)\b/g, ' vencimiento ');
   return [...new Set(t.replace(/\[[^\]]*\]/g, ' ').split(/[^a-z0-9ñ]+/)
     .filter(w => (SIGLAS.has(w) || (w.length >= 4 && !PALABRAS_VACIAS.has(w))) && !/^(revis|verific|control|chequ|consult|pregunt)/.test(w)).map(w => w.slice(0, 6)))];
 }

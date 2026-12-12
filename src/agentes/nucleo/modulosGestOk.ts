@@ -21,7 +21,7 @@ export const MODULOS_GESTOK: ModuloGestOk[] = [
   { id: 'informeCentroCosto', nombre: 'Tabla dinámica por análisis', para: 'Gasto por cuenta, centro de costo, ítem o análisis propio, mes a mes.', claves: 'tabla dinamica centro costo item gasto analisis reporte' },
   { id: 'activoFijo', nombre: 'Activo Fijo', para: 'Bienes y depreciación.', claves: 'activo fijo depreciacion bienes' },
   { id: 'flujoDeCaja', nombre: 'Flujo de Caja', para: 'Entradas y salidas de dinero.', claves: 'flujo caja' },
-  { id: 'agingDeudas', nombre: 'Aging de Deudas', para: 'Antigüedad de lo que se cobra y se paga.', claves: 'aging antiguedad deudas cartera vencidas' },
+  { id: 'agingDeudas', nombre: 'Aging de Deudas', para: 'Antigüedad de lo que se cobra y se paga.', claves: 'aging antiguedad deudas cartera' },
   { id: 'auxiliaries', nombre: 'Maestro de RUT', para: 'Clientes, proveedores, honorarios y trabajadores.', claves: 'auxiliares maestro rut clientes proveedores' },
   { id: 'accounts', nombre: 'Plan de Cuentas', para: 'Las cuentas de la empresa.', claves: 'plan cuentas' },
 ];

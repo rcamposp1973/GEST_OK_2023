@@ -233,4 +233,65 @@ const calces: Habilidad = {
   },
 };
 
-export const HABILIDADES_TESORERIA: Habilidad[] = [cartola, saldos, calces];
+
+// 4 · Vencimientos y cuentas por pagar ----------------------------------------------------------------------------
+const sumarDias = (iso: string, dias: number) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + dias); return d.toISOString().slice(0, 10); };
+const fCL = (iso: string) => String(iso || '').slice(0, 10).split('-').reverse().join('/');
+const soloRut = (r?: string) => String(r || '').replace(/[^0-9kK]/g, '').toUpperCase();
+
+/** Fecha de vencimiento de una partida abierta: la de la línea del comprobante o, si no tiene, la del documento en el RCV. */
+function vencimientoDe(c: ContextoRevision, l: LineaAnalisis, porVoucher: Map<string, any>): string {
+  const v = porVoucher.get(l.voucherId);
+  const linea = v?.lines?.[l.lineIndex];
+  if (linea?.dueDate) return String(linea.dueDate).slice(0, 10);
+  const folio = String(l.documentRef || '').replace(/^.*?(\d+)\s*$/, '$1');
+  if (!folio || !l.auxiliaryRut) return '';
+  const doc = c.rcv.find(d => d.fechaVencimiento && soloRut(d.rutEmisor) === soloRut(l.auxiliaryRut) && String(d.folio) === folio);
+  return doc ? String(doc.fechaVencimiento).slice(0, 10) : '';
+}
+
+const vencimientos: Habilidad = {
+  id: 'pagos.vencimientos', version: 1, agente: 'tesoreria', nombre: 'Vencimientos y cuentas por pagar',
+  descripcion: 'Cuentas por pagar a proveedores y honorarios a hoy: lo vencido, lo que vence hasta la fecha que elijas y lo que no tiene fecha de vencimiento registrada. Usa la fecha de vencimiento del comprobante o del documento del RCV; no supone plazos.',
+  ejecutar(c) {
+    if (!c.pareos) return [{ ...base(vencimientos, 'todas', c), estado: 'SIN_DATOS', titulo: 'No se pudieron leer los calces', detalle: 'Faltan los calces del análisis de cuentas.', cifras: [], evidencia: [], devolverA: 'tesoreria', modulo: 'analisisCuentas' }];
+    const hasta = c.fechaVencimientos || sumarDias(c.hoy, 7);
+    const porVoucher = new Map(c.vouchers.map(v => [v.id, v]));
+    const filas: { venc: string; rut: string; nombre: string; doc: string; monto: number; cuenta: string }[] = [];
+    let hayCuenta = false;
+    for (const { tipo, cuenta } of cuentasCorrientes(c)) {
+      if (tipo === 'clientes' || !cuenta) continue;
+      hayCuenta = true;
+      const comp = componerCuenta({ vouchers: c.vouchers, matches: c.pareos || [], accountId: cuenta.id, accountCode: cuenta.code, accountName: cuenta.name, corte: c.hoy });
+      for (const l of comp.lineas) {
+        if (l.matchId) continue;
+        const monto = Math.round((Number(l.credit) || 0) - (Number(l.debit) || 0));
+        if (monto <= 0) continue;
+        filas.push({ venc: vencimientoDe(c, l, porVoucher), rut: l.auxiliaryRut || '', nombre: l.auxiliaryName || '', doc: l.documentRef || l.gloss || `Comprobante N° ${l.voucherNumber}`, monto, cuenta: cuenta.name });
+      }
+    }
+    if (!hayCuenta) return [{ ...base(vencimientos, 'todas', c), estado: 'SIN_DATOS', titulo: 'Falta la cuenta de proveedores', detalle: 'Define la cuenta de proveedores por defecto en los parámetros contables del RCV.', cifras: [], evidencia: [], devolverA: 'tesoreria', modulo: 'rcvParams' }];
+    if (!filas.length) return [{ ...base(vencimientos, 'todas', c), estado: 'OK', titulo: 'Sin cuentas por pagar abiertas', detalle: 'No hay partidas abiertas en proveedores ni honorarios.', cifras: [], evidencia: [], devolverA: 'tesoreria', modulo: 'analisisCuentas' }];
+    const suma = (xs: typeof filas) => xs.reduce((s, x) => s + x.monto, 0);
+    const vencido = filas.filter(x => x.venc && x.venc < c.hoy);
+    const porVencer = filas.filter(x => x.venc && x.venc >= c.hoy && x.venc <= hasta);
+    const sinFecha = filas.filter(x => !x.venc);
+    const ev = (xs: typeof filas, etiqueta: string): Evidencia[] => [...xs].sort((a, b) => a.venc.localeCompare(b.venc) || b.monto - a.monto).slice(0, 25)
+      .map(x => ({ tipo: 'COMPROBANTE' as const, ref: `${etiqueta}${x.venc ? fCL(x.venc) : 'sin fecha'} · ${x.nombre || 'sin nombre'}${x.rut ? ` (${x.rut})` : ''} · ${x.doc} · ${pesos(x.monto)}`, modulo: 'analisisCuentas' }));
+    const out: Hallazgo[] = [];
+    out.push({ ...base(vencimientos, 'resumen', c), estado: vencido.length ? 'OBSERVACION' : 'OK',
+      titulo: `Cuentas por pagar: ${pesos(suma(filas))}${vencido.length ? ` · vencido ${pesos(suma(vencido))}` : ''}`,
+      detalle: `A hoy (${fCL(c.hoy)}), con vencimientos hasta el ${fCL(hasta)}.${sinFecha.length ? ` ${sinFecha.length} partida(s) no tienen fecha de vencimiento registrada.` : ''}`,
+      cifras: [
+        { etiqueta: 'Total por pagar', valor: suma(filas), fuente: 'Proveedores y honorarios abiertos' },
+        { etiqueta: 'Vencido', valor: suma(vencido), fuente: `Vencimiento antes del ${fCL(c.hoy)}` },
+        { etiqueta: `Vence hasta el ${fCL(hasta)}`, valor: suma(porVencer), fuente: 'Fecha de vencimiento' },
+        { etiqueta: 'Sin fecha de vencimiento', valor: suma(sinFecha), fuente: 'Comprobante y RCV sin fecha' },
+      ],
+      evidencia: [...ev(vencido, 'Vencida el '), ...ev(porVencer, 'Vence el '), ...ev(sinFecha, '')].slice(0, MAX_EVIDENCIA),
+      devolverA: 'tesoreria', modulo: 'analisisCuentas' });
+    return out;
+  },
+};
+
+export const HABILIDADES_TESORERIA: Habilidad[] = [cartola, saldos, calces, vencimientos];

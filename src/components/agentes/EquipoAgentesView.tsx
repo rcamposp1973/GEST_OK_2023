@@ -115,6 +115,8 @@ export default function EquipoAgentesView(p: Props) {
   const hoy = useMemo(hoySantiago, []);
   const periodos = useMemo(() => periodosDisponibles(hoy), [hoy]);
   const [periodo, setPeriodo] = useState(() => mesAnterior(hoy));
+  // Vencimientos y cuentas por pagar: hasta qué fecha (por defecto, una semana desde hoy)
+  const [fechaVenc, setFechaVenc] = useState(() => { const d = new Date(hoy + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 7); return d.toISOString().slice(0, 10); });
   const [corriendo, setCorriendo] = useState(false);
   const [error, setError] = useState('');
   const [resultado, setResultado] = useState<ResultadoRevision | null>(null);
@@ -210,6 +212,7 @@ export default function EquipoAgentesView(p: Props) {
         regimenTributario: (p.company as any).regimenTributario, res19PorAnio,
         columnasPropias: (p.company as any).customAccountColumns || [],
         trabajadores: p.employees,
+        fechaVencimientos: fechaVenc,
         descartados: new Map(ds.map(d => [claveDescarte(d.habilidadId, d.clave), d])),
       }, habilidadesSel);
       const hs = aplicarVeredictos(r.controles.flatMap(c => c.hallazgos), vs);
@@ -342,6 +345,12 @@ export default function EquipoAgentesView(p: Props) {
             <select value={periodo} onChange={e => setPeriodo(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm">
               {periodos.map(x => <option key={x} value={x}>{nombreMes(x)}</option>)}
             </select>
+            {(agenteSel === 'tesoreria' || agenteSel === 'todos') && (
+              <label className="flex items-center gap-1 text-xs text-slate-700" title="Para Vencimientos y cuentas por pagar">
+                Vencimientos hasta
+                <input type="date" value={fechaVenc} min={hoy} onChange={e => setFechaVenc(e.target.value || fechaVenc)} className="border border-slate-300 rounded-lg px-2 py-1 text-sm" />
+              </label>
+            )}
             <button type="button" disabled={corriendo} onClick={revisar} className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50">
               <Play className="w-3.5 h-3.5" /> {corriendo ? panel.corriendo : panel.boton}
             </button>

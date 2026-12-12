@@ -439,6 +439,9 @@ export default function CompanyAccountingDashboard({
   const [rcvFilterType, setRcvFilterType] = useState<'Todos' | 'Compra' | 'Venta' | 'Honorarios'>('Compra');
   // Filtros de la grilla del RCV
   const [rcvBuscar, setRcvBuscar] = useState('');
+  // Grilla del RCV: ver el año completo del período elegido y ordenar por columna (por defecto, mes y fecha)
+  const [rcvVerAnio, setRcvVerAnio] = useState(false);
+  const [rcvOrden, setRcvOrden] = useState<{ campo: 'periodo' | 'fecha' | 'rut' | 'nombre' | 'folio' | 'neto' | 'iva' | 'total'; dir: 1 | -1 }>({ campo: 'periodo', dir: 1 });
   const [rcvFiltroEstado, setRcvFiltroEstado] = useState<'TODOS' | 'PENDIENTE' | 'CONTABILIZADO'>('TODOS');
   const [rcvFiltroTipoDoc, setRcvFiltroTipoDoc] = useState('TODOS');
   const [rcvFiltroXml, setRcvFiltroXml] = useState<'TODOS' | 'CON' | 'SIN'>('TODOS');
@@ -4161,6 +4164,33 @@ export default function CompanyAccountingDashboard({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [xmlIds, rcvDocuments, selectedRcvPeriod, company.rut]);
 
+  const nombreMesCorto = (p?: string) => { const m = Number(String(p || '').slice(5, 7)); return m ? ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'][m - 1] + ' ' + String(p).slice(0, 4) : ''; };
+  const enVistaRcv = (d: any) => rcvVerAnio ? String(d.period || '').slice(0, 4) === selectedRcvPeriod.slice(0, 4) : d.period === selectedRcvPeriod;
+  const contraparteRcv = (d: any) => d.tipoRegistro === 'Venta'
+    ? { rut: d.rutReceptor || d.rutEmisor || '', nombre: d.razonSocialReceptor || d.razonSocialEmisor || '' }
+    : { rut: d.rutEmisor || '', nombre: d.razonSocialEmisor || d.razonSocialReceptor || '' };
+  const ordenarRcv = (a: any, b: any) => {
+    const esBhe = (d: any) => d.tipoRegistro === 'Honorarios' || d.tipoDoc === 'BHE';
+    const num = (v: any) => Number(v) || 0;
+    const val = (d: any): string | number => {
+      switch (rcvOrden.campo) {
+        case 'fecha': return String(d.fechaEmision || '');
+        case 'rut': return Number(String(contraparteRcv(d).rut).replace(/[^0-9kK]/g, '').slice(0, -1)) || 0;
+        case 'nombre': return String(contraparteRcv(d).nombre).toUpperCase();
+        case 'folio': return Number(String(d.folio || '').replace(/[^0-9]/g, '')) || 0;
+        case 'neto': return esBhe(d) ? num(d.montoBruto || d.montoNeto) : num(d.montoNeto);
+        case 'iva': return esBhe(d) ? num(d.montoRetencion ?? d.montoIva) : num(d.montoIva);
+        case 'total': return esBhe(d) ? num(d.montoLiquido ?? d.montoTotal) : num(d.montoTotal);
+        default: return `${d.period || ''}|${d.fechaEmision || ''}`;
+      }
+    };
+    const x = val(a), y = val(b);
+    const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'es');
+    return c * rcvOrden.dir || String(a.fechaEmision || '').localeCompare(String(b.fechaEmision || ''));
+  };
+  const ordenarPor = (campo: typeof rcvOrden.campo) => setRcvOrden(o => o.campo === campo ? { campo, dir: (o.dir === 1 ? -1 : 1) as 1 | -1 } : { campo, dir: (['neto', 'iva', 'total'].includes(campo) ? -1 : 1) as 1 | -1 });
+  const flechaOrden = (campo: typeof rcvOrden.campo) => rcvOrden.campo === campo ? (rcvOrden.dir === 1 ? ' ▲' : ' ▼') : '';
+
   const pasaFiltrosRcv = (d: any) => {
     if (rcvFiltroEstado === 'CONTABILIZADO' && !(d.estadoContabilizado || d.voucherId)) return false;
     if (rcvFiltroEstado === 'PENDIENTE' && (d.estadoContabilizado || d.voucherId)) return false;
@@ -7359,7 +7389,7 @@ export default function CompanyAccountingDashboard({
                 return ['110', '111', '112', '101', '104', '106', '914'].includes(t) || String(d.nombreTipoDoc || '').toLowerCase().includes('export') || String(d.nombreTipoDoc || '').toLowerCase().includes('din');
               };
               const periodDocs = rcvDocuments
-                .filter(d => d.period === selectedRcvPeriod)
+                .filter(enVistaRcv)
                 .filter(d => rcvFilterType === 'Todos' || d.tipoRegistro === rcvFilterType || (rcvFilterType === 'Venta' && isExportDoc(d)));
               if (periodDocs.length === 0) return null;
 
@@ -7388,7 +7418,7 @@ export default function CompanyAccountingDashboard({
                   <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 shadow-2xs">
                     <span className="text-[10px] uppercase font-bold text-slate-500 block">Documentos</span>
                     <span className="text-base font-black text-slate-900">{periodDocs.length}</span>
-                    <span className="text-[10px] text-slate-500 block">{selectedRcvPeriod} ({rcvFilterType})</span>
+                    <span className="text-[10px] text-slate-500 block">{rcvVerAnio ? `Año ${selectedRcvPeriod.slice(0, 4)}` : selectedRcvPeriod} ({rcvFilterType})</span>
                   </div>
                   <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 shadow-2xs">
                     <span className="text-[10px] uppercase font-bold text-slate-500 block">{rcvFilterType === 'Honorarios' ? 'Total Bruto' : 'Total Neto'}</span>
@@ -7454,6 +7484,10 @@ export default function CompanyAccountingDashboard({
             )}
             {/* Filtros de la grilla */}
             <div className="flex flex-wrap items-end gap-2 mb-2">
+              <label className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5 self-center bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 cursor-pointer" title="Muestra en la grilla todos los meses del año del período elegido. Contabilizar y las demás acciones del mes siguen siendo del mes elegido.">
+                <input type="checkbox" checked={rcvVerAnio} onChange={e => setRcvVerAnio(e.target.checked)} />
+                Ver año {selectedRcvPeriod.slice(0, 4)} completo
+              </label>
               <label className="text-[11px] font-bold text-slate-600 flex-1 min-w-[14rem]">Buscar
                 <input type="search" value={rcvBuscar} onChange={e => setRcvBuscar(e.target.value)} placeholder="RUT, razón social, folio o monto"
                   className="block w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-normal" />
@@ -7461,7 +7495,7 @@ export default function CompanyAccountingDashboard({
               <label className="text-[11px] font-bold text-slate-600">Tipo de documento
                 <select value={rcvFiltroTipoDoc} onChange={e => setRcvFiltroTipoDoc(e.target.value)} className="block bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-normal">
                   <option value="TODOS">Todos</option>
-                  {[...new Set(rcvDocuments.filter(d => d.period === selectedRcvPeriod).map(d => String(d.tipoDoc)))].sort().map(t => <option key={t} value={t}>{formatChileanDteType(t)}</option>)}
+                  {[...new Set(rcvDocuments.filter(enVistaRcv).map(d => String(d.tipoDoc)))].sort().map(t => <option key={t} value={t}>{formatChileanDteType(t)}</option>)}
                 </select>
               </label>
               <label className="text-[11px] font-bold text-slate-600">Estado
@@ -7492,7 +7526,7 @@ export default function CompanyAccountingDashboard({
                         type="checkbox"
                         onChange={(e) => {
                           const displayedDocs = rcvDocuments
-                            .filter(d => d.period === selectedRcvPeriod)
+                            .filter(enVistaRcv)
                             .filter(d => rcvFilterType === 'Todos' || d.tipoRegistro === rcvFilterType || (rcvFilterType === 'Venta' && (['110', '111', '112', '101', '104', '106', '914'].includes(String(d.tipoDoc)) || String(d.nombreTipoDoc || '').toLowerCase().includes('export') || String(d.nombreTipoDoc || '').toLowerCase().includes('din')))).filter(pasaFiltrosRcv);
                           if (e.target.checked) {
                             setSelectedRcvIds(displayedDocs.map(d => d.id));
@@ -7503,7 +7537,7 @@ export default function CompanyAccountingDashboard({
                         checked={
                           (() => {
                             const displayedDocs = rcvDocuments
-                              .filter(d => d.period === selectedRcvPeriod)
+                              .filter(enVistaRcv)
                               .filter(d => rcvFilterType === 'Todos' || d.tipoRegistro === rcvFilterType || (rcvFilterType === 'Venta' && (['110', '111', '112', '101', '104', '106', '914'].includes(String(d.tipoDoc)) || String(d.nombreTipoDoc || '').toLowerCase().includes('export') || String(d.nombreTipoDoc || '').toLowerCase().includes('din')))).filter(pasaFiltrosRcv);
                             return displayedDocs.length > 0 && selectedRcvIds.length === displayedDocs.length;
                           })()
@@ -7512,24 +7546,25 @@ export default function CompanyAccountingDashboard({
                       />
                     </th>
                     <th className="p-3">Tipo</th>
-                    <th className="p-3">Fch. Emisión</th>
-                    <th className="p-3">{rcvFilterType === 'Venta' ? 'RUT Cliente' : rcvFilterType === 'Compra' ? 'RUT Proveedor' : 'RUT Contraparte'}</th>
-                    <th className="p-3">{rcvFilterType === 'Venta' ? 'Razón Social Cliente' : rcvFilterType === 'Compra' ? 'Razón Social Proveedor' : 'Razón Social'}</th>
-                    <th className="p-3">Tipo Doc / Folio</th>
-                    <th className="p-3 text-right">{rcvFilterType === 'Honorarios' ? 'Bruto' : 'Neto'}</th>
+                    <th className="p-3 cursor-pointer select-none hover:text-indigo-700" onClick={() => ordenarPor(rcvOrden.campo === 'periodo' ? 'fecha' : 'periodo')} title="Ordenar por mes del RCV o por fecha de emisión">{rcvVerAnio ? 'Mes / ' : ''}Fch. Emisión{flechaOrden('periodo') || flechaOrden('fecha')}</th>
+                    <th className="p-3 cursor-pointer select-none hover:text-indigo-700" onClick={() => ordenarPor('rut')}>{rcvFilterType === 'Venta' ? 'RUT Cliente' : rcvFilterType === 'Compra' ? 'RUT Proveedor' : 'RUT Contraparte'}{flechaOrden('rut')}</th>
+                    <th className="p-3 cursor-pointer select-none hover:text-indigo-700" onClick={() => ordenarPor('nombre')}>{rcvFilterType === 'Venta' ? 'Razón Social Cliente' : rcvFilterType === 'Compra' ? 'Razón Social Proveedor' : 'Razón Social'}{flechaOrden('nombre')}</th>
+                    <th className="p-3 cursor-pointer select-none hover:text-indigo-700" onClick={() => ordenarPor('folio')}>Tipo Doc / Folio{flechaOrden('folio')}</th>
+                    <th className="p-3 text-right cursor-pointer select-none hover:text-indigo-700" onClick={() => ordenarPor('neto')}>{rcvFilterType === 'Honorarios' ? 'Bruto' : 'Neto'}{flechaOrden('neto')}</th>
                     <th className="p-3 text-right text-sky-800">{rcvFilterType === 'Honorarios' ? '-' : 'Exento'}</th>
-                    <th className="p-3 text-right">{rcvFilterType === 'Honorarios' ? 'Retención' : 'IVA Crédito'}</th>
+                    <th className="p-3 text-right cursor-pointer select-none hover:text-indigo-700" onClick={() => ordenarPor('iva')}>{rcvFilterType === 'Honorarios' ? 'Retención' : 'IVA Crédito'}{flechaOrden('iva')}</th>
                     <th className="p-3 text-right text-amber-800">{rcvFilterType === 'Honorarios' ? '-' : 'IVA Sin Crédito'}</th>
-                    <th className="p-3 text-right">{rcvFilterType === 'Honorarios' ? 'Líquido / Pagado' : 'Total'}</th>
+                    <th className="p-3 text-right cursor-pointer select-none hover:text-indigo-700" onClick={() => ordenarPor('total')}>{rcvFilterType === 'Honorarios' ? 'Líquido / Pagado' : 'Total'}{flechaOrden('total')}</th>
                     <th className="p-3 text-center">Estado Contable</th>
                     <th className="p-3 text-center">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {rcvDocuments
-                    .filter(d => d.period === selectedRcvPeriod)
+                    .filter(enVistaRcv)
                     .filter(d => rcvFilterType === 'Todos' || d.tipoRegistro === rcvFilterType || (rcvFilterType === 'Venta' && (['110', '111', '112', '101', '104', '106', '914'].includes(String(d.tipoDoc)) || String(d.nombreTipoDoc || '').toLowerCase().includes('export') || String(d.nombreTipoDoc || '').toLowerCase().includes('din'))))
                     .filter(pasaFiltrosRcv)
+                    .sort(ordenarRcv)
                     .map((docItem) => {
                     const isSelected = selectedRcvIds.includes(docItem.id);
                     const isNotaCredito = docItem.tipoDoc === '61' || String(docItem.tipoDoc).includes('61');
@@ -7601,7 +7636,7 @@ export default function CompanyAccountingDashboard({
                             {docItem.tipoRegistro}
                           </span>
                         </td>
-                        <td className="p-3 font-mono">{docItem.fechaEmision}</td>
+                        <td className="p-3 font-mono">{rcvVerAnio && <span className="block text-[10px] font-bold text-indigo-700">{nombreMesCorto(docItem.period)}</span>}{docItem.fechaEmision}</td>
                         <td className="p-3 font-mono font-medium text-slate-800" title={displayRut}>{displayRut}</td>
                         <td className="p-3 font-medium text-slate-900" title={displayRazon}>{displayRazon}</td>
                         <td className="p-3">
@@ -7742,7 +7777,7 @@ export default function CompanyAccountingDashboard({
                       </tr>
                     );
                   })}
-                  {rcvDocuments.filter(d => d.period === selectedRcvPeriod).length === 0 && (
+                  {rcvDocuments.filter(enVistaRcv).length === 0 && (
                     <tr>
                       <td colSpan={12} className="p-8 text-center">
                         <div className="flex flex-col items-center justify-center gap-3">

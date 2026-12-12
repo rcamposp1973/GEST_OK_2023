@@ -170,6 +170,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Auxiliar "Ambos" (cliente y proveedor): la ficha tiene "Glosa compras" y "Glosa ventas", cada una con su vista previa. En las ventas se usa la glosa de ventas; si no hay, va VENTA (nunca la glosa de compras). Las compras y los honorarios siguen usando la glosa sugerida.
 - Excel de auxiliares: nueva columna "Glosa Ventas" (exportar e importar).
 
+## 1.59.0 — 12/12/2026
+
+- RCV: casilla "Ver año completo" en los filtros de la grilla. Muestra todos los meses del año del período elegido, con el mes de cada documento sobre su fecha de emisión. El resumen superior (documentos, neto, IVA, total) también pasa a ser del año. Contabilizar y las demás acciones del mes siguen siendo del mes elegido.
+- Grilla del RCV ordenable por columna (clic en el título, otro clic invierte el orden): mes/fecha de emisión, RUT, razón social, folio, neto, IVA y total. Por defecto se ordena por mes y fecha. El buscador sigue filtrando por RUT, razón social, folio o monto.
+
 ---
 
 ## 1.42.2 — 2026-12-05

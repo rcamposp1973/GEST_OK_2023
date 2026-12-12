@@ -13,6 +13,7 @@ import {
 import { formatRut } from '../utils/rutMatcher';
 import { repartirCuentaAntigua } from '../utils/cuentasAuxiliar';
 import { glosaComprobante, conceptoAuxiliar } from '../utils/glosaComprobante';
+import { sugerirConceptoGlosa } from '../utils/sugerirGlosa';
 import { 
   X, 
   Building2, 
@@ -48,6 +49,9 @@ interface AuxiliaryModalProps {
   isReadOnly?: boolean;
   /** Para crear una ficha nueva con RUT, nombre y rol ya escritos (por ejemplo, desde el RCV). */
   nuevoDesde?: { rut: string; name?: string; role?: string } | null;
+  /** Estudio y empresa, para leer los XML del auxiliar al sugerir la glosa. */
+  studyId?: string;
+  companyId?: string;
 }
 
 export default function AuxiliaryModal({
@@ -63,7 +67,9 @@ export default function AuxiliaryModal({
   customAccountColumns = [],
   customAnalysisItems = [],
   isReadOnly = false,
-  nuevoDesde = null
+  nuevoDesde = null,
+  studyId,
+  companyId
 }: AuxiliaryModalProps) {
   const [rut, setRut] = useState('');
   const [name, setName] = useState('');
@@ -84,6 +90,18 @@ export default function AuxiliaryModal({
   const [defaultExpenseAccountId, setDefaultExpenseAccountId] = useState('');
   const [defaultGloss, setDefaultGloss] = useState('');
   const [defaultGlossVentas, setDefaultGlossVentas] = useState('');
+  const [sugiriendo, setSugiriendo] = useState(false);
+  const [avisoSugerencia, setAvisoSugerencia] = useState('');
+  const sugerirGlosa = async (lado: 'Compra' | 'Venta' | 'Honorarios') => {
+    setSugiriendo(true); setAvisoSugerencia('');
+    const idCta = lado === 'Venta' ? defaultIncomeAccountId : defaultExpenseAccountId;
+    const cta = accounts.find(a => a.id === idCta);
+    const r = await sugerirConceptoGlosa({ studyId, companyId, rut, nombre: name, lado, cuentaNombre: cta?.name });
+    setSugiriendo(false);
+    if (!r.concepto) { setAvisoSugerencia(r.motivo || 'No hay datos para proponer un concepto.'); return; }
+    if (lado === 'Venta' && role === 'Ambos') setDefaultGlossVentas(r.concepto); else setDefaultGloss(r.concepto);
+    setAvisoSugerencia(r.fuente === 'IA' ? 'Propuesta de la IA: revísala antes de guardar.' : `Propuesta tomada ${r.fuente === 'XML' ? 'del detalle de sus facturas (XML)' : 'del nombre de la cuenta'}${r.motivo ? ` (${r.motivo})` : ''}. Revísala antes de guardar.`);
+  };
 
   const [defaultCostCenter, setDefaultCostCenter] = useState('');
   const [defaultExpenseItem, setDefaultExpenseItem] = useState('');
@@ -172,6 +190,7 @@ export default function AuxiliaryModal({
       }
       setErrorMessage('');
     }
+    setAvisoSugerencia('');
   }, [isOpen, editingAuxiliary]);
 
   // Analizar requerimientos de la cuenta de Ingreso / Costo seleccionada
@@ -554,10 +573,13 @@ export default function AuxiliaryModal({
                   <FileText className="w-3.5 h-3.5 text-indigo-600" />
                   <span>Glosa Sugerida / Descripción por Defecto para Asientos</span>
                 </label>
-                <span className="text-[10px] text-indigo-600 font-medium bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-200/60 flex items-center gap-1">
+                <button type="button" disabled={isReadOnly || sugiriendo}
+                  onClick={() => sugerirGlosa(role === 'Honorarios' ? 'Honorarios' : role === 'Deudor' || role === 'Deudores Varios' ? 'Venta' : 'Compra')}
+                  title="Propone el concepto de la glosa con IA (o con el detalle de sus facturas). Tú lo aceptas o lo corriges."
+                  className="text-[10px] text-indigo-700 font-bold bg-white hover:bg-indigo-100 px-2 py-0.5 rounded-full border border-indigo-300 flex items-center gap-1 disabled:opacity-50">
                   <Sparkles className="w-3 h-3 text-indigo-500" />
-                  Autollenado inteligente
-                </span>
+                  {sugiriendo ? 'Pensando…' : 'Sugerir glosa'}
+                </button>
               </div>
               
               {role === 'Ambos' && <p className="text-[11px] font-bold text-indigo-950">Glosa compras (lo que le compras)</p>}
@@ -582,6 +604,7 @@ export default function AuxiliaryModal({
                 )}
               </div>
 
+              {avisoSugerencia && <p className="text-[10.5px] font-semibold text-indigo-800 bg-indigo-100/60 rounded px-2 py-1">{avisoSugerencia}</p>}
               <p className="text-[10.5px] text-slate-500">
                 Así quedará la glosa de sus comprobantes del RCV: <span className="font-semibold text-slate-700">{role === 'Honorarios'
                   ? glosaComprobante({ concepto: defaultGloss, tipoDoc: 'BHE', folio: '12345', nombre: name || 'RAZÓN SOCIAL', tipoRegistro: 'Honorarios' })
@@ -589,7 +612,12 @@ export default function AuxiliaryModal({
               </p>
               {role === 'Ambos' && (
                 <div className="space-y-1">
-                  <p className="text-[11px] font-bold text-indigo-950">Glosa ventas (lo que le vendes)</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-bold text-indigo-950">Glosa ventas (lo que le vendes)</p>
+                    <button type="button" disabled={isReadOnly || sugiriendo} onClick={() => sugerirGlosa('Venta')} className="text-[10px] text-indigo-700 font-bold bg-white hover:bg-indigo-100 px-2 py-0.5 rounded-full border border-indigo-300 flex items-center gap-1 disabled:opacity-50">
+                      <Sparkles className="w-3 h-3 text-indigo-500" /> Sugerir
+                    </button>
+                  </div>
                   <input type="text" value={defaultGlossVentas} onChange={(e) => setDefaultGlossVentas(e.target.value)} disabled={isReadOnly}
                     placeholder="Ej. SERVICIO CALL CENTER"
                     className="w-full px-3 py-2 text-xs bg-white border border-indigo-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none text-slate-800 placeholder-slate-400 font-medium" />

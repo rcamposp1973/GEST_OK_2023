@@ -6521,6 +6521,8 @@ export default function CompanyAccountingDashboard({
             customAccountColumns={company.customAccountColumns || []}
             customAnalysisItems={customAnalysisItems}
             isReadOnly={isReadOnly}
+            studyId={studyId}
+            companyId={company.id}
           />
         </div>
       )}</PestanaViva>}
@@ -7109,6 +7111,8 @@ export default function CompanyAccountingDashboard({
             customAccountColumns={company.customAccountColumns || []}
             customAnalysisItems={customAnalysisItems}
             isReadOnly={isReadOnly}
+            studyId={studyId}
+            companyId={company.id}
           />
           {/* Executive Control Header */}
           <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4">

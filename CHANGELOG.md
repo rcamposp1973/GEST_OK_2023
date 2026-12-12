@@ -180,6 +180,12 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - RCV: el RUT de cada documento abre su ficha del Maestro de RUT ahí mismo, para ver o cambiar su configuración (rol, cuentas, glosas). Si el RUT no tiene ficha, abre una nueva con el RUT, el nombre y el rol ya escritos.
 - RCV: etiqueta "Nuevo" junto a los RUT sin ficha o con ficha sin configurar (sin cuentas ni glosa), como las que se crean solas al cargar el RCV o los honorarios. La casilla "Solo RUT nuevos (N)" deja en la grilla solo sus documentos; al configurar la ficha, la etiqueta desaparece.
 
+## 1.61.0 — 12/12/2026
+
+- Ficha del auxiliar: "Autollenado inteligente" era solo una etiqueta y no hacía nada. Ahora es el botón "Sugerir glosa", que propone el concepto (ej.: SERVICIOS TELEFONIA E INTERNET). En auxiliares "Ambos" hay también "Sugerir" para la glosa de ventas.
+- Cómo propone: primero con IA (Claude, modelo económico), usando solo el nombre del auxiliar, el detalle de sus facturas (XML) y el nombre de la cuenta; no se envían montos, folios ni RUT. Si la IA no está conectada o no corresponde, toma el detalle de los XML y, si no hay, el nombre de la cuenta. Siempre es una propuesta: hay que revisarla antes de guardar.
+- La IA está activa solo para el Súper Admin y el estudio maestro, y requiere la clave de la API (variable ANTHROPIC_API_KEY en Vercel). Mientras no esté, el botón igual funciona con los XML o con la cuenta.
+
 ---
 
 ## 1.42.2 — 2026-12-05

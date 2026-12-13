@@ -125,3 +125,59 @@ export function conclusionesDiagnostico(f: FilaDiagnostico[]): string[] {
   f.filter(x => x.tieneCartola && x.cartolaFinal === x.cartolaInicial && x.cargos === 0 && x.abonos === 0 && x.lineasEnOtroMes === 0).forEach(x => out.push(`${mes(x.periodo)}: no tiene movimientos de cartola cargados.`));
   return out;
 }
+
+export interface CausaDescuadre { tipo: string; detalle: string; monto: number }
+
+/**
+ * Busca qué explica el descuadre de un mes:
+ *  - movimientos de cartola conciliados con un comprobante que no existe o está anulado;
+ *  - conciliaciones donde el monto de la cartola no es igual al monto del banco en el comprobante;
+ *  - un mismo comprobante conciliado con movimientos que suman más (o menos) que él;
+ *  - partidas pendientes (cartola o libros) por el mismo monto del descuadre.
+ */
+export function buscarCausasDescuadre(p: {
+  lineas: BankStatementLine[];
+  movLibros: { voucher: any; debit: number; credit: number; date: string; period: string; isMatchedInCurrent?: boolean; isMatchedInOther?: boolean }[];
+  vouchers: Voucher[];
+  cuenta: { id: string; code?: string };
+  periodo: string;
+  diferencia: number;
+}): CausaDescuadre[] {
+  const fin = finDeMes(p.periodo);
+  const pesos = (n: number) => `$${Math.abs(Math.round(n)).toLocaleString('es-CL')}`;
+  const fCL = (d: string) => String(d || '').slice(0, 10).split('-').reverse().join('/');
+  const esCuenta = (l: any) => l.accountId === p.cuenta.id || (p.cuenta.code && l.accountCode === p.cuenta.code);
+  const porId = new Map(p.vouchers.map(v => [v.id, v]));
+  const out: CausaDescuadre[] = [];
+  const hasta = p.lineas.filter(l => String(l.date || '') <= fin);
+
+  // Conciliados agrupados por comprobante
+  const grupos = new Map<string, BankStatementLine[]>();
+  hasta.filter(l => l.matchedStatus === 'Conciliado' && l.matchedVoucherId).forEach(l => {
+    const k = String(l.matchedVoucherId); grupos.set(k, [...(grupos.get(k) || []), l]);
+  });
+  grupos.forEach((ls, vid) => {
+    const montoCartola = Math.round(ls.reduce((s, l) => s + (l.deposit || 0) - (l.charge || 0), 0));
+    const v: any = porId.get(vid);
+    const ref = ls.map(l => `${fCL(l.date)} ${l.description || ''}`.trim()).slice(0, 2).join(' · ');
+    if (!v || v.status === 'Anulado') {
+      out.push({ tipo: 'Conciliado con comprobante inexistente o anulado', detalle: `${ref}${ls[0].matchedVoucherNumber ? ` (N° ${ls[0].matchedVoucherNumber})` : ''}`, monto: montoCartola });
+      return;
+    }
+    const montoLibro = Math.round((v.lines || []).filter(esCuenta).reduce((s: number, l: any) => s + (l.debit || 0) - (l.credit || 0), 0));
+    if (montoLibro !== montoCartola) {
+      out.push({ tipo: ls.length > 1 ? 'Comprobante conciliado con varios movimientos que no suman lo mismo' : 'Conciliación con montos distintos',
+        detalle: `N° ${v.voucherNumber} (${fCL(v.date)}): banco en el comprobante ${pesos(montoLibro)} · cartola ${pesos(montoCartola)} — ${ref}`, monto: montoCartola - montoLibro });
+    }
+  });
+
+  // Pendientes por el mismo monto del descuadre
+  const dif = Math.abs(Math.round(p.diferencia));
+  if (dif > 0) {
+    hasta.filter(l => l.matchedStatus !== 'Conciliado' && l.matchedStatus !== 'No_Corresponde' && Math.abs(Math.round((l.deposit || 0) - (l.charge || 0))) === dif)
+      .forEach(l => out.push({ tipo: 'Movimiento de cartola pendiente por el mismo monto', detalle: `${fCL(l.date)} ${l.description || ''}`, monto: (l.deposit || 0) - (l.charge || 0) }));
+    p.movLibros.filter(b => b.period <= p.periodo && !b.isMatchedInCurrent && !b.isMatchedInOther && Math.abs(Math.round(b.debit - b.credit)) === dif)
+      .forEach(b => out.push({ tipo: 'Comprobante pendiente por el mismo monto', detalle: `N° ${b.voucher?.voucherNumber} (${fCL(b.date)}) ${b.voucher?.gloss || ''}`.trim(), monto: b.debit - b.credit }));
+  }
+  return out;
+}

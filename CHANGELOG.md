@@ -232,6 +232,10 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 - Conciliación › Diagnóstico mes a mes: con una cartola de período inválido (creada por la carga mal leída) el diagnóstico entraba en un ciclo sin fin y la página se caía. Ahora ignora esos períodos, recorre como máximo 10 años y, si algo falla, lo informa en pantalla en vez de caerse. El botón "Quitar movimientos con fecha inválida" queda disponible igual.
 
+## 1.66.0 — 13/12/2026
+
+- Diagnóstico mes a mes: nuevo recuadro "Qué explica el descuadre de MM/AAAA" para el primer mes donde aparece o cambia el descuadre. Lista movimientos de cartola conciliados con un comprobante que no existe o está anulado, conciliaciones donde el monto de la cartola no es igual al del banco en el comprobante, comprobantes conciliados con varios movimientos que no suman lo mismo, y partidas pendientes por el mismo monto del descuadre. Indica si esas diferencias explican todo el descuadre.
+
 ---
 
 ## 1.42.2 — 2026-12-05

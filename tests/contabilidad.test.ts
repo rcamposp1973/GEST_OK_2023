@@ -134,7 +134,7 @@ import { limpiarPregunta, temaDePregunta, buscarHabilidades, agenteSugerido, agr
 import { HABILIDADES as HAB_TODAS } from '../src/agentes/equipo';
 import { buscarModulos } from '../src/agentes/nucleo/modulosGestOk';
 import { glosaComprobante, conceptoAuxiliar } from '../src/utils/glosaComprobante';
-import { diagnosticarConciliacion, conclusionesDiagnostico } from '../src/utils/diagnosticoConciliacion';
+import { diagnosticarConciliacion, conclusionesDiagnostico, buscarCausasDescuadre } from '../src/utils/diagnosticoConciliacion';
 import { validarComprobante as validarCC } from '../src/utils/capaContable';
 import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
 {
@@ -1674,6 +1674,13 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Cartola Excel: filas con montos o títulos en la columna de fecha no se cargan', res.newLines.length === 1 && res.newLines[0].date === '2026-05-12');
   }
   ok('Diagnóstico conciliación: una cartola con período inválido no cuelga el diagnóstico', diagnosticarConciliacion({ recs: [{ period: '-201.05' } as any, { period: '2026-05', bankInitialBalance: 0, bankFinalBalance: 0 }], lineas: [], movLibros: [], vouchers: [], cuenta: { id: 'B' }, hasta: '2026-05' }).length === 1);
+  {
+    const vs: any[] = [{ id: 'v1', voucherNumber: 900, status: 'Valido', date: '2026-06-10', period: '2026-06', gloss: 'Pago', lines: [{ accountId: 'B', debit: 0, credit: 1000000 }, { accountId: 'P', debit: 1000000, credit: 0 }] }];
+    const ls: any[] = [{ id: 'l1', date: '2026-06-10', description: 'TRANSF', charge: 1076535, deposit: 0, matchedStatus: 'Conciliado', matchedVoucherId: 'v1' },
+      { id: 'l2', date: '2026-06-12', description: 'X', charge: 0, deposit: 5, matchedStatus: 'Conciliado', matchedVoucherId: 'zz', matchedVoucherNumber: 77 }];
+    const cs = buscarCausasDescuadre({ lineas: ls, movLibros: [], vouchers: vs, cuenta: { id: 'B' }, periodo: '2026-06', diferencia: 76535 });
+    ok('Descuadre: encuentra conciliación con montos distintos y conciliado con comprobante inexistente', cs.some(c => /montos distintos/.test(c.tipo) && Math.abs(c.monto) === 76535) && cs.some(c => /inexistente/.test(c.tipo)));
+  }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

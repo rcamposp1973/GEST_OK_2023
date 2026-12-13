@@ -80,7 +80,7 @@ import Agent1ConciliadorModal from './Agent1ConciliadorModal';
 import { AGENTES_CONGELADOS } from '../utils/agentesCongelados';
 import { parseChileanNumber } from '../utils/bankCartolaParser';
 import { comprobantesVigentes, finDeMes } from '../utils/analisisCuenta';
-import { diagnosticarConciliacion, conclusionesDiagnostico } from '../utils/diagnosticoConciliacion';
+import { diagnosticarConciliacion, conclusionesDiagnostico, buscarCausasDescuadre } from '../utils/diagnosticoConciliacion';
 import CorregirPeriodosModal, { comprobantesPeriodoDistinto } from './CorregirPeriodosModal';
 
 const MONTH_NAMES: { [key: string]: string } = {
@@ -584,10 +584,13 @@ export default function ConciliacionBancariaView({
         recs: savedReconciliations.filter(r => r.bankAccountId === selectedBankAccountId),
         lineas: allStatementLines.filter(l => /^\d{4}-\d{2}-\d{2}$/.test(String(l.date || ''))), movLibros: allBankVouchers, vouchers, cuenta: selectedBankAccount, hasta: selectedPeriod,
       });
-      return { filas, conclusiones: conclusionesDiagnostico(filas) };
+      // Causas del descuadre: en el primer mes donde aparece o cambia
+      const mesCausa = filas.find(f => Math.abs(f.cambio) > 1);
+      const causas = mesCausa ? buscarCausasDescuadre({ lineas: allStatementLines.filter(l => /^\d{4}-\d{2}-\d{2}$/.test(String(l.date || ''))), movLibros: allBankVouchers as any, vouchers, cuenta: selectedBankAccount, periodo: mesCausa.periodo, diferencia: mesCausa.cambio }) : [];
+      return { filas, conclusiones: conclusionesDiagnostico(filas), mesCausa: mesCausa?.periodo, causas };
     } catch (e: any) {
       console.error('Diagnóstico mes a mes:', e);
-      return { filas: [], conclusiones: [`No se pudo completar el diagnóstico (${e?.message || e}). Primero quita los movimientos con fecha inválida.`] };
+      return { filas: [], conclusiones: [`No se pudo completar el diagnóstico (${e?.message || e}). Primero quita los movimientos con fecha inválida.`], mesCausa: undefined as string | undefined, causas: [] as { tipo: string; detalle: string; monto: number }[] };
     }
   }, [diagAbierto, selectedBankAccount, savedReconciliations, selectedBankAccountId, allStatementLines, allBankVouchers, vouchers, selectedPeriod]);
 
@@ -4560,6 +4563,26 @@ export default function ConciliacionBancariaView({
                   <p className="font-bold text-amber-900">Qué encontré</p>
                   <ul className="list-disc pl-4 space-y-0.5 text-slate-800">{diagnostico.conclusiones.map((c, i) => <li key={i}>{c}</li>)}</ul>
                 </div>
+                {diagnostico.mesCausa && (
+                  <div className="border border-rose-200 bg-white rounded-xl p-3 text-xs space-y-1">
+                    <p className="font-bold text-rose-800">Qué explica el descuadre de {diagnostico.mesCausa.slice(5, 7)}/{diagnostico.mesCausa.slice(0, 4)}</p>
+                    {diagnostico.causas.length === 0 ? (
+                      <p className="text-slate-600">No encontré una conciliación con montos distintos ni una partida pendiente por el mismo monto. Revisa los movimientos conciliados de ese mes con un comprobante de otro mes, o un saldo inicial o final escrito a mano.</p>
+                    ) : (
+                      <>
+                        <ul className="space-y-1">
+                          {diagnostico.causas.slice(0, 30).map((c, i) => (
+                            <li key={i} className="flex items-start justify-between gap-3 border-b border-slate-100 pb-1">
+                              <span><span className="font-semibold text-slate-800">{c.tipo}:</span> <span className="text-slate-600">{c.detalle}</span></span>
+                              <span className="font-mono font-bold text-rose-700 shrink-0">${Math.abs(Math.round(c.monto)).toLocaleString('es-CL')}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        {(() => { const t = Math.round(diagnostico.causas.filter(c => !/mismo monto/.test(c.tipo)).reduce((s, c) => s + c.monto, 0)); const d = Math.round(diagnostico.filas.find(f => f.periodo === diagnostico.mesCausa)?.cambio || 0); return t !== 0 ? <p className={`font-bold ${Math.abs(Math.abs(t) - Math.abs(d)) <= 1 ? 'text-emerald-700' : 'text-amber-700'}`}>{Math.abs(Math.abs(t) - Math.abs(d)) <= 1 ? 'Estas diferencias explican todo el descuadre.' : `Estas diferencias suman $${Math.abs(t).toLocaleString('es-CL')}; el descuadre del mes es $${Math.abs(d).toLocaleString('es-CL')}.`}</p> : null; })()}
+                      </>
+                    )}
+                  </div>
+                )}
                 <div className="overflow-x-auto">
                   <table className="w-full text-[11px]">
                     <thead className="bg-slate-50 text-slate-600">

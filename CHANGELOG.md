@@ -217,6 +217,12 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Revisor, nueva habilidad "Fecha y período del mismo mes".
 - Diagnóstico mes a mes: oculta los meses sin cartola y sin movimientos del banco.
 
+## 1.65.1 — 13/12/2026
+
+- Conciliación: un movimiento repetido es el que coincide en fecha, monto, glosa y N° de documento. Varias transferencias del mismo monto el mismo día (por ejemplo, un pago dividido en tramos de $7.000.000 por el límite del banco) tienen N° distinto y ya no se marcan como "Posibles Duplicados" ni se borran con "Limpiar duplicados".
+- Diagnóstico mes a mes: avisa repetidos solo si el mes no cuadra (saldo inicial + movimientos ≠ saldo final).
+- Diagnóstico mes a mes: la APERTURA cargada como movimiento es correcta cuando la contabilidad nace ese mes (saldo inicial en cero); solo se avisa si además hay saldo inicial, porque se contaría dos veces.
+
 ---
 
 ## 1.42.2 — 2026-12-05

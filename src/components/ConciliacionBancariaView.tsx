@@ -2280,7 +2280,7 @@ export default function ConciliacionBancariaView({
       const dep = Math.round(l.deposit || 0);
       const desc = (l.description || '').toLowerCase().trim().replace(/\s+/g, ' ');
       const amt = chg > 0 ? `C_${chg}` : `D_${dep}`;
-      const fp = `${d}__${amt}`;
+      const fp = `${d}__${amt}__${desc}__${String(l.documentNumber || '').trim()}`; // tramos de una transferencia (N° distinto) no son duplicados
 
       if (!map.has(fp)) {
         map.set(fp, { count: 0, lineIds: new Set() });
@@ -2342,7 +2342,7 @@ export default function ConciliacionBancariaView({
         const dep = Math.round(l.deposit || 0);
         const desc = (l.description || '').toLowerCase().trim().replace(/\s+/g, ' ');
         const amt = chg > 0 ? `C_${chg}` : `D_${dep}`;
-        const fp = `${d}__${amt}`;
+        const fp = `${d}__${amt}__${desc}__${String(l.documentNumber || '').trim()}`; // tramos de una transferencia (N° distinto) no son duplicados
         const dup = statementDuplicatesMap.get(fp);
         if (!dup || dup.count < 2) return false;
       }
@@ -3503,7 +3503,7 @@ export default function ConciliacionBancariaView({
                     const dep = Math.round(l.deposit || 0);
                     const desc = (l.description || '').toLowerCase().trim().replace(/\s+/g, ' ');
                     const amt = chg > 0 ? `C_${chg}` : `D_${dep}`;
-                    const fp = `${d}__${amt}`;
+                    const fp = `${d}__${amt}__${desc}__${String(l.documentNumber || '').trim()}`; // tramos de una transferencia (N° distinto) no son duplicados
                     const dupInfo = statementDuplicatesMap.get(fp);
                     const isPotentialDuplicate = dupInfo && dupInfo.count >= 2;
                     const isChecked = selectedStatementLineIds.has(l.id);

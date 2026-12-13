@@ -1,4 +1,5 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useCallback } from 'react';
+import { auth } from '../lib/firebase';
 import type { BankStatementLine, ChartOfAccount } from '../types';
 import type { MovementProposal, ProposalLevel } from '../utils/bankMovementClassifier';
 import type { CalceResult } from '../utils/docCalce';
@@ -104,15 +105,57 @@ export default function BandejaMovimientosModal({ isOpen, onClose, lines, accoun
   const [fTipo, setFTipo] = useState<'TODOS' | 'CARGO' | 'ABONO'>('TODOS');
   const [fPropuesta, setFPropuesta] = useState('');
 
+  // Propuestas de la IA para los movimientos sin propuesta (se revisan: nunca quedan marcadas solas)
+  const [propIA, setPropIA] = useState<Map<string, MovementProposal>>(new Map());
+  const [consultandoIA, setConsultandoIA] = useState(false);
+  const [avisoIA, setAvisoIA] = useState('');
+  const classifyConIA = useCallback((line: BankStatementLine) => {
+    let p: MovementProposal | null = null;
+    try { p = classify(line); } catch { p = null; }
+    return p || propIA.get(line.id) || null;
+  }, [classify, propIA]);
+
   const rows = useMemo<BandejaRow[]>(() => {
     if (!isOpen) return [];
-    return evaluarMovimientos(lines, accounts, classify, calzar);
-  }, [isOpen, lines, accounts, classify, calzar]);
+    return evaluarMovimientos(lines, accounts, classifyConIA, calzar)
+      .map(r => r.proposal?.source === 'IA' ? { ...r, nivel: 'AMARILLO' as ProposalLevel } : r);
+  }, [isOpen, lines, accounts, classifyConIA, calzar]);
+
+  const sugerirConIA = async () => {
+    const sinProp = rows.filter(r => !r.proposal || !r.proposal.accountId).slice(0, 40);
+    if (!sinProp.length) return;
+    setConsultandoIA(true); setAvisoIA('');
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      const imputables = accounts.filter((a: any) => a.isImputable !== false);
+      const resp = await fetch('/api/ia/cuentas-cartola', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token || ''}` },
+        body: JSON.stringify({
+          movimientos: sinProp.map(r => ({ id: r.line.id, glosa: r.line.description, tipo: (r.line.charge || 0) > 0 ? 'CARGO' : 'ABONO' })),
+          cuentas: imputables.map(a => ({ code: a.code, name: a.name })),
+        }),
+      });
+      const j: any = await resp.json().catch(() => ({}));
+      if (!j?.propuestas) { setAvisoIA(j?.motivo || j?.error || 'La IA no respondió.'); return; }
+      const nuevo = new Map(propIA);
+      let n = 0;
+      for (const x of j.propuestas as { id: string; codigo: string; motivo: string }[]) {
+        const cta = imputables.find(a => String(a.code) === x.codigo);
+        const r = sinProp.find(y => y.line.id === x.id);
+        if (!cta || !r) continue;
+        nuevo.set(x.id, { accountId: cta.id, accountCode: cta.code, accountName: cta.name, voucherType: (r.line.charge || 0) > 0 ? 'Egreso' : 'Ingreso', confidence: 0.5, level: 'AMARILLO', source: 'IA', reason: `Propuesta de la IA: ${x.motivo || 'revisar'}`, category: 'IA' } as MovementProposal);
+        n++;
+      }
+      setPropIA(nuevo);
+      setAvisoIA(n ? `La IA propuso cuenta para ${n} de ${sinProp.length} movimiento(s). Quedan "Por revisar": márcalos tú si estás de acuerdo.` : 'La IA no encontró una cuenta segura para estos movimientos.');
+    } catch { setAvisoIA('No se pudo consultar la IA.'); }
+    finally { setConsultandoIA(false); }
+  };
 
   // Al abrir (o al cambiar los pendientes) quedan marcados los aprobables
   useEffect(() => {
     if (!isOpen) return;
-    setSeleccion(new Set(rows.filter(r => r.aprobable).map(r => r.line.id)));
+    setSeleccion(prev => new Set([...rows.filter(r => r.aprobable && r.proposal?.source !== 'IA').map(r => r.line.id), ...[...prev].filter(id => propIA.has(id))]));
   }, [isOpen, rows]);
 
   const conteo = useMemo(() => {
@@ -221,8 +264,16 @@ export default function BandejaMovimientosModal({ isOpen, onClose, lines, accoun
           {chip('VERDE', 'Seguros', conteo.VERDE)}
           {chip('AMARILLO', 'Por revisar', conteo.AMARILLO)}
           {chip('ROJO', 'Sin propuesta', conteo.ROJO)}
+          {conteo.ROJO > 0 && (
+            <button type="button" onClick={sugerirConIA} disabled={consultandoIA}
+              title="La IA propone una cuenta para los movimientos sin propuesta (hasta 40 por vez). Tú revisas y apruebas."
+              className="px-2.5 py-1 rounded-full text-xs font-bold border border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 disabled:opacity-50">
+              {consultandoIA ? 'Consultando a la IA…' : `Sugerir con IA (${Math.min(conteo.ROJO, 40)})`}
+            </button>
+          )}
           <span className="ml-auto text-xs text-slate-500">Mostrando {visibles.length} de {rows.length}</span>
         </div>
+        {avisoIA && <div className="px-5 py-2 text-xs font-semibold text-indigo-800 bg-indigo-50 border-b border-indigo-100">{avisoIA}</div>}
 
         <div className="overflow-y-auto flex-1">
           <table className="w-full text-xs">

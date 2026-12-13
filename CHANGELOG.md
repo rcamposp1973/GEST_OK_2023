@@ -200,6 +200,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 - Conciliación bancaria: botón "Diagnóstico mes a mes". Muestra, desde la primera cartola hasta el mes elegido, el saldo inicial y final de la cartola, abonos, cargos, salto de saldo contra el mes anterior, movimientos del mayor, saldo del mayor, pendientes y el descuadre de cada mes. Marca en rojo los meses donde el descuadre cambia y explica en palabras qué revisar: saltos de saldo inicial, saldo final que no cuadra con los movimientos, líneas "APERTURA" o "SALDO INICIAL" cargadas como movimiento del banco, duplicados y meses sin cartola. Solo lee: no cambia nada.
 
+## 1.64.0 — 13/12/2026
+
+- Conciliación › Bandeja de pendientes: nuevo botón "Sugerir con IA" para los movimientos sin propuesta (hasta 40 por vez). La IA elige la cuenta contrapartida solo dentro del plan de cuentas de la empresa. Se le envían la glosa (sin RUT ni correos), si es cargo o abono y el plan de cuentas; no se envían montos. Sus propuestas quedan "Por revisar" y nunca se marcan solas: tú las apruebas. Activa solo en el estudio maestro y para el Súper Admin.
+- Menú "Acciones y Herramientas" ordenado como agente Tesorería: "Bandeja de pendientes" primero. Nombres en simple: "Calzar con lo ya contabilizado" (antes Auto-Conciliar con IA), "Pagos y cobros por RUT" (antes Nuez Mariposa) y "Reglas por glosa" (antes Junior).
+
 ---
 
 ## 1.42.2 — 2026-12-05

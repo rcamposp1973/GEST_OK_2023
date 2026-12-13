@@ -14,7 +14,7 @@ import { proponerPorRut, proponerPorRol } from './rutLedger';
  *                      contra los nombres reales del plan de cuentas
  */
 
-export type ProposalSource = 'REGLA' | 'RUT' | 'HISTORIAL' | 'DICCIONARIO';
+export type ProposalSource = 'REGLA' | 'RUT' | 'HISTORIAL' | 'DICCIONARIO' | 'IA';
 export type ProposalLevel = 'VERDE' | 'AMARILLO' | 'ROJO';
 
 export interface MovementProposal {

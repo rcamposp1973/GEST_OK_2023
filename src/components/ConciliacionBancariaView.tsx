@@ -2811,17 +2811,25 @@ export default function ConciliacionBancariaView({
                   </div>
 
                   <div className="px-3 py-1 text-[10px] font-bold text-slate-400">
-                    Automatización & Agentes IA
+                    Agente Tesorería: proponer y contabilizar
                   </div>
                   <div className="py-1">
-                    
+                    <button
+                      onClick={() => { setIsActionsDropdownOpen(false); abrirBandeja(); }}
+                      className="w-full text-left px-3 py-1.5 text-slate-700 hover:bg-emerald-50 font-semibold flex items-center gap-2 cursor-pointer"
+                    >
+                      <div>
+                        <div className="font-bold text-emerald-800">Bandeja de pendientes</div>
+                        <div className="text-[10px] text-slate-500 font-normal">Propone la cuenta de cada movimiento (lo aprendido, RUT, historial e IA). Tú apruebas en bloque</div>
+                      </div>
+                    </button>
                     <button
                       onClick={() => { setIsActionsDropdownOpen(false); handleAutoMatch(); }}
                       className="w-full text-left px-3 py-1.5 text-slate-700 hover:bg-slate-50 font-semibold flex items-center gap-2 cursor-pointer"
                     >
                       <div>
-                        <div className="font-bold text-slate-800">Auto-Conciliar con IA / Multimes</div>
-                        <div className="text-[10px] text-slate-400 font-normal">Cruce exacto en mes y cruzado</div>
+                        <div className="font-bold text-slate-800">Calzar con lo ya contabilizado</div>
+                        <div className="text-[10px] text-slate-400 font-normal">Concilia la cartola con asientos existentes (mismo monto, en el mes o meses vecinos)</div>
                       </div>
                     </button>
                     <button
@@ -2829,8 +2837,8 @@ export default function ConciliacionBancariaView({
                       className="w-full text-left px-3 py-1.5 text-slate-700 hover:bg-slate-50 font-semibold flex items-center gap-2 cursor-pointer"
                     >
                       <div>
-                        <div className="font-bold text-slate-800">Nuez Mariposa (RUT Match)</div>
-                        <div className="text-[10px] text-slate-500 font-normal">Match y asiento automático por RUT</div>
+                        <div className="font-bold text-slate-800">Pagos y cobros por RUT</div>
+                        <div className="text-[10px] text-slate-500 font-normal">Calza por RUT con facturas pendientes y genera el asiento</div>
                       </div>
                     </button>
                     <button
@@ -2838,8 +2846,8 @@ export default function ConciliacionBancariaView({
                       className="w-full text-left px-3 py-1.5 text-slate-700 hover:bg-slate-50 font-semibold flex items-center gap-2 cursor-pointer"
                     >
                       <div>
-                        <div className="font-bold text-slate-800">Junior: Contabilizar por Glosa</div>
-                        <div className="text-[10px] text-slate-500 font-normal">Reglas automáticas por glosa</div>
+                        <div className="font-bold text-slate-800">Reglas por glosa</div>
+                        <div className="text-[10px] text-slate-500 font-normal">Ver y crear las reglas que el agente aprendió ("si la glosa dice…, va a la cuenta…")</div>
                       </div>
                     </button>
                     {bankAccounts.length >= 2 && (

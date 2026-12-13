@@ -61,5 +61,10 @@ export function corregirIvaNoRecFalso<T extends Record<string, any>>(d: T): T {
   if (d.tipoRegistro !== 'Compra') return d;
   const noRec = Number(d.montoIvaNoRecuperable) || 0, iva = Number(d.montoIva) || 0, neto = Number(d.montoNeto) || 0;
   if (noRec <= 0 || iva <= 0 || neto <= 0 || Math.abs(iva - Math.round(neto * 0.19)) > 2) return d;
-  return { ...d, montoIvaNoRecuperable: 0, codigoIvaNoRec: null, montoOtrosImpuestos: (Number(d.montoOtrosImpuestos) || 0) + noRec };
+  // Solo es "otro impuesto" si está dentro del total del SII. Si el total ya cuadra con neto + IVA + exento,
+  // ese monto no forma parte del documento (venía repetido): se descarta y no se suma a otros impuestos.
+  const total = Number(d.montoTotal) || 0, exento = Number(d.montoExento) || 0;
+  const sobra = total - (neto + iva + exento);
+  if (total > 0 && sobra <= 2) return { ...d, montoIvaNoRecuperable: 0, codigoIvaNoRec: null };
+  return { ...d, montoIvaNoRecuperable: 0, codigoIvaNoRec: null, montoOtrosImpuestos: (Number(d.montoOtrosImpuestos) || 0) + Math.min(noRec, total > 0 ? sobra : noRec) };
 }

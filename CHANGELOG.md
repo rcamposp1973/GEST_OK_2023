@@ -192,6 +192,10 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - La pregunta igual queda registrada para el Coordinador, que ve la respuesta provisoria y puede usarla como base ("Usarla como base") para la respuesta validada que les llega a todos los que preguntaron.
 - Por ahora la IA responde solo en el estudio maestro y para el Súper Admin. En los demás estudios sigue como antes: "Aún no sé revisar esto" y se registra la pregunta.
 
+## 1.62.1 — 12/12/2026
+
+- RCV compras: algunas facturas quedaban con "Otros imp. (sin detalle)" igual al IVA. Era un IVA repetido, que una corrección antigua pasaba a otros impuestos aunque el total del SII ya cuadraba con neto + IVA + exento. Con eso el asiento no cuadraba y el sistema, con razón, no lo generaba. Ahora manda el total del SII: si el documento no trae detalle de otros impuestos y el monto informado no calza con el total, se usa la diferencia contra el total (cero si ya cuadra). Al cargar el RCV, ese IVA repetido ya no se convierte en otro impuesto.
+
 ---
 
 ## 1.42.2 — 2026-12-05

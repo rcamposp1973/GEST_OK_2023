@@ -372,6 +372,8 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
   ok('RCV: otro impuesto no es IVA sin derecho', d.montoIvaNoRecuperable===0 && d.montoOtrosImpuestos===3510 && d.montoIva===6467);
   const real:any = { tipoRegistro:'Compra', montoNeto:10000, montoIva:0, montoIvaNoRecuperable:1900, montoTotal:11900 };
   ok('RCV: IVA sin derecho real se respeta', R.corregirIvaNoRecFalso(real)===real);
+  const rep:any = R.corregirIvaNoRecFalso({ tipoRegistro:'Compra', montoNeto:929171, montoExento:75549, montoIva:176542, montoIvaNoRecuperable:176542, codigoIvaNoRec:'1', montoTotal:1181262 });
+  ok('RCV: IVA repetido como sin derecho, con total que ya cuadra, se descarta (no pasa a otros impuestos)', rep.montoIvaNoRecuperable===0 && !(Number(rep.montoOtrosImpuestos) > 0));
   ok('RCV: tipos de compra del SII', R.normalizarTipoCompra('Del Giro')==='Giro' && R.normalizarTipoCompra('Supermercados')==='Supermercado' && R.normalizarTipoCompra('IVA Uso Común')==='Uso Común' && R.normalizarTipoCompra('Activo Fijo')==='Activo Fijo');
 }
 { const O = await import('../src/utils/otrosImpuestos'); const P = await import('../api/sii/portal');

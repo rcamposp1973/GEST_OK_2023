@@ -3530,7 +3530,11 @@ export default function CompanyAccountingDashboard({
 
       const explicitOtros = Number(docItem.montoOtrosImpuestos) || 0;
       const calculatedOtros = totalAmount - (netoAmount + ivaAmount + ivaNoRecAmount + exentoAmount);
-      const otrosImpuestosAmount = explicitOtros > 0 ? explicitOtros : (calculatedOtros > 0 ? calculatedOtros : 0);
+      // Manda el total del SII: sin detalle de otros impuestos, si el monto informado no calza con el total
+      // (ej.: un IVA repetido como "otro impuesto"), se usa la diferencia contra el total.
+      const otrosSinDetalle = !(docItem.otrosImpuestos || []).length;
+      const otrosImpuestosAmount = explicitOtros > 0 && !(otrosSinDetalle && totalAmount > 0 && Math.abs(calculatedOtros - explicitOtros) > 2)
+        ? explicitOtros : (calculatedOtros > 0 ? calculatedOtros : 0);
 
       const hasConfiguredOtrosAcc = Boolean(rcvParams?.otrosImpuestosAccountId && accounts.some(a => a.id === rcvParams.otrosImpuestosAccountId));
       // Otros impuestos: con el detalle del Registro de Compras cada impuesto va según su naturaleza

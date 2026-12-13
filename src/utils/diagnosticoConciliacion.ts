@@ -16,6 +16,9 @@ export interface FilaDiagnostico {
   pendCartola: number;       // movimientos de la cartola del mes sin conciliar
   lineasApertura: { fecha: string; glosa: string; monto: number }[];
   duplicados: number;        // movimientos repetidos (misma fecha y monto) en el mes
+  descuadrados: { numero: any; efecto: number }[];          // comprobantes descuadrados del mes que tocan el banco (el Balance los excluye)
+  fechaFueraDePeriodo: { numero: any; fecha: string; periodo: string; monto: number }[]; // comprobantes del banco con fecha de otro mes
+  lineasEnOtroMes: number;   // movimientos guardados en la cartola de este mes con fecha de otro mes
 }
 
 const r0 = (n: number) => Math.round(n || 0);
@@ -62,6 +65,19 @@ export function diagnosticarConciliacion(p: {
       v.lines.forEach(l => { if (esCuenta(l)) { libroDebe += l.debit || 0; libroHaber += l.credit || 0; } });
     });
     const libroSaldo = saldoLibro(per);
+    const descuadrados: { numero: any; efecto: number }[] = [];
+    const fechaFueraDePeriodo: { numero: any; fecha: string; periodo: string; monto: number }[] = [];
+    p.vouchers.forEach(v => {
+      if (v.status === 'Anulado' || (v.period || String(v.date || '').slice(0, 7)) !== per) return;
+      const lb = v.lines.filter(esCuenta);
+      if (!lb.length) return;
+      const efecto = r0(lb.reduce((s, l) => s + (l.debit || 0) - (l.credit || 0), 0));
+      const deb = v.lines.reduce((s, l) => s + (Number(l.debit) || 0), 0), cre = v.lines.reduce((s, l) => s + (Number(l.credit) || 0), 0);
+      if (Math.abs(deb - cre) > 0.01) descuadrados.push({ numero: (v as any).voucherNumber, efecto });
+      const mesFecha = String(v.date || '').slice(0, 7);
+      if (v.period && /^\d{4}-\d{2}$/.test(mesFecha) && mesFecha !== v.period) fechaFueraDePeriodo.push({ numero: (v as any).voucherNumber, fecha: String(v.date), periodo: v.period, monto: efecto });
+    });
+    const lineasEnOtroMes = (rec?.lines || []).filter(l => l.date && String(l.date).slice(0, 7) !== per).length;
     const m = calculateReconciliationMath(p.lineas, p.movLibros, cartolaInicial, cartolaFinal, libroSaldo, per) as any;
     const diferencia = r0(m.difference);
     const vistos = new Map<string, number>();
@@ -77,6 +93,7 @@ export function diagnosticarConciliacion(p: {
       lineasApertura: lin.filter(l => /apertura|saldo\s+(inicial|anterior)/i.test(l.description || ''))
         .map(l => ({ fecha: l.date, glosa: l.description || '', monto: r0((l.deposit || 0) - (l.charge || 0)) })),
       duplicados: [...vistos.values()].reduce((s, n) => s + (n > 1 ? n - 1 : 0), 0),
+      descuadrados, fechaFueraDePeriodo, lineasEnOtroMes,
     };
     filas.push(fila);
     prev = fila;
@@ -97,6 +114,9 @@ export function conclusionesDiagnostico(f: FilaDiagnostico[]): string[] {
   f.filter(x => Math.abs(x.descuadreMovs) > 1).forEach(x => out.push(`${mes(x.periodo)}: el saldo final escrito no cuadra con el inicial más los movimientos (diferencia ${pesos(x.descuadreMovs)}). Puede faltar o sobrar un movimiento de la cartola.`));
   f.forEach(x => x.lineasApertura.forEach(a => out.push(`${mes(x.periodo)}: la cartola tiene un movimiento "${a.glosa}" por ${pesos(a.monto)}. Un saldo de apertura no es un movimiento del banco: si además está como saldo inicial, se cuenta dos veces.`)));
   f.filter(x => x.duplicados > 0).forEach(x => out.push(`${mes(x.periodo)}: ${x.duplicados} movimiento(s) repetido(s) (misma fecha y monto). Revísalos con el filtro "Posibles Duplicados".`));
+  f.filter(x => x.descuadrados.length).forEach(x => out.push(`${mes(x.periodo)}: ${x.descuadrados.length} comprobante(s) descuadrado(s) tocan el banco (N° ${x.descuadrados.map(d => d.numero).join(', ')}; efecto ${pesos(x.descuadrados.reduce((s, d) => s + d.efecto, 0))}). El Balance los excluye y la conciliación no: por eso sus saldos del banco no coinciden. Hay que corregirlos.`));
+  f.filter(x => x.fechaFueraDePeriodo.length).forEach(x => out.push(`${mes(x.periodo)}: ${x.fechaFueraDePeriodo.length} comprobante(s) del banco con período ${mes(x.periodo)} pero fecha de otro mes (ej.: N° ${x.fechaFueraDePeriodo.slice(0, 5).map(d => `${d.numero} del ${d.fecha.split('-').reverse().join('/')}`).join(', ')}). En la conciliación de ${mes(x.periodo)} aparecen como pendientes aunque el banco los muestre al mes siguiente.`));
+  f.filter(x => x.lineasEnOtroMes > 0).forEach(x => out.push(`${mes(x.periodo)}: la cartola guardada de este mes tiene ${x.lineasEnOtroMes} movimiento(s) con fecha de otro mes.`));
   f.filter(x => x.tieneCartola && x.cartolaFinal === x.cartolaInicial && x.cargos === 0 && x.abonos === 0).forEach(x => out.push(`${mes(x.periodo)}: no tiene movimientos de cartola cargados.`));
   return out;
 }

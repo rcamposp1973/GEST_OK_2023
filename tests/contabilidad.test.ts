@@ -1646,6 +1646,13 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const f = diagnosticarConciliacion({ recs, lineas, movLibros: [], vouchers: [], cuenta: { id: 'B' }, hasta: '2026-02' });
     const c = conclusionesDiagnostico(f);
     ok('Diagnóstico conciliación: detecta salto de saldo entre meses', f.length === 2 && f[1].saltoSaldo === 100 && c.some(x => /02\/2026: el saldo inicial/.test(x)));
+    const vs: any[] = [
+      { voucherNumber: 10, status: 'Valido', date: '2026-05-04', period: '2026-01', lines: [{ accountId: 'B', debit: 0, credit: 500 }, { accountId: 'P', debit: 500, credit: 0 }] },
+      { voucherNumber: 11, status: 'Valido', date: '2026-01-20', period: '2026-01', lines: [{ accountId: 'B', debit: 0, credit: 300 }, { accountId: 'G', debit: 200, credit: 0 }] },
+    ];
+    const f2 = diagnosticarConciliacion({ recs, lineas, movLibros: [], vouchers: vs, cuenta: { id: 'B' }, hasta: '2026-01' });
+    const c2 = conclusionesDiagnostico(f2);
+    ok('Diagnóstico conciliación: comprobante descuadrado que toca el banco y fecha de otro mes', f2[0].descuadrados.length === 1 && f2[0].fechaFueraDePeriodo.length === 1 && c2.some(x => /descuadrado/.test(x)) && c2.some(x => /fecha de otro mes/.test(x)));
     ok('Diagnóstico conciliación: avisa la línea APERTURA en la cartola', f[0].lineasApertura.length === 1 && c.some(x => /APERTURA/.test(x)));
   }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');

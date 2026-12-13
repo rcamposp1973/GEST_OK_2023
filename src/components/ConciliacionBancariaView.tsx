@@ -584,6 +584,20 @@ export default function ConciliacionBancariaView({
     return { filas, conclusiones: conclusionesDiagnostico(filas) };
   }, [diagAbierto, selectedBankAccount, savedReconciliations, selectedBankAccountId, allStatementLines, allBankVouchers, vouchers, selectedPeriod]);
 
+  // Movimientos de cartola pendientes al cierre del mes elegido: por FECHA del movimiento (no por la cartola donde
+  // quedaron guardados), igual que el cálculo del descuadre. Un movimiento de mayo nunca es pendiente de abril.
+  const pendientesCartolaAlCierre = useMemo(() => {
+    const vPer = new Map<string, string>();
+    allBankVouchers.forEach(bv => { if (bv.voucher?.id) vPer.set(bv.voucher.id, bv.period); });
+    return allStatementLines.filter(l => {
+      const per = l.date && l.date.length >= 7 ? l.date.slice(0, 7) : (l.period || selectedPeriod);
+      if (per > selectedPeriod || l.matchedStatus === 'No_Corresponde') return false;
+      if (l.matchedStatus !== 'Conciliado' || !l.matchedVoucherId) return true;
+      const vp = (l as any).matchedVoucherPeriod || vPer.get(l.matchedVoucherId) || '';
+      return vp > selectedPeriod;
+    });
+  }, [allStatementLines, allBankVouchers, selectedPeriod]);
+
   // Math Reconciliation Summary
   const reconciliationSummary = useMemo(() => {
     return calculateReconciliationMath(
@@ -4405,8 +4419,8 @@ export default function ConciliacionBancariaView({
         period={selectedPeriod}
         bankFinalBalance={bankFinalBalanceInput}
         bookFinalBalance={bookFinalBalance}
-        unmatchedCharges={statementLines.filter(l => l.matchedStatus !== 'Conciliado' && (l.charge || 0) > 0)}
-        unmatchedDeposits={statementLines.filter(l => l.matchedStatus !== 'Conciliado' && (l.deposit || 0) > 0)}
+        unmatchedCharges={pendientesCartolaAlCierre.filter(l => (l.charge || 0) > 0)}
+        unmatchedDeposits={pendientesCartolaAlCierre.filter(l => (l.deposit || 0) > 0)}
         outstandingChecks={allBankVouchers.filter(bv => bv.period <= selectedPeriod && ((!bv.isMatchedInCurrent && !bv.isMatchedInOther) || bv.isMatchedInFuture) && (bv.credit || 0) > 0)}
         depositsInTransit={allBankVouchers.filter(bv => bv.period <= selectedPeriod && ((!bv.isMatchedInCurrent && !bv.isMatchedInOther) || bv.isMatchedInFuture) && (bv.debit || 0) > 0)}
         onOpenVoucher={onOpenVoucher}

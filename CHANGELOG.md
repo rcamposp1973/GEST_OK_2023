@@ -205,6 +205,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Conciliación › Bandeja de pendientes: nuevo botón "Sugerir con IA" para los movimientos sin propuesta (hasta 40 por vez). La IA elige la cuenta contrapartida solo dentro del plan de cuentas de la empresa. Se le envían la glosa (sin RUT ni correos), si es cargo o abono y el plan de cuentas; no se envían montos. Sus propuestas quedan "Por revisar" y nunca se marcan solas: tú las apruebas. Activa solo en el estudio maestro y para el Súper Admin.
 - Menú "Acciones y Herramientas" ordenado como agente Tesorería: "Bandeja de pendientes" primero. Nombres en simple: "Calzar con lo ya contabilizado" (antes Auto-Conciliar con IA), "Pagos y cobros por RUT" (antes Nuez Mariposa) y "Reglas por glosa" (antes Junior).
 
+## 1.64.1 — 13/12/2026
+
+- Conciliación › Informe de partidas pendientes: los movimientos de cartola pendientes se toman por la fecha del movimiento, al cierre del mes elegido, igual que el cálculo del descuadre. Antes salían todos los pendientes guardados en la cartola del mes, y aparecían movimientos de mayo en el informe de abril.
+- Diagnóstico mes a mes, nuevos avisos: comprobantes descuadrados que tocan el banco (el Balance los excluye y la conciliación no, por eso los saldos no coinciden), comprobantes del banco con período de un mes y fecha de otro, y movimientos guardados en la cartola de un mes con fecha de otro mes.
+
 ---
 
 ## 1.42.2 — 2026-12-05

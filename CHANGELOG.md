@@ -242,6 +242,10 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Diagnóstico mes a mes: si hay movimientos conciliados con comprobantes eliminados o anulados, lo muestra arriba con el botón "Dejarlos pendientes" para volver a conciliarlos.
 - El borrado individual de un comprobante ya advertía si estaba conciliado; eso se mantiene.
 
+## 1.66.2 — 13/12/2026
+
+- RCV compras: cuando un documento trae impuestos adicionales con derecho a crédito (ILA a las bebidas, licores y otros) y falta su cuenta, el sistema ya no se detiene con un error: pregunta "¿Qué cuenta uso…?", guarda la respuesta en Parámetros RCV y la usa en los siguientes documentos, igual que con el IVA retenido.
+
 ---
 
 ## 1.42.2 — 2026-12-05

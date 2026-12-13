@@ -3549,7 +3549,9 @@ export default function CompanyAccountingDashboard({
       const otrosCredito = tieneDetalleOtros ? repartoOtros.credito : (hasConfiguredOtrosAcc ? otrosImpuestosAmount : 0);
       const otrosCosto = tieneDetalleOtros ? repartoOtros.costo : (hasConfiguredOtrosAcc ? 0 : otrosImpuestosAmount);
       if (otrosCredito > 0 && !hasConfiguredOtrosAcc) {
-        throw new Error(`El documento ${docRefStr} trae impuestos con derecho a crédito (ILA / impuestos adicionales) por $${otrosCredito.toLocaleString('es-CL')}, y falta la cuenta "Impuestos adicionales" en Parámetros RCV. Configúrala y vuelve a intentar. No se generó ningún comprobante.`);
+        // No sabe qué cuenta usar: pregunta y lo guarda en Parámetros RCV (aprende para los siguientes documentos)
+        throw new PreguntaCuenta('otrosImpuestosAccountId', 'Impuestos adicionales con derecho a crédito (ILA y otros)', 'ACTIVO',
+          `El documento ${docRefStr} trae impuestos adicionales con derecho a crédito (ILA a las bebidas, licores y otros) por $${otrosCredito.toLocaleString('es-CL')}. Se recuperan como crédito, igual que el IVA.`);
       }
       // En la normativa tributaria chilena (Art. 31 LIR) e IFRS, el IVA y los impuestos sin derecho a crédito forman parte del costo/gasto de adquisición
       const finalNetoDebit = netoAmount + otrosCosto + ivaNoRecAmount;

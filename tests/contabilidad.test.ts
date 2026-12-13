@@ -134,6 +134,7 @@ import { limpiarPregunta, temaDePregunta, buscarHabilidades, agenteSugerido, agr
 import { HABILIDADES as HAB_TODAS } from '../src/agentes/equipo';
 import { buscarModulos } from '../src/agentes/nucleo/modulosGestOk';
 import { glosaComprobante, conceptoAuxiliar } from '../src/utils/glosaComprobante';
+import { diagnosticarConciliacion, conclusionesDiagnostico } from '../src/utils/diagnosticoConciliacion';
 import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
 {
   // Agentes congelados (utils/agentesCongelados): nadie los usa ni los asigna, ni siquiera el super admin.
@@ -1636,6 +1637,16 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Glosa RCV: auxiliar Ambos usa glosa compras y glosa ventas por separado', conceptoAuxiliar(ambos, 'Compra') === 'SEGUROS DE VIDA' && conceptoAuxiliar(ambos, 'Venta') === 'SERVICIO CALL CENTER');
     ok('Glosa RCV: Ambos sin glosa ventas no usa la de compras en ventas', conceptoAuxiliar({ role: 'Ambos', defaultGloss: 'SEGUROS DE VIDA' }, 'Venta') === '');
     ok('Glosa RCV: cliente usa su glosa en ventas; un proveedor no la usa en ventas', conceptoAuxiliar({ role: 'Deudor', defaultGloss: 'ASESORIAS' }, 'Venta') === 'ASESORIAS' && conceptoAuxiliar({ role: 'Acreedor', defaultGloss: 'ARTS DE ASEO' }, 'Venta') === '' && conceptoAuxiliar({ role: 'Deudor', defaultGloss: 'ARTS DE ASEO' }, 'Compra') === 'ARTS DE ASEO');
+  }
+  {
+    // Diagnóstico mes a mes de la conciliación: un salto de saldo en febrero y una línea APERTURA en enero
+    const L = (id: string, date: string, desc: string, charge: number, deposit: number, st = 'Pendiente') => ({ id, date, description: desc, charge, deposit, matchedStatus: st } as any);
+    const lineas = [L('a', '2026-01-01', 'APERTURA', 0, 1000, 'Conciliado'), L('b', '2026-01-10', 'PAGO', 200, 0), L('c', '2026-02-05', 'DEP', 0, 300)];
+    const recs = [{ period: '2026-01', bankInitialBalance: 0, bankFinalBalance: 800 }, { period: '2026-02', bankInitialBalance: 900, bankFinalBalance: 1200 }];
+    const f = diagnosticarConciliacion({ recs, lineas, movLibros: [], vouchers: [], cuenta: { id: 'B' }, hasta: '2026-02' });
+    const c = conclusionesDiagnostico(f);
+    ok('Diagnóstico conciliación: detecta salto de saldo entre meses', f.length === 2 && f[1].saltoSaldo === 100 && c.some(x => /02\/2026: el saldo inicial/.test(x)));
+    ok('Diagnóstico conciliación: avisa la línea APERTURA en la cartola', f[0].lineasApertura.length === 1 && c.some(x => /APERTURA/.test(x)));
   }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');

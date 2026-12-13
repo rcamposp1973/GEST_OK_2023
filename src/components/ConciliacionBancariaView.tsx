@@ -80,6 +80,7 @@ import Agent1ConciliadorModal from './Agent1ConciliadorModal';
 import { AGENTES_CONGELADOS } from '../utils/agentesCongelados';
 import { parseChileanNumber } from '../utils/bankCartolaParser';
 import { comprobantesVigentes, finDeMes } from '../utils/analisisCuenta';
+import { diagnosticarConciliacion, conclusionesDiagnostico } from '../utils/diagnosticoConciliacion';
 
 const MONTH_NAMES: { [key: string]: string } = {
   '01': 'Enero',
@@ -166,6 +167,7 @@ export default function ConciliacionBancariaView({
   const [bankFinalBalanceInput, setBankFinalBalanceInput] = useState<number>(0);
   const [notes, setNotes] = useState<string>('');
   const [savedReconciliations, setSavedReconciliations] = useState<BankReconciliation[]>([]);
+  const [diagAbierto, setDiagAbierto] = useState(false);
   const [cartolaViewMode, setCartolaViewMode] = useState<'MES_ACTUAL' | 'CARTOLA_HISTORICA_UNIDA'>('MES_ACTUAL');
 
   // Auto-Save Status Tracking
@@ -571,6 +573,16 @@ export default function ConciliacionBancariaView({
 
     return Array.from(map.values());
   }, [savedReconciliations, selectedBankAccountId, selectedPeriod, statementLines, selectedBankAccount]);
+
+  // Diagnóstico mes a mes (solo se calcula con la ventana abierta)
+  const diagnostico = useMemo(() => {
+    if (!diagAbierto || !selectedBankAccount) return null;
+    const filas = diagnosticarConciliacion({
+      recs: savedReconciliations.filter(r => r.bankAccountId === selectedBankAccountId),
+      lineas: allStatementLines, movLibros: allBankVouchers, vouchers, cuenta: selectedBankAccount, hasta: selectedPeriod,
+    });
+    return { filas, conclusiones: conclusionesDiagnostico(filas) };
+  }, [diagAbierto, selectedBankAccount, savedReconciliations, selectedBankAccountId, allStatementLines, allBankVouchers, vouchers, selectedPeriod]);
 
   // Math Reconciliation Summary
   const reconciliationSummary = useMemo(() => {
@@ -2684,6 +2696,15 @@ export default function ConciliacionBancariaView({
           )}
 
           <button
+            type="button"
+            onClick={() => setDiagAbierto(true)}
+            className="px-3 py-1.5 bg-white hover:bg-amber-50 text-amber-800 text-xs font-semibold rounded-lg border border-amber-300 cursor-pointer"
+            title="Muestra mes a mes desde la primera cartola en qué mes nace el descuadre y por qué"
+          >
+            Diagnóstico mes a mes
+          </button>
+
+          <button
             onClick={async () => {
               await persistReconciliation(selectedPeriod, statementLines, bankInitialBalanceInput, bankFinalBalanceInput);
               notify.success('Conciliación bancaria verificada y sincronizada.');
@@ -4431,6 +4452,59 @@ export default function ConciliacionBancariaView({
         config={config}
         onSave={guardarConfig}
       />
+
+      {diagAbierto && (
+        <div className="fixed inset-0 z-[80] bg-slate-900/50 flex items-center justify-center p-3" onClick={() => setDiagAbierto(false)}>
+          <div className="bg-white rounded-2xl w-full max-w-6xl max-h-[90vh] overflow-y-auto p-5 space-y-4" onClick={e => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Diagnóstico mes a mes — {selectedBankAccount?.code} {selectedBankAccount?.name}</h2>
+                <p className="text-xs text-slate-500">Desde la primera cartola hasta {selectedPeriod.slice(5, 7)}/{selectedPeriod.slice(0, 4)}. Solo lee: no cambia nada.</p>
+              </div>
+              <button type="button" onClick={() => setDiagAbierto(false)} className="p-1 rounded hover:bg-slate-100 text-slate-500" aria-label="Cerrar"><X className="w-5 h-5" /></button>
+            </div>
+            {diagnostico && (
+              <>
+                <div className="border border-amber-200 bg-amber-50 rounded-xl p-3 text-xs space-y-1">
+                  <p className="font-bold text-amber-900">Qué encontré</p>
+                  <ul className="list-disc pl-4 space-y-0.5 text-slate-800">{diagnostico.conclusiones.map((c, i) => <li key={i}>{c}</li>)}</ul>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[11px]">
+                    <thead className="bg-slate-50 text-slate-600">
+                      <tr>
+                        {['Mes', 'Cartola inicial', 'Abonos', 'Cargos', 'Cartola final', 'Salto de saldo', 'Mayor: debe', 'Mayor: haber', 'Saldo mayor', 'Pend. cartola', 'Descuadre', 'Cambio'].map(h => <th key={h} className="px-2 py-1.5 text-right first:text-left whitespace-nowrap">{h}</th>)}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {diagnostico.filas.map(f => {
+                        const $ = (n: number) => n ? `$${n.toLocaleString('es-CL')}` : '-';
+                        return (
+                          <tr key={f.periodo} className={`border-t border-slate-100 ${Math.abs(f.cambio) > 1 ? 'bg-rose-50' : ''}`}>
+                            <td className="px-2 py-1 font-bold">{f.periodo.slice(5, 7)}/{f.periodo.slice(0, 4)}{!f.tieneCartola && <span className="ml-1 text-[9px] text-slate-400">sin cartola</span>}</td>
+                            <td className="px-2 py-1 text-right font-mono">{$(f.cartolaInicial)}</td>
+                            <td className="px-2 py-1 text-right font-mono">{$(f.abonos)}</td>
+                            <td className="px-2 py-1 text-right font-mono">{$(f.cargos)}</td>
+                            <td className="px-2 py-1 text-right font-mono">{$(f.cartolaFinal)}</td>
+                            <td className={`px-2 py-1 text-right font-mono ${Math.abs(f.saltoSaldo) > 1 ? 'text-rose-700 font-bold' : 'text-slate-400'}`}>{$(f.saltoSaldo)}</td>
+                            <td className="px-2 py-1 text-right font-mono">{$(f.libroDebe)}</td>
+                            <td className="px-2 py-1 text-right font-mono">{$(f.libroHaber)}</td>
+                            <td className="px-2 py-1 text-right font-mono">{$(f.libroSaldo)}</td>
+                            <td className="px-2 py-1 text-right">{f.pendCartola || '-'}</td>
+                            <td className={`px-2 py-1 text-right font-mono font-bold ${Math.abs(f.diferencia) > 1 ? 'text-rose-700' : 'text-emerald-700'}`}>{Math.abs(f.diferencia) > 1 ? $(f.diferencia) : 'Cuadra'}</td>
+                            <td className={`px-2 py-1 text-right font-mono ${Math.abs(f.cambio) > 1 ? 'text-rose-700 font-bold' : 'text-slate-400'}`}>{$(f.cambio)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-[10.5px] text-slate-500">Las filas en rojo son los meses donde el descuadre cambia: ahí está lo que hay que revisar. "Salto de saldo" es la diferencia entre el saldo inicial del mes y el saldo final del mes anterior.</p>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       <BandejaMovimientosModal
         isOpen={showBandeja}

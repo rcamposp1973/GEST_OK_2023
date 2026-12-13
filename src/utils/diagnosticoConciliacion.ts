@@ -1,0 +1,102 @@
+// Diagnóstico mes a mes de la conciliación bancaria de una cuenta: en qué mes nace el descuadre y por qué.
+// Solo lee: no cambia cartolas ni comprobantes.
+import type { BankStatementLine, Voucher } from '../types';
+import { calculateReconciliationMath } from './bankReconciliationUtils';
+import { comprobantesVigentes, finDeMes } from './analisisCuenta';
+
+export interface FilaDiagnostico {
+  periodo: string;
+  tieneCartola: boolean;
+  cartolaInicial: number; cargos: number; abonos: number; cartolaFinal: number;
+  saltoSaldo: number;        // saldo inicial del mes − saldo final del mes anterior (debe ser 0)
+  descuadreMovs: number;     // inicial + abonos − cargos − final (debe ser 0)
+  libroDebe: number; libroHaber: number; libroSaldo: number;
+  diferencia: number;        // descuadre de la conciliación al cierre del mes
+  cambio: number;            // cuánto cambió el descuadre respecto del mes anterior
+  pendCartola: number;       // movimientos de la cartola del mes sin conciliar
+  lineasApertura: { fecha: string; glosa: string; monto: number }[];
+  duplicados: number;        // movimientos repetidos (misma fecha y monto) en el mes
+}
+
+const r0 = (n: number) => Math.round(n || 0);
+const sumaMes = (p: string) => (d: string) => String(d || '').slice(0, 7) === p;
+
+export function diagnosticarConciliacion(p: {
+  recs: { period: string; bankInitialBalance?: number; bankFinalBalance?: number; lines?: BankStatementLine[] }[];
+  lineas: (BankStatementLine & { period?: string })[];
+  movLibros: any[];          // allBankVouchers de la pantalla
+  vouchers: Voucher[];
+  cuenta: { id: string; code?: string };
+  hasta: string;             // AAAA-MM
+}): FilaDiagnostico[] {
+  const periodosCartola = p.lineas.map(l => String(l.date || l.period || '').slice(0, 7)).filter(x => /^\d{4}-\d{2}$/.test(x));
+  const periodosRec = p.recs.map(r => r.period);
+  const desde = [...periodosCartola, ...periodosRec].filter(x => x <= p.hasta).sort()[0];
+  if (!desde) return [];
+  const meses: string[] = [];
+  for (let [y, m] = desde.split('-').map(Number); `${y}-${String(m).padStart(2, '0')}` <= p.hasta; m === 12 ? (y++, m = 1) : m++) meses.push(`${y}-${String(m).padStart(2, '0')}`);
+
+  const esCuenta = (l: any) => l.accountId === p.cuenta.id || (p.cuenta.code && l.accountCode === p.cuenta.code);
+  const saldoLibro = (per: string) => {
+    let s = 0;
+    comprobantesVigentes(p.vouchers, finDeMes(per)).forEach(v => {
+      if (v.status === 'Anulado') return;
+      if ((v.period || String(v.date || '').slice(0, 7)) > per) return;
+      v.lines.forEach(l => { if (esCuenta(l)) s += (l.debit || 0) - (l.credit || 0); });
+    });
+    return r0(s);
+  };
+
+  const filas: FilaDiagnostico[] = [];
+  let prev: FilaDiagnostico | null = null;
+  for (const per of meses) {
+    const rec = p.recs.find(r => r.period === per);
+    const lin = p.lineas.filter(l => sumaMes(per)(l.date || l.period || ''));
+    const cargos = r0(lin.reduce((s, l) => s + (l.charge || 0), 0));
+    const abonos = r0(lin.reduce((s, l) => s + (l.deposit || 0), 0));
+    const cartolaInicial = r0(rec?.bankInitialBalance ?? prev?.cartolaFinal ?? 0);
+    const cartolaFinal = r0(rec?.bankFinalBalance ?? (cartolaInicial + abonos - cargos));
+    let libroDebe = 0, libroHaber = 0;
+    p.vouchers.forEach(v => {
+      if (v.status === 'Anulado' || (v.period || String(v.date || '').slice(0, 7)) !== per) return;
+      v.lines.forEach(l => { if (esCuenta(l)) { libroDebe += l.debit || 0; libroHaber += l.credit || 0; } });
+    });
+    const libroSaldo = saldoLibro(per);
+    const m = calculateReconciliationMath(p.lineas, p.movLibros, cartolaInicial, cartolaFinal, libroSaldo, per) as any;
+    const diferencia = r0(m.difference);
+    const vistos = new Map<string, number>();
+    lin.forEach(l => { const k = `${l.date}|${r0(l.charge || 0)}|${r0(l.deposit || 0)}`; vistos.set(k, (vistos.get(k) || 0) + 1); });
+    const fila: FilaDiagnostico = {
+      periodo: per, tieneCartola: !!rec || lin.length > 0,
+      cartolaInicial, cargos, abonos, cartolaFinal,
+      saltoSaldo: prev ? cartolaInicial - prev.cartolaFinal : 0,
+      descuadreMovs: cartolaInicial + abonos - cargos - cartolaFinal,
+      libroDebe: r0(libroDebe), libroHaber: r0(libroHaber), libroSaldo,
+      diferencia, cambio: prev ? diferencia - prev.diferencia : diferencia,
+      pendCartola: lin.filter(l => l.matchedStatus !== 'Conciliado' && l.matchedStatus !== 'No_Corresponde').length,
+      lineasApertura: lin.filter(l => /apertura|saldo\s+(inicial|anterior)/i.test(l.description || ''))
+        .map(l => ({ fecha: l.date, glosa: l.description || '', monto: r0((l.deposit || 0) - (l.charge || 0)) })),
+      duplicados: [...vistos.values()].reduce((s, n) => s + (n > 1 ? n - 1 : 0), 0),
+    };
+    filas.push(fila);
+    prev = fila;
+  }
+  return filas;
+}
+
+/** Conclusiones en palabras simples, a partir de las filas. */
+export function conclusionesDiagnostico(f: FilaDiagnostico[]): string[] {
+  const out: string[] = [];
+  const pesos = (n: number) => `$${Math.abs(n).toLocaleString('es-CL')}`;
+  const mes = (per: string) => `${per.slice(5, 7)}/${per.slice(0, 4)}`;
+  const primero = f.find(x => Math.abs(x.diferencia) > 1);
+  if (!primero) { out.push('La conciliación cuadra en todos los meses revisados.'); return out; }
+  out.push(`El descuadre aparece por primera vez en ${mes(primero.periodo)}: ${pesos(primero.diferencia)}.`);
+  f.filter(x => Math.abs(x.cambio) > 1 && x !== primero).forEach(x => out.push(`En ${mes(x.periodo)} el descuadre cambia en ${x.cambio > 0 ? '+' : '-'}${pesos(x.cambio)}.`));
+  f.filter(x => Math.abs(x.saltoSaldo) > 1).forEach(x => out.push(`${mes(x.periodo)}: el saldo inicial de la cartola no es igual al saldo final del mes anterior (diferencia ${pesos(x.saltoSaldo)}). Revisa el saldo inicial de ese mes.`));
+  f.filter(x => Math.abs(x.descuadreMovs) > 1).forEach(x => out.push(`${mes(x.periodo)}: el saldo final escrito no cuadra con el inicial más los movimientos (diferencia ${pesos(x.descuadreMovs)}). Puede faltar o sobrar un movimiento de la cartola.`));
+  f.forEach(x => x.lineasApertura.forEach(a => out.push(`${mes(x.periodo)}: la cartola tiene un movimiento "${a.glosa}" por ${pesos(a.monto)}. Un saldo de apertura no es un movimiento del banco: si además está como saldo inicial, se cuenta dos veces.`)));
+  f.filter(x => x.duplicados > 0).forEach(x => out.push(`${mes(x.periodo)}: ${x.duplicados} movimiento(s) repetido(s) (misma fecha y monto). Revísalos con el filtro "Posibles Duplicados".`));
+  f.filter(x => x.tieneCartola && x.cartolaFinal === x.cartolaInicial && x.cargos === 0 && x.abonos === 0).forEach(x => out.push(`${mes(x.periodo)}: no tiene movimientos de cartola cargados.`));
+  return out;
+}

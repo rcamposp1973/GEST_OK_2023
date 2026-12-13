@@ -196,6 +196,10 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 - RCV compras: algunas facturas quedaban con "Otros imp. (sin detalle)" igual al IVA. Era un IVA repetido, que una corrección antigua pasaba a otros impuestos aunque el total del SII ya cuadraba con neto + IVA + exento. Con eso el asiento no cuadraba y el sistema, con razón, no lo generaba. Ahora manda el total del SII: si el documento no trae detalle de otros impuestos y el monto informado no calza con el total, se usa la diferencia contra el total (cero si ya cuadra). Al cargar el RCV, ese IVA repetido ya no se convierte en otro impuesto.
 
+## 1.63.0 — 13/12/2026
+
+- Conciliación bancaria: botón "Diagnóstico mes a mes". Muestra, desde la primera cartola hasta el mes elegido, el saldo inicial y final de la cartola, abonos, cargos, salto de saldo contra el mes anterior, movimientos del mayor, saldo del mayor, pendientes y el descuadre de cada mes. Marca en rojo los meses donde el descuadre cambia y explica en palabras qué revisar: saltos de saldo inicial, saldo final que no cuadra con los movimientos, líneas "APERTURA" o "SALDO INICIAL" cargadas como movimiento del banco, duplicados y meses sin cartola. Solo lee: no cambia nada.
+
 ---
 
 ## 1.42.2 — 2026-12-05

@@ -228,6 +228,10 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Cartola: una carga podía guardar filas mal leídas, con montos o títulos ("MONTO", "-201.057") en la columna de fecha. Ahora "Importar CSV / Pegar texto" y "Importar cartola Excel" solo cargan filas con fecha real (años 2000 a 2100). En el pegado, la coma ya no se usa como separador si la línea trae punto y coma o tabulación. Si más del 20% de las filas no trae fecha válida, no se carga nada y se explica por qué.
 - Para limpiar lo que ya quedó mal: Conciliación › Diagnóstico mes a mes muestra "La cartola tiene N movimiento(s) con fecha inválida" › "Quitar movimientos con fecha inválida". Quita esas filas, sin tocar las conciliadas, y recalcula los saldos.
 
+## 1.65.3 — 13/12/2026
+
+- Conciliación › Diagnóstico mes a mes: con una cartola de período inválido (creada por la carga mal leída) el diagnóstico entraba en un ciclo sin fin y la página se caía. Ahora ignora esos períodos, recorre como máximo 10 años y, si algo falla, lo informa en pantalla en vez de caerse. El botón "Quitar movimientos con fecha inválida" queda disponible igual.
+
 ---
 
 ## 1.42.2 — 2026-12-05

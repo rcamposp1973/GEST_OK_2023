@@ -1673,6 +1673,7 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const res: any = parseBankCartola(m as any, '2026-05', 'AUTO', []);
     ok('Cartola Excel: filas con montos o títulos en la columna de fecha no se cargan', res.newLines.length === 1 && res.newLines[0].date === '2026-05-12');
   }
+  ok('Diagnóstico conciliación: una cartola con período inválido no cuelga el diagnóstico', diagnosticarConciliacion({ recs: [{ period: '-201.05' } as any, { period: '2026-05', bankInitialBalance: 0, bankFinalBalance: 0 }], lineas: [], movLibros: [], vouchers: [], cuenta: { id: 'B' }, hasta: '2026-05' }).length === 1);
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

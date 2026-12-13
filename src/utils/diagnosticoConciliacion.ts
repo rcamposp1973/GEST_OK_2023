@@ -33,11 +33,12 @@ export function diagnosticarConciliacion(p: {
   hasta: string;             // AAAA-MM
 }): FilaDiagnostico[] {
   const periodosCartola = p.lineas.map(l => String(l.date || l.period || '').slice(0, 7)).filter(x => /^\d{4}-\d{2}$/.test(x));
-  const periodosRec = p.recs.map(r => r.period);
-  const desde = [...periodosCartola, ...periodosRec].filter(x => x <= p.hasta).sort()[0];
-  if (!desde) return [];
+  const periodosRec = p.recs.map(r => String(r.period || '')).filter(x => /^\d{4}-\d{2}$/.test(x));
+  const desde = [...periodosCartola, ...periodosRec].filter(x => x >= '2000-01' && x <= p.hasta).sort()[0];
+  if (!desde || !/^\d{4}-\d{2}$/.test(p.hasta)) return [];
   const meses: string[] = [];
-  for (let [y, m] = desde.split('-').map(Number); `${y}-${String(m).padStart(2, '0')}` <= p.hasta; m === 12 ? (y++, m = 1) : m++) meses.push(`${y}-${String(m).padStart(2, '0')}`);
+  // Máximo 10 años de meses: nunca un ciclo sin fin, aunque lleguen datos raros
+  for (let [y, m] = desde.split('-').map(Number), n = 0; n < 120 && `${y}-${String(m).padStart(2, '0')}` <= p.hasta; n++, m === 12 ? (y++, m = 1) : m++) meses.push(`${y}-${String(m).padStart(2, '0')}`);
 
   const esCuenta = (l: any) => l.accountId === p.cuenta.id || (p.cuenta.code && l.accountCode === p.cuenta.code);
   const saldoLibro = (per: string) => {

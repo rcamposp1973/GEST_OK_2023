@@ -579,11 +579,16 @@ export default function ConciliacionBancariaView({
   // Diagnóstico mes a mes (solo se calcula con la ventana abierta)
   const diagnostico = useMemo(() => {
     if (!diagAbierto || !selectedBankAccount) return null;
-    const filas = diagnosticarConciliacion({
-      recs: savedReconciliations.filter(r => r.bankAccountId === selectedBankAccountId),
-      lineas: allStatementLines, movLibros: allBankVouchers, vouchers, cuenta: selectedBankAccount, hasta: selectedPeriod,
-    });
-    return { filas, conclusiones: conclusionesDiagnostico(filas) };
+    try {
+      const filas = diagnosticarConciliacion({
+        recs: savedReconciliations.filter(r => r.bankAccountId === selectedBankAccountId),
+        lineas: allStatementLines.filter(l => /^\d{4}-\d{2}-\d{2}$/.test(String(l.date || ''))), movLibros: allBankVouchers, vouchers, cuenta: selectedBankAccount, hasta: selectedPeriod,
+      });
+      return { filas, conclusiones: conclusionesDiagnostico(filas) };
+    } catch (e: any) {
+      console.error('Diagnóstico mes a mes:', e);
+      return { filas: [], conclusiones: [`No se pudo completar el diagnóstico (${e?.message || e}). Primero quita los movimientos con fecha inválida.`] };
+    }
   }, [diagAbierto, selectedBankAccount, savedReconciliations, selectedBankAccountId, allStatementLines, allBankVouchers, vouchers, selectedPeriod]);
 
   // Movimientos de cartola pendientes al cierre del mes elegido: por FECHA del movimiento (no por la cartola donde

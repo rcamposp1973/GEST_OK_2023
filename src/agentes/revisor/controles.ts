@@ -363,4 +363,21 @@ const cajaNegativa: Habilidad = {
   },
 };
 
-export const CONTROLES_REVISOR: Habilidad[] = [cuadratura, rcvPendiente, ivaLibros, ivaF29, bancoMayor, cajaNegativa, remuneraciones, ret1887, ret1879, rubros, compuestos, variaciones];
+
+// 13 · Comprobantes con fecha de un mes y período de otro -------------------------------------------------------
+const periodoFecha: Habilidad = {
+  id: 'comprobantes.periodo_fecha', version: 1, agente: 'revisor', nombre: 'Fecha y período del mismo mes',
+  descripcion: 'Todo comprobante debe tener la fecha dentro de su período. Uno con fecha de mayo y período de abril se cuenta en abril en la contabilidad y en mayo en el banco, y descuadra la conciliación y los informes por mes.',
+  ejecutar(c) {
+    const malos = c.vouchers.filter((v: any) => v.status !== 'Anulado' && v.period && /^\d{4}-\d{2}-\d{2}/.test(String(v.date || '')) && String(v.date).slice(0, 7) !== v.period
+      && (v.period === c.periodo || String(v.date).slice(0, 7) === c.periodo));
+    if (!malos.length) return [{ ...base(periodoFecha, 'ok', c), estado: 'OK', titulo: 'Fechas y períodos coinciden', detalle: 'Todos los comprobantes del mes tienen la fecha dentro de su período.', cifras: [], evidencia: [], devolverA: 'revisor', modulo: 'libroDiario' }];
+    return [{ ...base(periodoFecha, 'malos', c), estado: 'DIFERENCIA', titulo: `${malos.length} comprobante(s) con fecha y período de meses distintos`,
+      detalle: 'Corrígelos en Conciliación Bancaria › Diagnóstico mes a mes › "Revisar y corregir": pasan al período de su fecha, sin cambiar montos ni cuentas.',
+      cifras: [{ cantidad: true, etiqueta: 'Comprobantes', valor: malos.length, fuente: 'Libro diario' }],
+      evidencia: malos.slice(0, 20).map((v: any) => ({ tipo: 'COMPROBANTE' as const, ref: `N° ${v.voucherNumber}: fecha ${String(v.date).slice(0, 10).split('-').reverse().join('/')}, período ${String(v.period).slice(5, 7)}/${String(v.period).slice(0, 4)}`, modulo: 'libroDiario' })),
+      devolverA: 'registro', modulo: 'conciliacionBancaria' }];
+  },
+};
+
+export const CONTROLES_REVISOR: Habilidad[] = [cuadratura, periodoFecha, rcvPendiente, ivaLibros, ivaF29, bancoMayor, cajaNegativa, remuneraciones, ret1887, ret1879, rubros, compuestos, variaciones];

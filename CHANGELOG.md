@@ -210,6 +210,13 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Conciliación › Informe de partidas pendientes: los movimientos de cartola pendientes se toman por la fecha del movimiento, al cierre del mes elegido, igual que el cálculo del descuadre. Antes salían todos los pendientes guardados en la cartola del mes, y aparecían movimientos de mayo en el informe de abril.
 - Diagnóstico mes a mes, nuevos avisos: comprobantes descuadrados que tocan el banco (el Balance los excluye y la conciliación no, por eso los saldos no coinciden), comprobantes del banco con período de un mes y fecha de otro, y movimientos guardados en la cartola de un mes con fecha de otro mes.
 
+## 1.65.0 — 13/12/2026
+
+- Regla nueva de Finanzas: la fecha y el período de un comprobante deben ser del mismo mes. Ya no se puede grabar ni modificar un comprobante con fecha de mayo y período de abril (antes se permitía).
+- Herramienta para corregir los que ya existen: Conciliación Bancaria › Diagnóstico mes a mes muestra arriba "N comprobante(s) de la empresa tienen fecha de un mes y período de otro" › "Revisar y corregir". Lista los de toda la empresa y los pasa al período de su fecha, sin cambiar montos ni cuentas. Respeta los meses cerrados y vuelve a validar cada comprobante con las reglas de Finanzas; si uno no cumple (por ejemplo, está descuadrado), se informa y los demás se corrigen igual.
+- Revisor, nueva habilidad "Fecha y período del mismo mes".
+- Diagnóstico mes a mes: oculta los meses sin cartola y sin movimientos del banco.
+
 ---
 
 ## 1.42.2 — 2026-12-05

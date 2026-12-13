@@ -135,6 +135,7 @@ import { HABILIDADES as HAB_TODAS } from '../src/agentes/equipo';
 import { buscarModulos } from '../src/agentes/nucleo/modulosGestOk';
 import { glosaComprobante, conceptoAuxiliar } from '../src/utils/glosaComprobante';
 import { diagnosticarConciliacion, conclusionesDiagnostico } from '../src/utils/diagnosticoConciliacion';
+import { validarComprobante as validarCC } from '../src/utils/capaContable';
 import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
 {
   // Agentes congelados (utils/agentesCongelados): nadie los usa ni los asigna, ni siquiera el super admin.
@@ -1654,6 +1655,13 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const c2 = conclusionesDiagnostico(f2);
     ok('Diagnóstico conciliación: comprobante descuadrado que toca el banco y fecha de otro mes', f2[0].descuadrados.length === 1 && f2[0].fechaFueraDePeriodo.length === 1 && c2.some(x => /descuadrado/.test(x)) && c2.some(x => /fecha de otro mes/.test(x)));
     ok('Diagnóstico conciliación: avisa la línea APERTURA en la cartola', f[0].lineasApertura.length === 1 && c.some(x => /APERTURA/.test(x)));
+  }
+  {
+    const plan = [{ id: 'A', code: '1', name: 'A', isImputable: true }, { id: 'B', code: '2', name: 'B', isImputable: true }] as any;
+    const lin = [{ accountId: 'A', debit: 100, credit: 0 }, { accountId: 'B', debit: 0, credit: 100 }] as any;
+    const e1 = validarCC({ date: '2026-05-04', period: '2026-04', gloss: 'x', lines: lin }, plan, () => null);
+    const e2 = validarCC({ date: '2026-05-04', period: '2026-05', gloss: 'x', lines: lin }, plan, () => null);
+    ok('Comprobante: fecha y período de meses distintos se rechaza', e1.some(x => /mismo mes/.test(x)) && !e2.some(x => /mismo mes/.test(x)));
   }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');

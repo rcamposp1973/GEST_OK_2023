@@ -55,9 +55,10 @@ export function validarComprobante(
     const m = periodoCerrado(fecha.slice(0, 7));
     if (m) errores.push(m);
   }
-  if (v.period && v.period !== fecha.slice(0, 7)) {
-    const m = periodoCerrado(v.period);
-    if (m && !errores.includes(m)) errores.push(m);
+  if (v.period && /^\d{4}-\d{2}-\d{2}$/.test(fecha) && v.period !== fecha.slice(0, 7)) {
+    // Regla: la fecha y el período del comprobante son del mismo mes. Un comprobante con fecha de mayo y período
+    // de abril se cuenta en abril en la contabilidad y en mayo en el banco: descuadra la conciliación.
+    errores.push(`La fecha (${fecha.split('-').reverse().join('/')}) y el período (${v.period.slice(5, 7)}/${v.period.slice(0, 4)}) del comprobante deben ser del mismo mes.`);
   }
   if (!String(v.gloss || '').trim()) errores.push('El comprobante necesita una glosa.');
   const lineas = (v.lines || []).filter(l => (Number(l.debit) || 0) !== 0 || (Number(l.credit) || 0) !== 0);

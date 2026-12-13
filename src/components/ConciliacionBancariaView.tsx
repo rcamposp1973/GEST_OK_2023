@@ -81,6 +81,7 @@ import { AGENTES_CONGELADOS } from '../utils/agentesCongelados';
 import { parseChileanNumber } from '../utils/bankCartolaParser';
 import { comprobantesVigentes, finDeMes } from '../utils/analisisCuenta';
 import { diagnosticarConciliacion, conclusionesDiagnostico } from '../utils/diagnosticoConciliacion';
+import CorregirPeriodosModal, { comprobantesPeriodoDistinto } from './CorregirPeriodosModal';
 
 const MONTH_NAMES: { [key: string]: string } = {
   '01': 'Enero',
@@ -168,6 +169,7 @@ export default function ConciliacionBancariaView({
   const [notes, setNotes] = useState<string>('');
   const [savedReconciliations, setSavedReconciliations] = useState<BankReconciliation[]>([]);
   const [diagAbierto, setDiagAbierto] = useState(false);
+  const [corregirPeriodosAbierto, setCorregirPeriodosAbierto] = useState(false);
   const [cartolaViewMode, setCartolaViewMode] = useState<'MES_ACTUAL' | 'CARTOLA_HISTORICA_UNIDA'>('MES_ACTUAL');
 
   // Auto-Save Status Tracking
@@ -4475,6 +4477,7 @@ export default function ConciliacionBancariaView({
         onSave={guardarConfig}
       />
 
+      <CorregirPeriodosModal isOpen={corregirPeriodosAbierto} onClose={() => setCorregirPeriodosAbierto(false)} studyId={studyId} companyId={company.id} vouchers={vouchers} />
       {diagAbierto && (
         <div className="fixed inset-0 z-[80] bg-slate-900/50 flex items-center justify-center p-3" onClick={() => setDiagAbierto(false)}>
           <div className="bg-white rounded-2xl w-full max-w-6xl max-h-[90vh] overflow-y-auto p-5 space-y-4" onClick={e => e.stopPropagation()}>
@@ -4487,6 +4490,12 @@ export default function ConciliacionBancariaView({
             </div>
             {diagnostico && (
               <>
+                {(() => { const n = comprobantesPeriodoDistinto(vouchers).length; return n > 0 ? (
+                  <div className="border border-rose-300 bg-rose-50 rounded-xl p-3 text-xs flex items-center justify-between gap-2">
+                    <p className="text-rose-900"><span className="font-bold">{n} comprobante(s) de la empresa tienen fecha de un mes y período de otro.</span> Hay que corregirlos primero: descuadran la conciliación y los informes por mes.</p>
+                    <button type="button" onClick={() => setCorregirPeriodosAbierto(true)} className="shrink-0 px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold">Revisar y corregir</button>
+                  </div>
+                ) : null; })()}
                 <div className="border border-amber-200 bg-amber-50 rounded-xl p-3 text-xs space-y-1">
                   <p className="font-bold text-amber-900">Qué encontré</p>
                   <ul className="list-disc pl-4 space-y-0.5 text-slate-800">{diagnostico.conclusiones.map((c, i) => <li key={i}>{c}</li>)}</ul>
@@ -4499,7 +4508,7 @@ export default function ConciliacionBancariaView({
                       </tr>
                     </thead>
                     <tbody>
-                      {diagnostico.filas.map(f => {
+                      {diagnostico.filas.filter(f => f.tieneCartola || f.libroDebe || f.libroHaber || Math.abs(f.diferencia) > 1).map(f => {
                         const $ = (n: number) => n ? `$${n.toLocaleString('es-CL')}` : '-';
                         return (
                           <tr key={f.periodo} className={`border-t border-slate-100 ${Math.abs(f.cambio) > 1 ? 'bg-rose-50' : ''}`}>

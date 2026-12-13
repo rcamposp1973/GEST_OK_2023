@@ -117,6 +117,6 @@ export function conclusionesDiagnostico(f: FilaDiagnostico[]): string[] {
   f.filter(x => x.descuadrados.length).forEach(x => out.push(`${mes(x.periodo)}: ${x.descuadrados.length} comprobante(s) descuadrado(s) tocan el banco (N° ${x.descuadrados.map(d => d.numero).join(', ')}; efecto ${pesos(x.descuadrados.reduce((s, d) => s + d.efecto, 0))}). El Balance los excluye y la conciliación no: por eso sus saldos del banco no coinciden. Hay que corregirlos.`));
   f.filter(x => x.fechaFueraDePeriodo.length).forEach(x => out.push(`${mes(x.periodo)}: ${x.fechaFueraDePeriodo.length} comprobante(s) del banco con período ${mes(x.periodo)} pero fecha de otro mes (ej.: N° ${x.fechaFueraDePeriodo.slice(0, 5).map(d => `${d.numero} del ${d.fecha.split('-').reverse().join('/')}`).join(', ')}). En la conciliación de ${mes(x.periodo)} aparecen como pendientes aunque el banco los muestre al mes siguiente.`));
   f.filter(x => x.lineasEnOtroMes > 0).forEach(x => out.push(`${mes(x.periodo)}: la cartola guardada de este mes tiene ${x.lineasEnOtroMes} movimiento(s) con fecha de otro mes.`));
-  f.filter(x => x.tieneCartola && x.cartolaFinal === x.cartolaInicial && x.cargos === 0 && x.abonos === 0).forEach(x => out.push(`${mes(x.periodo)}: no tiene movimientos de cartola cargados.`));
+  f.filter(x => x.tieneCartola && x.cartolaFinal === x.cartolaInicial && x.cargos === 0 && x.abonos === 0 && x.lineasEnOtroMes === 0).forEach(x => out.push(`${mes(x.periodo)}: no tiene movimientos de cartola cargados.`));
   return out;
 }

@@ -6,7 +6,7 @@
 //   2. le da el número correlativo con el contador único de la empresa (si el área no reservó uno del mismo contador);
 //   3. lo graba, y en la MISMA operación anula los comprobantes que reemplaza (recontabilizar) y marca los documentos
 //      del área que quedan enlazados (p. ej. el documento del RCV). O se hace todo, o no se hace nada.
-import { collection, doc, getDoc, getDocs, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, updateDoc, writeBatch } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import type { ChartOfAccount, FiscalPeriodYear, Voucher } from '../types';
 import { getNextVoucherNumber, reserveVoucherNumberBatch } from '../utils/voucherCounter';
@@ -199,6 +199,34 @@ export async function actualizarAsiento(ctx: ContextoFinanzas, id: string, cambi
   auditar(ctx, 'MODIFICAR', `Finanzas validó la modificación del comprobante N° ${actual.voucherNumber}.`, { voucherId: id, numero: actual.voucherNumber });
 }
 
+/**
+ * Deja como "Pendiente" los movimientos de cartola conciliados con comprobantes que se eliminan o anulan.
+ * Así la conciliación nunca queda amarrada a un comprobante que ya no está (eso descuadra la conciliación).
+ */
+export async function liberarConciliaciones(ctx: ContextoFinanzas, ids: string[]): Promise<number> {
+  if (!ids.length) return 0;
+  const companyRef = doc(db, 'studies', ctx.studyId, 'companies', ctx.companyId);
+  const fuera = new Set(ids);
+  let liberadas = 0;
+  try {
+    const recs = await getDocs(collection(companyRef, 'bankReconciliations'));
+    for (const r of recs.docs) {
+      const lines: any[] = (r.data() as any).lines || [];
+      if (!lines.some(l => l.matchedVoucherId && fuera.has(l.matchedVoucherId))) continue;
+      const nuevas = lines.map(l => {
+        if (!l.matchedVoucherId || !fuera.has(l.matchedVoucherId)) return l;
+        liberadas++;
+        const x: any = { ...l, matchedStatus: 'Pendiente' };
+        delete x.matchedVoucherId; delete x.matchedVoucherNumber; delete x.matchedVoucherPeriod;
+        return x;
+      });
+      await updateDoc(doc(companyRef, 'bankReconciliations', r.id), { lines: JSON.parse(JSON.stringify(nuevas, (_k, v) => (v === undefined ? null : v))) });
+    }
+    if (liberadas) auditar(ctx, 'MODIFICAR', `Finanzas dejó pendientes ${liberadas} movimiento(s) de cartola conciliados con comprobantes eliminados o anulados.`, { voucherIds: ids });
+  } catch (e) { console.warn('No se pudo liberar la conciliación bancaria:', e); }
+  return liberadas;
+}
+
 /** Anula un comprobante (queda en el libro como Anulado, con su motivo). Su período debe estar abierto. */
 export async function anularAsiento(ctx: ContextoFinanzas, id: string, motivo: string): Promise<void> {
   const companyRef = doc(db, 'studies', ctx.studyId, 'companies', ctx.companyId);
@@ -215,6 +243,7 @@ export async function anularAsiento(ctx: ContextoFinanzas, id: string, motivo: s
   lote.update(doc(companyRef, 'vouchers', id), { status: 'Anulado', anuladoAt: ahora, anuladoReason: motivo, lastModifiedBy: usuario, lastModifiedAt: ahora });
   await lote.commit();
   auditar(ctx, 'ANULAR', `Finanzas anuló el comprobante N° ${v.voucherNumber}: ${motivo}`, { voucherId: id, numero: v.voucherNumber, motivo });
+  await liberarConciliaciones(ctx, [id]);
 }
 
 /** Anula varios comprobantes en una sola operación (todos o ninguno). Sus períodos deben estar abiertos. */
@@ -239,6 +268,7 @@ export async function anularAsientos(ctx: ContextoFinanzas, ids: string[], motiv
   for (const x of vivos) lote.update(doc(companyRef, 'vouchers', x.id), { status: 'Anulado', anuladoAt: ahora, anuladoReason: motivo, lastModifiedBy: usuario, lastModifiedAt: ahora });
   await lote.commit();
   if (vivos.length) auditar(ctx, 'ANULAR', `Finanzas anuló los comprobantes N° ${vivos.map(x => x.numero).join(', ')}: ${motivo}`, { voucherIds: vivos.map(x => x.id), numeros: vivos.map(x => x.numero), motivo });
+  await liberarConciliaciones(ctx, vivos.map(x => x.id));
   return vivos.map(x => x.numero);
 }
 
@@ -272,6 +302,7 @@ export async function eliminarAsientos(ctx: ContextoFinanzas, ids: string[]): Pr
     await lote.commit();
   }
   if (existentes.length) auditar(ctx, 'ELIMINAR', `Finanzas eliminó ${existentes.length} comprobante(s) (con respaldo previo).`, { voucherIds: existentes });
+  await liberarConciliaciones(ctx, existentes);
 }
 
 /**

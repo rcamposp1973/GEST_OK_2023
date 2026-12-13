@@ -236,6 +236,12 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 - Diagnóstico mes a mes: nuevo recuadro "Qué explica el descuadre de MM/AAAA" para el primer mes donde aparece o cambia el descuadre. Lista movimientos de cartola conciliados con un comprobante que no existe o está anulado, conciliaciones donde el monto de la cartola no es igual al del banco en el comprobante, comprobantes conciliados con varios movimientos que no suman lo mismo, y partidas pendientes por el mismo monto del descuadre. Indica si esas diferencias explican todo el descuadre.
 
+## 1.66.1 — 13/12/2026
+
+- Al eliminar o anular un comprobante desde cualquier parte del sistema (libro diario, RCV, cobranza, nóminas, centralizaciones, cierre), Finanzas deja como "Pendiente" los movimientos de cartola conciliados con él. Antes algunos caminos no lo hacían y la conciliación quedaba amarrada a un comprobante que ya no existía, lo que la descuadraba.
+- Diagnóstico mes a mes: si hay movimientos conciliados con comprobantes eliminados o anulados, lo muestra arriba con el botón "Dejarlos pendientes" para volver a conciliarlos.
+- El borrado individual de un comprobante ya advertía si estaba conciliado; eso se mantiene.
+
 ---
 
 ## 1.42.2 — 2026-12-05

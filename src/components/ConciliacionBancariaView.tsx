@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { registrarAsiento } from '../servicios/finanzas';
+import { registrarAsiento, liberarConciliaciones } from '../servicios/finanzas';
 import { asegurarEnMaestro } from '../servicios/maestroRut';
 import { InputNumeroEvento } from './ui/NumeroCL';
 import { getNextVoucherNumber, reserveVoucherNumberBatch } from '../utils/voucherCounter';
@@ -956,6 +956,24 @@ export default function ConciliacionBancariaView({
     const lineas = recs.reduce((s, r) => s + (!/^\d{4}-\d{2}$/.test(String(r.period || '')) ? (r.lines || []).length : (r.lines || []).filter(l => !fechaLineaValida(l)).length), 0);
     return { lineas, cartolas: recs };
   }, [savedReconciliations, selectedBankAccount, selectedBankAccountId]);
+  // Movimientos conciliados con comprobantes que ya no existen o están anulados
+  const conciliadosHuerfanos = useMemo(() => {
+    const vivos = new Set(vouchers.filter(v => v.status !== 'Anulado').map(v => v.id));
+    const ids = new Set<string>();
+    let lineas = 0;
+    savedReconciliations.filter(r => isMatchingBankReconciliation(r, selectedBankAccount, selectedBankAccountId)).forEach(r => (r.lines || []).forEach(l => {
+      if (l.matchedStatus === 'Conciliado' && l.matchedVoucherId && !vivos.has(l.matchedVoucherId)) { ids.add(l.matchedVoucherId); lineas++; }
+    }));
+    return { ids: [...ids], lineas };
+  }, [vouchers, savedReconciliations, selectedBankAccount, selectedBankAccountId]);
+  const handleLiberarHuerfanos = async () => {
+    if (!conciliadosHuerfanos.lineas) return;
+    if (!window.confirm(`${conciliadosHuerfanos.lineas} movimiento(s) de cartola están conciliados con comprobantes eliminados o anulados. Quedarán como "Pendiente" para volver a conciliarlos. ¿Continuar?`)) return;
+    const n = await liberarConciliaciones({ studyId, companyId: company.id }, conciliadosHuerfanos.ids);
+    await fetchReconciliations();
+    notify.success(`${n} movimiento(s) quedaron pendientes para volver a conciliar.`, 'Conciliación corregida');
+  };
+
   const handleQuitarFechasInvalidas = async () => {
     const { cartolas, lineas } = cartolasConFechaInvalida;
     if (!lineas) return;
@@ -4547,6 +4565,12 @@ export default function ConciliacionBancariaView({
             </div>
             {diagnostico && (
               <>
+                {conciliadosHuerfanos.lineas > 0 && (
+                  <div className="border border-rose-300 bg-rose-50 rounded-xl p-3 text-xs flex items-center justify-between gap-2">
+                    <p className="text-rose-900"><span className="font-bold">{conciliadosHuerfanos.lineas} movimiento(s) de cartola están conciliados con comprobantes eliminados o anulados.</span> Eso descuadra la conciliación.</p>
+                    <button type="button" onClick={handleLiberarHuerfanos} className="shrink-0 px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold">Dejarlos pendientes</button>
+                  </div>
+                )}
                 {cartolasConFechaInvalida.lineas > 0 && (
                   <div className="border border-rose-300 bg-rose-50 rounded-xl p-3 text-xs flex items-center justify-between gap-2">
                     <p className="text-rose-900"><span className="font-bold">La cartola tiene {cartolasConFechaInvalida.lineas} movimiento(s) con fecha inválida</span> (filas mal leídas en una carga: títulos, montos en la columna de fecha). Hay que quitarlos primero.</p>

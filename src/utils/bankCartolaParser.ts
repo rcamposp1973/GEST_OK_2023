@@ -325,6 +325,11 @@ export function parseBankCartola(
     }
 
     const date = normalizeDate(rawDate, selectedPeriod);
+    // La fecha leída tiene que ser real (año 2000–2100). Montos o textos en la columna de fecha no son movimientos.
+    if (rawDate) {
+      const y = Number(date.slice(0, 4));
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || y < 2000 || y > 2100 || isNaN(Date.parse(date)) || /^-/.test(String(rawDate).trim())) continue;
+    }
     const description = String(rawDesc || 'MOVIMIENTO BANCARIO').trim().replace(/\s+/g, ' ');
     
     // Ignore rows where description is header-like or section title

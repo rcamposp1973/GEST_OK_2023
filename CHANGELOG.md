@@ -223,6 +223,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Diagnóstico mes a mes: avisa repetidos solo si el mes no cuadra (saldo inicial + movimientos ≠ saldo final).
 - Diagnóstico mes a mes: la APERTURA cargada como movimiento es correcta cuando la contabilidad nace ese mes (saldo inicial en cero); solo se avisa si además hay saldo inicial, porque se contaría dos veces.
 
+## 1.65.2 — 13/12/2026
+
+- Cartola: una carga podía guardar filas mal leídas, con montos o títulos ("MONTO", "-201.057") en la columna de fecha. Ahora "Importar CSV / Pegar texto" y "Importar cartola Excel" solo cargan filas con fecha real (años 2000 a 2100). En el pegado, la coma ya no se usa como separador si la línea trae punto y coma o tabulación. Si más del 20% de las filas no trae fecha válida, no se carga nada y se explica por qué.
+- Para limpiar lo que ya quedó mal: Conciliación › Diagnóstico mes a mes muestra "La cartola tiene N movimiento(s) con fecha inválida" › "Quitar movimientos con fecha inválida". Quita esas filas, sin tocar las conciliadas, y recalcula los saldos.
+
 ---
 
 ## 1.42.2 — 2026-12-05

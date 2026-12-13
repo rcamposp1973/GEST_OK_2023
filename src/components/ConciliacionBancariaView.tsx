@@ -8,7 +8,7 @@ import ConciliacionOpcionesModal, { ConciliacionConfig, CONFIG_CONCILIACION_POR_
 import { computeOpenItems, getAccountKind, type OpenAccountItem } from '../utils/openAccountItems';
 import { calzarFacturas, formatFriendlyDocumentRef, buscarCuentaRedondeo, proponerCuentaRedondeo, type CalceResult } from '../utils/docCalce';
 import { db, auth } from '../lib/firebase';
-import { collection, getDocs, getDoc, addDoc, doc, setDoc, updateDoc, query, where } from 'firebase/firestore';
+import { collection, getDocs, getDoc, addDoc, doc, setDoc, updateDoc, deleteDoc, query, where } from 'firebase/firestore';
 import {
   Company,
   ChartOfAccount,
@@ -939,6 +939,40 @@ export default function ConciliacionBancariaView({
 
   // Limpia movimientos duplicados de la cartola (misma fecha y monto, p. ej. por haber cargado una provisoria y luego la definitiva).
   // Conserva siempre los conciliados; solo elimina movimientos PENDIENTES repetidos.
+  // Movimientos con fecha inválida (de cargas con columnas mal leídas): se quitan los pendientes y se recalculan saldos.
+  const fechaLineaValida = (l: BankStatementLine) => { const d = String(l.date || ''); const y = Number(d.slice(0, 4)); return /^\d{4}-\d{2}-\d{2}$/.test(d) && y >= 2000 && y <= 2100 && !isNaN(Date.parse(d)); };
+  const cartolasConFechaInvalida = useMemo(() => {
+    if (!selectedBankAccount) return { lineas: 0, cartolas: [] as BankReconciliation[] };
+    const recs = savedReconciliations.filter(r => isMatchingBankReconciliation(r, selectedBankAccount, selectedBankAccountId))
+      .filter(r => !/^\d{4}-\d{2}$/.test(String(r.period || '')) || (r.lines || []).some(l => !fechaLineaValida(l)));
+    const lineas = recs.reduce((s, r) => s + (!/^\d{4}-\d{2}$/.test(String(r.period || '')) ? (r.lines || []).length : (r.lines || []).filter(l => !fechaLineaValida(l)).length), 0);
+    return { lineas, cartolas: recs };
+  }, [savedReconciliations, selectedBankAccount, selectedBankAccountId]);
+  const handleQuitarFechasInvalidas = async () => {
+    const { cartolas, lineas } = cartolasConFechaInvalida;
+    if (!lineas) return;
+    if (!window.confirm(`Se quitarán ${lineas} movimiento(s) de cartola con fecha inválida (filas mal leídas en una carga). Los conciliados no se tocan y los saldos se recalculan. ¿Continuar?`)) return;
+    let quitadas = 0, conciliadas = 0;
+    for (const r of cartolas) {
+      const periodoValido = /^\d{4}-\d{2}$/.test(String(r.period || ''));
+      const malas = (r.lines || []).filter(l => !periodoValido || !fechaLineaValida(l));
+      const malasConciliadas = malas.filter(l => l.matchedStatus === 'Conciliado');
+      conciliadas += malasConciliadas.length;
+      const fuera = new Set(malas.filter(l => l.matchedStatus !== 'Conciliado').map(l => l.id));
+      quitadas += fuera.size;
+      const keep = (r.lines || []).filter(l => !fuera.has(l.id));
+      if (!periodoValido) {
+        if (keep.length === 0) await deleteDoc(doc(companyRef, 'bankReconciliations', r.id));
+        continue;
+      }
+      const { updatedLines, finalBalance } = recalculateRunningBalances(keep, r.bankInitialBalance || 0);
+      await persistReconciliation(r.period, updatedLines, r.bankInitialBalance || 0, finalBalance);
+      if (r.period === selectedPeriod) { setStatementLines(updatedLines); setBankFinalBalanceInput(finalBalance); }
+    }
+    await fetchReconciliations();
+    notify.success(`${quitadas} movimiento(s) con fecha inválida quitados.${conciliadas ? ` ${conciliadas} estaban conciliados y no se tocaron: desconcílialos primero.` : ''}`, 'Cartola corregida');
+  };
+
   const handleLimpiarDuplicadosCartola = async () => {
     const periodos = savedReconciliations
       .filter(r => isMatchingBankReconciliation(r, selectedBankAccount, selectedBankAccountId))
@@ -1013,10 +1047,14 @@ export default function ConciliacionBancariaView({
     const rawLines = pastedCSV.trim().split('\n');
     const parsedLines: { line: BankStatementLine; period: string }[] = [];
 
+    let rechazadas = 0;
     rawLines.forEach((rawLine, idx) => {
-      const parts = rawLine.split(/[;\t,]/).map(p => p.trim().replace(/^"|"$/g, ''));
+      // Separador: punto y coma o tabulación. La coma solo si la línea no trae ninguno de los dos
+      // (en Chile la coma aparece en los montos y partiría las columnas).
+      const sep = /[;\t]/.test(rawLine) ? /[;\t]/ : /,/;
+      const parts = rawLine.split(sep).map(p => p.trim().replace(/^"|"$/g, ''));
       if (parts.length >= 3) {
-        let date = parts[0] || `${selectedPeriod}-01`;
+        let date = parts[0] || '';
         // Normalize date YYYY-MM-DD
         if (date.includes('/')) {
           const dParts = date.split('/');
@@ -1025,7 +1063,11 @@ export default function ConciliacionBancariaView({
             else date = `${dParts[2]}-${dParts[1].padStart(2, '0')}-${dParts[0].padStart(2, '0')}`;
           }
         }
-        const periodOfLine = date.slice(0, 7) || selectedPeriod;
+        if (/^\d{1,2}-\d{1,2}-\d{4}$/.test(date)) { const q = date.split('-'); date = `${q[2]}-${q[1].padStart(2, '0')}-${q[0].padStart(2, '0')}`; }
+        // Solo filas con fecha real (títulos como "MONTO / DESCRIPCIÓN" o totales no son movimientos)
+        const anio = Number(date.slice(0, 4));
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || anio < 2000 || anio > 2100 || isNaN(Date.parse(date))) { rechazadas++; return; }
+        const periodOfLine = date.slice(0, 7);
         const desc = parts[1] || 'MOVIMIENTO BANCARIO';
         let docNum = '';
         let charge = 0;
@@ -1071,7 +1113,12 @@ export default function ConciliacionBancariaView({
     });
 
     if (parsedLines.length === 0) {
-      alert('No se pudieron procesar las líneas. Formato esperado: Fecha; Descripción; N° Doc; Cargo; Abono [; Saldo]');
+      alert('No se pudieron procesar las líneas. Formato esperado: Fecha (dd/mm/aaaa); Descripción; N° Doc; Cargo; Abono [; Saldo]');
+      return;
+    }
+    // Si muchas filas no traen fecha válida, el formato no es el esperado: no se carga nada
+    if (rechazadas > parsedLines.length * 0.2 && rechazadas > 2) {
+      alert(`No se cargó la cartola: ${rechazadas} de ${rechazadas + parsedLines.length} filas no tienen una fecha válida en la primera columna. Revisa que el orden sea Fecha; Descripción; N° Doc; Cargo; Abono [; Saldo].`);
       return;
     }
 
@@ -4492,6 +4539,12 @@ export default function ConciliacionBancariaView({
             </div>
             {diagnostico && (
               <>
+                {cartolasConFechaInvalida.lineas > 0 && (
+                  <div className="border border-rose-300 bg-rose-50 rounded-xl p-3 text-xs flex items-center justify-between gap-2">
+                    <p className="text-rose-900"><span className="font-bold">La cartola tiene {cartolasConFechaInvalida.lineas} movimiento(s) con fecha inválida</span> (filas mal leídas en una carga: títulos, montos en la columna de fecha). Hay que quitarlos primero.</p>
+                    <button type="button" onClick={handleQuitarFechasInvalidas} className="shrink-0 px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold">Quitar movimientos con fecha inválida</button>
+                  </div>
+                )}
                 {(() => { const n = comprobantesPeriodoDistinto(vouchers).length; return n > 0 ? (
                   <div className="border border-rose-300 bg-rose-50 rounded-xl p-3 text-xs flex items-center justify-between gap-2">
                     <p className="text-rose-900"><span className="font-bold">{n} comprobante(s) de la empresa tienen fecha de un mes y período de otro.</span> Hay que corregirlos primero: descuadran la conciliación y los informes por mes.</p>

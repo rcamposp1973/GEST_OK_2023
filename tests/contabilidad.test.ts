@@ -1654,7 +1654,11 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const f2 = diagnosticarConciliacion({ recs, lineas, movLibros: [], vouchers: vs, cuenta: { id: 'B' }, hasta: '2026-01' });
     const c2 = conclusionesDiagnostico(f2);
     ok('Diagnóstico conciliación: comprobante descuadrado que toca el banco y fecha de otro mes', f2[0].descuadrados.length === 1 && f2[0].fechaFueraDePeriodo.length === 1 && c2.some(x => /descuadrado/.test(x)) && c2.some(x => /fecha de otro mes/.test(x)));
-    ok('Diagnóstico conciliación: avisa la línea APERTURA en la cartola', f[0].lineasApertura.length === 1 && c.some(x => /APERTURA/.test(x)));
+    ok('Diagnóstico conciliación: la APERTURA como movimiento con saldo inicial cero es correcta (no avisa)', f[0].lineasApertura.length === 1 && !c.some(x => /APERTURA/.test(x)));
+    const f3 = diagnosticarConciliacion({ recs: [{ period: '2026-01', bankInitialBalance: 500, bankFinalBalance: 1300 }], lineas: [L('a', '2026-01-01', 'APERTURA', 0, 1000), L('b', '2026-01-10', 'PAGO', 200, 0)], movLibros: [], vouchers: [], cuenta: { id: 'B' }, hasta: '2026-01' });
+    ok('Diagnóstico conciliación: APERTURA con saldo inicial distinto de cero sí avisa (se cuenta dos veces)', conclusionesDiagnostico(f3).some(x => /dos veces/.test(x)));
+    const f4 = diagnosticarConciliacion({ recs: [{ period: '2026-03', bankInitialBalance: 0, bankFinalBalance: -14000000 }], lineas: [L('x', '2026-03-05', 'TRANSF', 7000000, 0), L('y', '2026-03-05', 'TRANSF', 7000000, 0)].map((l, i) => ({ ...l, documentNumber: String(100 + i) })), movLibros: [], vouchers: [], cuenta: { id: 'B' }, hasta: '2026-03' });
+    ok('Diagnóstico conciliación: tramos de $7.000.000 el mismo día con N° distinto no son repetidos', f4[0].duplicados === 0 && !conclusionesDiagnostico(f4).some(x => /repetido/.test(x)));
   }
   {
     const plan = [{ id: 'A', code: '1', name: 'A', isImputable: true }, { id: 'B', code: '2', name: 'B', isImputable: true }] as any;

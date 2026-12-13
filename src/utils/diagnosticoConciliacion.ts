@@ -81,7 +81,8 @@ export function diagnosticarConciliacion(p: {
     const m = calculateReconciliationMath(p.lineas, p.movLibros, cartolaInicial, cartolaFinal, libroSaldo, per) as any;
     const diferencia = r0(m.difference);
     const vistos = new Map<string, number>();
-    lin.forEach(l => { const k = `${l.date}|${r0(l.charge || 0)}|${r0(l.deposit || 0)}`; vistos.set(k, (vistos.get(k) || 0) + 1); });
+    // Repetido = misma fecha, monto, glosa y N° de documento (tramos de una misma transferencia tienen N° distinto)
+    lin.forEach(l => { const k = `${l.date}|${r0(l.charge || 0)}|${r0(l.deposit || 0)}|${String(l.description || '').trim().toUpperCase()}|${String(l.documentNumber || '').trim()}`; vistos.set(k, (vistos.get(k) || 0) + 1); });
     const fila: FilaDiagnostico = {
       periodo: per, tieneCartola: !!rec || lin.length > 0,
       cartolaInicial, cargos, abonos, cartolaFinal,
@@ -112,8 +113,11 @@ export function conclusionesDiagnostico(f: FilaDiagnostico[]): string[] {
   f.filter(x => Math.abs(x.cambio) > 1 && x !== primero).forEach(x => out.push(`En ${mes(x.periodo)} el descuadre cambia en ${x.cambio > 0 ? '+' : '-'}${pesos(x.cambio)}.`));
   f.filter(x => Math.abs(x.saltoSaldo) > 1).forEach(x => out.push(`${mes(x.periodo)}: el saldo inicial de la cartola no es igual al saldo final del mes anterior (diferencia ${pesos(x.saltoSaldo)}). Revisa el saldo inicial de ese mes.`));
   f.filter(x => Math.abs(x.descuadreMovs) > 1).forEach(x => out.push(`${mes(x.periodo)}: el saldo final escrito no cuadra con el inicial más los movimientos (diferencia ${pesos(x.descuadreMovs)}). Puede faltar o sobrar un movimiento de la cartola.`));
-  f.forEach(x => x.lineasApertura.forEach(a => out.push(`${mes(x.periodo)}: la cartola tiene un movimiento "${a.glosa}" por ${pesos(a.monto)}. Un saldo de apertura no es un movimiento del banco: si además está como saldo inicial, se cuenta dos veces.`)));
-  f.filter(x => x.duplicados > 0).forEach(x => out.push(`${mes(x.periodo)}: ${x.duplicados} movimiento(s) repetido(s) (misma fecha y monto). Revísalos con el filtro "Posibles Duplicados".`));
+  // La apertura cargada como movimiento es correcta cuando la contabilidad nace ese mes (saldo inicial en cero).
+  // Solo se avisa si además hay saldo inicial: ahí se contaría dos veces.
+  f.forEach(x => { if (x.cartolaInicial !== 0) x.lineasApertura.forEach(a => out.push(`${mes(x.periodo)}: la cartola tiene saldo inicial ${pesos(x.cartolaInicial)} y además un movimiento "${a.glosa}" por ${pesos(a.monto)}: la apertura se estaría contando dos veces.`)); });
+  // Repetidos: solo si el mes no cuadra (saldo inicial + movimientos ≠ saldo final). Si cuadra, son movimientos reales.
+  f.filter(x => x.duplicados > 0 && Math.abs(x.descuadreMovs) > 1).forEach(x => out.push(`${mes(x.periodo)}: ${x.duplicados} movimiento(s) repetido(s) (misma fecha y monto). Revísalos con el filtro "Posibles Duplicados".`));
   f.filter(x => x.descuadrados.length).forEach(x => out.push(`${mes(x.periodo)}: ${x.descuadrados.length} comprobante(s) descuadrado(s) tocan el banco (N° ${x.descuadrados.map(d => d.numero).join(', ')}; efecto ${pesos(x.descuadrados.reduce((s, d) => s + d.efecto, 0))}). El Balance los excluye y la conciliación no: por eso sus saldos del banco no coinciden. Hay que corregirlos.`));
   f.filter(x => x.fechaFueraDePeriodo.length).forEach(x => out.push(`${mes(x.periodo)}: ${x.fechaFueraDePeriodo.length} comprobante(s) del banco con período ${mes(x.periodo)} pero fecha de otro mes (ej.: N° ${x.fechaFueraDePeriodo.slice(0, 5).map(d => `${d.numero} del ${d.fecha.split('-').reverse().join('/')}`).join(', ')}). En la conciliación de ${mes(x.periodo)} aparecen como pendientes aunque el banco los muestre al mes siguiente.`));
   f.filter(x => x.lineasEnOtroMes > 0).forEach(x => out.push(`${mes(x.periodo)}: la cartola guardada de este mes tiene ${x.lineasEnOtroMes} movimiento(s) con fecha de otro mes.`));

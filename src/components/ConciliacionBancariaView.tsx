@@ -950,7 +950,9 @@ export default function ConciliacionBancariaView({
     for (const p of periodos) {
       const grupos = new Map<string, BankStatementLine[]>();
       p.lines.forEach(l => {
-        const k = `${l.date}|${Math.round(l.charge || 0)}|${Math.round(l.deposit || 0)}`;
+        // Solo es repetido si también coinciden la glosa y el N° de documento: varias transferencias del mismo monto el
+        // mismo día (ej.: un pago dividido en tramos de $7.000.000 por el límite del banco) tienen N° distinto y son legítimas.
+        const k = `${l.date}|${Math.round(l.charge || 0)}|${Math.round(l.deposit || 0)}|${String(l.description || '').trim().toUpperCase().replace(/\s+/g, ' ')}|${String(l.documentNumber || '').trim()}`;
         if (!grupos.has(k)) grupos.set(k, []);
         grupos.get(k)!.push(l);
       });
@@ -973,7 +975,7 @@ export default function ConciliacionBancariaView({
       return;
     }
     const ejemplo = plan.flatMap(p => p.removed).slice(0, 8).map(l => `• ${l.date}  ${l.description}  $${((l.charge || 0) + (l.deposit || 0)).toLocaleString('es-CL')}`).join('\n');
-    if (!window.confirm(`Se eliminarán ${total} movimientos PENDIENTES repetidos (misma fecha y monto que otro movimiento). Los conciliados no se tocan.\n\nEjemplos:\n${ejemplo}\n\nOJO: si el banco realmente tuvo dos movimientos idénticos el mismo día, revisa antes. ¿Continuar?`)) return;
+    if (!window.confirm(`Se eliminarán ${total} movimientos PENDIENTES repetidos (misma fecha, monto, glosa y N° de documento que otro movimiento). Los conciliados no se tocan.\n\nEjemplos:\n${ejemplo}\n\nOJO: si el banco realmente tuvo dos movimientos idénticos el mismo día, revisa antes. ¿Continuar?`)) return;
     for (const p of plan) {
       if (p.sinCambio) continue;
       const { updatedLines, finalBalance } = recalculateRunningBalances(p.keep, p.initial);

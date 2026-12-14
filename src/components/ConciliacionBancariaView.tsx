@@ -1825,7 +1825,7 @@ export default function ConciliacionBancariaView({
     return fuente.filter(l => l.matchedStatus === 'Pendiente' && !periodosCerrados.has((l.date || '').slice(0, 7)));
   }, [unifiedHistoricalCartola, statementLines, periodosCerrados]);
 
-  const handleBatchApprove = async (items: { line: BankStatementLine; proposal: MovementProposal; calce?: CalceResult | null }[], opts?: { automatico?: boolean }) => {
+  const handleBatchApprove = async (items: { line: BankStatementLine; proposal: MovementProposal; calce?: CalceResult | null }[], opts?: { automatico?: boolean; onProgreso?: (hecho: number, total: number, etiqueta: string) => void }) => {
     if (!selectedBankAccount) {
       notify.error('Seleccione una cuenta bancaria.');
       return;
@@ -1861,8 +1861,10 @@ export default function ConciliacionBancariaView({
       const resultado = new Map<string, { voucherId: string; number: number; period: string }>();
       let n = startNumber;
       let errores = 0;
+      let hechos = 0;
       for (const p of validos) {
         const num = n++;
+        opts?.onProgreso?.(hechos++, validos.length, `N° ${num} · ${String(p.line.description || '').slice(0, 40)}`);
         try {
           const isCharge = (p.line.charge || 0) > 0;
           const amount = isCharge ? p.line.charge : p.line.deposit;

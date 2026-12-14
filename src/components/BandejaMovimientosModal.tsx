@@ -25,7 +25,7 @@ interface Props {
   classify: (line: BankStatementLine) => MovementProposal | null;
   /** calza el movimiento con facturas abiertas; `usados` son facturas ya asignadas a movimientos anteriores de esta bandeja */
   calzar?: (line: BankStatementLine, proposal: MovementProposal, usados: Set<string>) => CalceResult | null;
-  onApprove: (items: { line: BankStatementLine; proposal: MovementProposal; calce?: CalceResult | null }[]) => Promise<void>;
+  onApprove: (items: { line: BankStatementLine; proposal: MovementProposal; calce?: CalceResult | null }[], opts?: { onProgreso?: (hecho: number, total: number, etiqueta: string) => void }) => Promise<void>;
   onOpenLine: (line: BankStatementLine) => void;
 }
 
@@ -152,11 +152,20 @@ export default function BandejaMovimientosModal({ isOpen, onClose, lines, accoun
     finally { setConsultandoIA(false); }
   };
 
-  // Al abrir (o al cambiar los pendientes) quedan marcados los aprobables
+  // Nada viene marcado: el contador elige qué contabilizar en bloque (o usa "Contabilizar" en cada fila).
+  // Al cambiar los pendientes se desmarcan los que ya no están.
   useEffect(() => {
     if (!isOpen) return;
-    setSeleccion(prev => new Set([...rows.filter(r => r.aprobable && r.proposal?.source !== 'IA').map(r => r.line.id), ...[...prev].filter(id => propIA.has(id))]));
+    setSeleccion(prev => new Set([...prev].filter(id => rows.some(r => r.line.id === id && r.aprobable))));
   }, [isOpen, rows]);
+  const [progreso, setProgreso] = useState<{ hecho: number; total: number; etiqueta: string } | null>(null);
+  const [filaProcesando, setFilaProcesando] = useState<string | null>(null);
+  const contabilizarUno = async (r: BandejaRow) => {
+    if (procesando || filaProcesando || !r.aprobable || !r.proposal) return;
+    setFilaProcesando(r.line.id);
+    try { await onApprove([{ line: r.line, proposal: r.proposal as MovementProposal, calce: r.calce }]); }
+    finally { setFilaProcesando(null); }
+  };
 
   const conteo = useMemo(() => {
     const c = { VERDE: 0, AMARILLO: 0, ROJO: 0, aprobables: 0 };
@@ -227,10 +236,13 @@ export default function BandejaMovimientosModal({ isOpen, onClose, lines, accoun
   const aprobar = async () => {
     if (seleccionados.length === 0 || procesando) return;
     setProcesando(true);
+    setProgreso({ hecho: 0, total: seleccionados.length, etiqueta: 'Preparando…' });
     try {
-      await onApprove(seleccionados.map(r => ({ line: r.line, proposal: r.proposal as MovementProposal, calce: r.calce })));
+      await onApprove(seleccionados.map(r => ({ line: r.line, proposal: r.proposal as MovementProposal, calce: r.calce })),
+        { onProgreso: (hecho, total, etiqueta) => setProgreso({ hecho, total, etiqueta }) });
     } finally {
       setProcesando(false);
+      setProgreso(null);
     }
   };
 
@@ -369,7 +381,18 @@ export default function BandejaMovimientosModal({ isOpen, onClose, lines, accoun
                         </div>
                       </div>
                     </td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                    <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
+                      {r.aprobable && (
+                        <button
+                          type="button"
+                          onClick={() => contabilizarUno(r)}
+                          disabled={procesando || !!filaProcesando}
+                          title="Contabiliza solo este movimiento con la propuesta mostrada"
+                          className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-semibold"
+                        >
+                          {filaProcesando === r.line.id ? 'Contabilizando…' : 'Contabilizar'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onOpenLine(r.line)}
@@ -389,22 +412,28 @@ export default function BandejaMovimientosModal({ isOpen, onClose, lines, accoun
         </div>
 
         <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs text-slate-600">
-            {seleccionados.length > 0
+          <div className="text-xs text-slate-600 flex-1 min-w-[240px]">
+            {progreso ? (
+              <div className="space-y-1">
+                <div className="flex justify-between font-semibold text-emerald-800"><span>Contabilizando {Math.min(progreso.hecho + 1, progreso.total)} de {progreso.total}</span><span>{Math.round((progreso.hecho / Math.max(1, progreso.total)) * 100)}%</span></div>
+                <div className="h-2 bg-slate-200 rounded-full overflow-hidden"><div className="h-full bg-emerald-500 transition-all" style={{ width: `${(progreso.hecho / Math.max(1, progreso.total)) * 100}%` }} /></div>
+                <div className="text-[11px] text-slate-500 truncate">{progreso.etiqueta}</div>
+              </div>
+            ) : seleccionados.length > 0
               ? <>Se contabilizarán <b>{seleccionados.length}</b> movimientos por un total de <b>{fmt(totalSel)}</b>. Cada uno genera su comprobante y queda conciliado.</>
-              : <>No hay movimientos seleccionados para aprobar en lote.</>}
+              : <>Marca uno o más movimientos para contabilizarlos en bloque, o usa "Contabilizar" en cada fila.</>}
           </div>
           <div className="flex items-center gap-2">
             <button onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50">
               Cerrar
             </button>
-            <button
+            {(seleccionados.length > 0 || procesando) && <button
               onClick={aprobar}
               disabled={seleccionados.length === 0 || procesando}
               className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-bold"
             >
-              {procesando ? 'Contabilizando…' : `Aprobar ${seleccionados.length} seleccionados`}
-            </button>
+              {procesando ? 'Contabilizando…' : `Contabilizar ${seleccionados.length} seleccionado(s)`}
+            </button>}
           </div>
         </div>
       </div>

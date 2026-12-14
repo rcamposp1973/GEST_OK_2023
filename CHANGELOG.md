@@ -246,6 +246,12 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 - RCV compras: cuando un documento trae impuestos adicionales con derecho a crédito (ILA a las bebidas, licores y otros) y falta su cuenta, el sistema ya no se detiene con un error: pregunta "¿Qué cuenta uso…?", guarda la respuesta en Parámetros RCV y la usa en los siguientes documentos, igual que con el IVA retenido.
 
+## 1.66.3 — 14/12/2026
+
+- Bandeja de pendientes: al contabilizar en bloque se ve una barra de progreso ("Contabilizando 12 de 52", porcentaje y el comprobante que se está generando), así queda claro que el sistema avanza.
+- Cada movimiento con propuesta tiene su botón "Contabilizar", junto a "Abrir", para hacerlo de a uno sin marcarlo.
+- Ya no viene nada marcado al abrir. El botón "Contabilizar N seleccionado(s)" aparece solo cuando marcas uno o más movimientos.
+
 ---
 
 ## 1.42.2 — 2026-12-05

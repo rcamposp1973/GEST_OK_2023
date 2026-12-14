@@ -197,6 +197,8 @@ export default function ExcelImportCenterModal({
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [previewData, setPreviewData] = useState<any[]>([]);
   const [importReport, setImportReport] = useState<string | null>(null);
+  // Motivos concretos de lo que no se importó (antes se juntaban pero no se mostraban)
+  const [importErrores, setImportErrores] = useState<string[]>([]);
   const [renumberMode, setRenumberMode] = useState<'auto' | 'keep'>('auto');
   const [importedBatchInfo, setImportedBatchInfo] = useState<{
     count: number;
@@ -217,6 +219,7 @@ export default function ExcelImportCenterModal({
       setPreviewData([]);
       setImportReport(null);
       setImportedBatchInfo(null);
+      setImportErrores([]);
     }
   }, [isOpen, initialTab]);
 
@@ -459,6 +462,7 @@ export default function ExcelImportCenterModal({
     setFileName(file.name);
     setImportReport(null);
     setImportedBatchInfo(null);
+    setImportErrores([]);
 
     const isExcel = file.name.endsWith('.xlsx') || file.name.endsWith('.xls');
 
@@ -1063,7 +1067,7 @@ export default function ExcelImportCenterModal({
               });
               if (faltantes.length) {
                 errorCount++;
-                errors.push(...faltantes.slice(0, 5));
+                errors.push(...faltantes);
                 continue;
               }
 
@@ -1090,11 +1094,17 @@ export default function ExcelImportCenterModal({
               };
 
               // Finanzas valida y graba con el número que trae la importación
-              await registrarAsiento({ studyId, companyId: company.id }, { comprobante: voucherPayload as any });
-              successCount++;
+              try {
+                await registrarAsiento({ studyId, companyId: company.id }, { comprobante: voucherPayload as any });
+                successCount++;
+              } catch (e: any) {
+                // un comprobante rechazado no detiene a los demás; se informa el motivo
+                errorCount++;
+                errors.push(`Comprobante N° ${vData.voucherNumber}: ${e?.message || 'no se pudo grabar'}`);
+              }
             }
 
-            if (uniqueVouchers.length > 0) {
+            if (uniqueVouchers.length > 0 && successCount > 0) {
               const sampleP = uniqueVouchers[0].period || uniqueVouchers[0].date.slice(0, 7);
               const [y, m] = sampleP.split('-');
               setImportedBatchInfo({
@@ -1127,7 +1137,12 @@ export default function ExcelImportCenterModal({
         }
       });
 
-      setImportReport(`Proceso finalizado con éxito: ${successCount} registros importados correctamente. (Errores/Filas vacías omitidas: ${errorCount})`);
+      setImportErrores(Array.from(new Set(errors)));
+      setImportReport(errorCount === 0
+        ? `✅ Listo: ${successCount} registro(s) importado(s) correctamente.`
+        : successCount === 0
+          ? `No se importó nada: ${errorCount} con problemas. Corrige lo que se indica abajo en el Excel y vuelve a cargarlo.`
+          : `Se importaron ${successCount} registro(s), pero ${errorCount} no se importaron. Revisa los motivos abajo.`);
       onDataImported();
     } catch (err: any) {
       console.error('Error importing Excel data:', err);
@@ -1335,6 +1350,12 @@ export default function ExcelImportCenterModal({
               }`}
             >
               {importReport}
+              {importErrores.length > 0 && !importReport.startsWith('✅') && (
+                <ul className="mt-2 list-disc pl-5 space-y-0.5 font-normal max-h-48 overflow-auto">
+                  {importErrores.slice(0, 40).map((e, i) => <li key={i}>{e}</li>)}
+                  {importErrores.length > 40 && <li>…y {importErrores.length - 40} más.</li>}
+                </ul>
+              )}
             </div>
           )}
 

@@ -115,6 +115,7 @@ export interface ProblemaPlan { cuenta: string; problema: string; glosas: string
 export function revisarContraPlan(lineas: LineaComprobante[], plan: {
   code: string; name: string; isImputable?: boolean; requiereCentroCosto?: boolean; requiereItemGasto?: boolean;
   requiereAuxiliarRUT?: boolean; requiereProyecto?: boolean; requiereProducto?: boolean;
+  requiereDocumento?: boolean; requiereConciliacionBancaria?: boolean; requiereVencimiento?: boolean;
 }[]): ProblemaPlan[] {
   const m = new Map<string, ProblemaPlan>();
   const add = (cuenta: string, problema: string, glosa: string) => {
@@ -134,6 +135,9 @@ export function revisarContraPlan(lineas: LineaComprobante[], plan: {
     if (a.requiereAuxiliarRUT && !l.rut) add(nom, 'La cuenta exige RUT (auxiliar) y esta línea es un total', l.glosa);
     if (a.requiereProyecto) add(nom, 'La cuenta exige proyecto', l.glosa);
     if (a.requiereProducto) add(nom, 'La cuenta exige producto', l.glosa);
+    if (a.requiereDocumento) add(nom, 'La cuenta exige N° de documento', l.glosa);
+    if (a.requiereConciliacionBancaria) add(nom, 'La cuenta exige referencia bancaria', l.glosa);
+    if (a.requiereVencimiento) add(nom, 'La cuenta exige fecha de vencimiento', l.glosa);
   }
   return [...m.values()];
 }

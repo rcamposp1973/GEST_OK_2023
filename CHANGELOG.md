@@ -264,6 +264,12 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Revisión contra el plan de cuentas antes de descargar: cuenta existe, es imputable, y trae centro de costo, ítem o RUT cuando la cuenta lo exige. Si algo no cumple, no deja descargar.
 - Si la cuenta del líquido exige RUT, sale una línea por trabajador.
 - El Excel ya no repite la fila de títulos.
+
+## 1.67.1 — Carga masiva de comprobantes: dice por qué no importó
+- Si un comprobante no se graba, ahora se muestra el motivo (ej: "Cuenta [1102002] exige RUT / Auxiliar obligatorio") en vez de "Proceso finalizado con éxito: 0 registros".
+- La tarjeta verde de "comprobantes guardados" solo aparece si se grabó alguno.
+- Un comprobante rechazado ya no detiene a los demás.
+- Importación de remuneraciones: la revisión contra el plan también exige N° de documento, referencia bancaria y vencimiento cuando la cuenta los pide.
 ---
 
 ## 1.42.2 — 2026-12-05

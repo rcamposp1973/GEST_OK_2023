@@ -960,16 +960,22 @@ export default function ConciliacionBancariaView({
   const conciliadosHuerfanos = useMemo(() => {
     const vivos = new Set(vouchers.filter(v => v.status !== 'Anulado').map(v => v.id));
     const ids = new Set<string>();
+    const refs: { numero: number; periodo: string }[] = [];
     let lineas = 0;
     savedReconciliations.filter(r => isMatchingBankReconciliation(r, selectedBankAccount, selectedBankAccountId)).forEach(r => (r.lines || []).forEach(l => {
       if (l.matchedStatus === 'Conciliado' && l.matchedVoucherId && !vivos.has(l.matchedVoucherId)) { ids.add(l.matchedVoucherId); lineas++; }
+      else if (l.matchedStatus === 'Conciliado' && !l.matchedVoucherId && l.matchedVoucherNumber != null) {
+        // Conciliación antigua guardada solo con el N°: se busca el comprobante por N° y período
+        const per = (l as any).matchedVoucherPeriod || r.period;
+        if (!vouchers.some(v => v.status !== 'Anulado' && Number(v.voucherNumber) === Number(l.matchedVoucherNumber) && (v.period || String(v.date || '').slice(0, 7)) === per)) { refs.push({ numero: Number(l.matchedVoucherNumber), periodo: per }); lineas++; }
+      }
     }));
-    return { ids: [...ids], lineas };
+    return { ids: [...ids], refs, lineas };
   }, [vouchers, savedReconciliations, selectedBankAccount, selectedBankAccountId]);
   const handleLiberarHuerfanos = async () => {
     if (!conciliadosHuerfanos.lineas) return;
     if (!window.confirm(`${conciliadosHuerfanos.lineas} movimiento(s) de cartola están conciliados con comprobantes eliminados o anulados. Quedarán como "Pendiente" para volver a conciliarlos. ¿Continuar?`)) return;
-    const n = await liberarConciliaciones({ studyId, companyId: company.id }, conciliadosHuerfanos.ids);
+    const n = await liberarConciliaciones({ studyId, companyId: company.id }, conciliadosHuerfanos.ids, conciliadosHuerfanos.refs);
     await fetchReconciliations();
     notify.success(`${n} movimiento(s) quedaron pendientes para volver a conciliar.`, 'Conciliación corregida');
   };

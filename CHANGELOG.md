@@ -252,6 +252,12 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Cada movimiento con propuesta tiene su botón "Contabilizar", junto a "Abrir", para hacerlo de a uno sin marcarlo.
 - Ya no viene nada marcado al abrir. El botón "Contabilizar N seleccionado(s)" aparece solo cuando marcas uno o más movimientos.
 
+## 1.66.4 — 14/12/2026
+
+- Conciliación: al eliminar o anular un comprobante, ahora también se liberan las conciliaciones antiguas guardadas solo con el N° del comprobante (sin su identificador). Esas quedaban amarradas y descuadraban.
+- Al modificar un comprobante conciliado cambiando cuentas o montos (desde el editor, la carga masiva o cualquier corrección), su conciliación queda pendiente para volver a calzarla. Si solo cambia la glosa o un dato que no afecta montos, se mantiene.
+- Diagnóstico mes a mes: "Dejarlos pendientes" también detecta y libera esas conciliaciones antiguas sin comprobante.
+
 ---
 
 ## 1.42.2 — 2026-12-05

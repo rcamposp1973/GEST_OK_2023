@@ -197,24 +197,35 @@ export async function actualizarAsiento(ctx: ContextoFinanzas, id: string, cambi
   }));
   await lote.commit();
   auditar(ctx, 'MODIFICAR', `Finanzas validó la modificación del comprobante N° ${actual.voucherNumber}.`, { voucherId: id, numero: actual.voucherNumber });
+  // Si cambiaron cuentas o montos, su conciliación bancaria (si la tenía) ya no vale: queda pendiente para volver a calzar
+  const firma = (ls: any[]) => (ls || []).map(l => `${l.accountId}|${Math.round(Number(l.debit) || 0)}|${Math.round(Number(l.credit) || 0)}`).sort().join(';');
+  if (firma(actual.lines as any[]) !== firma(lines as any[])) {
+    await liberarConciliaciones(ctx, [id], [{ numero: actual.voucherNumber, periodo: actual.period || String(actual.date || '').slice(0, 7) }]);
+  }
 }
 
 /**
  * Deja como "Pendiente" los movimientos de cartola conciliados con comprobantes que se eliminan o anulan.
  * Así la conciliación nunca queda amarrada a un comprobante que ya no está (eso descuadra la conciliación).
  */
-export async function liberarConciliaciones(ctx: ContextoFinanzas, ids: string[]): Promise<number> {
-  if (!ids.length) return 0;
+export async function liberarConciliaciones(ctx: ContextoFinanzas, ids: string[], refs: { numero?: number | string; periodo?: string }[] = []): Promise<number> {
+  if (!ids.length && !refs.length) return 0;
   const companyRef = doc(db, 'studies', ctx.studyId, 'companies', ctx.companyId);
   const fuera = new Set(ids);
+  // Conciliaciones antiguas guardan solo el N° del comprobante (sin su id): se reconocen por N° y período
+  const porNumero = new Set(refs.filter(x => x.numero != null && x.numero !== '').map(x => `${Number(x.numero)}_${x.periodo || ''}`));
+  const esDelComprobante = (l: any, recPeriod: string) => (l.matchedVoucherId && fuera.has(l.matchedVoucherId))
+    || (!l.matchedVoucherId && l.matchedVoucherNumber != null && l.matchedStatus === 'Conciliado'
+      && (porNumero.has(`${Number(l.matchedVoucherNumber)}_${l.matchedVoucherPeriod || ''}`) || porNumero.has(`${Number(l.matchedVoucherNumber)}_${recPeriod}`)));
   let liberadas = 0;
   try {
     const recs = await getDocs(collection(companyRef, 'bankReconciliations'));
     for (const r of recs.docs) {
       const lines: any[] = (r.data() as any).lines || [];
-      if (!lines.some(l => l.matchedVoucherId && fuera.has(l.matchedVoucherId))) continue;
+      const recPeriod = String((r.data() as any).period || '');
+      if (!lines.some(l => esDelComprobante(l, recPeriod))) continue;
       const nuevas = lines.map(l => {
-        if (!l.matchedVoucherId || !fuera.has(l.matchedVoucherId)) return l;
+        if (!esDelComprobante(l, recPeriod)) return l;
         liberadas++;
         const x: any = { ...l, matchedStatus: 'Pendiente' };
         delete x.matchedVoucherId; delete x.matchedVoucherNumber; delete x.matchedVoucherPeriod;
@@ -243,7 +254,7 @@ export async function anularAsiento(ctx: ContextoFinanzas, id: string, motivo: s
   lote.update(doc(companyRef, 'vouchers', id), { status: 'Anulado', anuladoAt: ahora, anuladoReason: motivo, lastModifiedBy: usuario, lastModifiedAt: ahora });
   await lote.commit();
   auditar(ctx, 'ANULAR', `Finanzas anuló el comprobante N° ${v.voucherNumber}: ${motivo}`, { voucherId: id, numero: v.voucherNumber, motivo });
-  await liberarConciliaciones(ctx, [id]);
+  await liberarConciliaciones(ctx, [id], [{ numero: v.voucherNumber, periodo: v.period || String(v.date || '').slice(0, 7) }]);
 }
 
 /** Anula varios comprobantes en una sola operación (todos o ninguno). Sus períodos deben estar abiertos. */
@@ -259,7 +270,7 @@ export async function anularAsientos(ctx: ContextoFinanzas, ids: string[], motiv
     if (v.status === 'Anulado') continue;
     const m = periodoCerrado(v.period || String(v.date || '').slice(0, 7));
     if (m) errores.push(`No se puede anular el comprobante N° ${v.voucherNumber}: ${m}`);
-    vivos.push({ id, numero: v.voucherNumber });
+    vivos.push({ id, numero: v.voucherNumber, periodo: v.period || String(v.date || '').slice(0, 7) } as any);
   }
   if (errores.length) throw new ErrorAsiento(errores);
   const ahora = new Date().toISOString();
@@ -268,7 +279,7 @@ export async function anularAsientos(ctx: ContextoFinanzas, ids: string[], motiv
   for (const x of vivos) lote.update(doc(companyRef, 'vouchers', x.id), { status: 'Anulado', anuladoAt: ahora, anuladoReason: motivo, lastModifiedBy: usuario, lastModifiedAt: ahora });
   await lote.commit();
   if (vivos.length) auditar(ctx, 'ANULAR', `Finanzas anuló los comprobantes N° ${vivos.map(x => x.numero).join(', ')}: ${motivo}`, { voucherIds: vivos.map(x => x.id), numeros: vivos.map(x => x.numero), motivo });
-  await liberarConciliaciones(ctx, vivos.map(x => x.id));
+  await liberarConciliaciones(ctx, vivos.map(x => x.id), vivos.map((x: any) => ({ numero: x.numero, periodo: x.periodo })));
   return vivos.map(x => x.numero);
 }
 
@@ -296,13 +307,19 @@ export async function reactivarAsiento(ctx: ContextoFinanzas, id: string): Promi
 export async function eliminarAsientos(ctx: ContextoFinanzas, ids: string[]): Promise<void> {
   const companyRef = doc(db, 'studies', ctx.studyId, 'companies', ctx.companyId);
   const existentes = await exigirPeriodosAbiertos(ctx, ids, 'eliminar');
+  // N° y período de cada uno (para liberar también conciliaciones antiguas guardadas solo con el N°)
+  const refs: { numero?: number; periodo?: string }[] = [];
+  for (const id of existentes) {
+    const s = await getDoc(doc(companyRef, 'vouchers', id));
+    if (s.exists()) { const v = s.data() as Voucher; refs.push({ numero: v.voucherNumber, periodo: v.period || String(v.date || '').slice(0, 7) }); }
+  }
   for (let i = 0; i < existentes.length; i += 400) {
     const lote = writeBatch(db);
     existentes.slice(i, i + 400).forEach(id => lote.delete(doc(companyRef, 'vouchers', id)));
     await lote.commit();
   }
   if (existentes.length) auditar(ctx, 'ELIMINAR', `Finanzas eliminó ${existentes.length} comprobante(s) (con respaldo previo).`, { voucherIds: existentes });
-  await liberarConciliaciones(ctx, existentes);
+  await liberarConciliaciones(ctx, existentes, refs);
 }
 
 /**

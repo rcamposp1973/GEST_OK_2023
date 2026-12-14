@@ -1505,6 +1505,40 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const l = r.liquidaciones[0];
     ok('Libro de remuneraciones: guarda la liquidación de cada trabajador con los montos del libro', r.liquidaciones.length === 1 && l.rentaAfectaImpuesto === 820000 && l.impuestoUnicoSegundaCategoria === 20000 && l.afpMonto === 110000 && l.saludMontoTotal === 70000 && l.totalAportesPatronales === 25000 && l.liquidoAPagar === 850000 && l.estado === 'CENTRALIZADA' && r.sinFicha.length === 1);
     ok('Libro de remuneraciones: no guarda el libro de otra empresa', !!LT.liquidacionesDesdeLibro(lib, [], '11.111.111-1').error); }
+  { const II = await import('../src/utils/importacionInteligente');
+    const H = ['Año', 'Mes', 'Rut de la Empresa', 'Rut del Trabajador', 'Código de Contrato', 'Nombre', 'Apellido Paterno', 'Apellido Materno', 'Días Trabajados', 'Sueldo Base', 'Remuneración Imponible', 'Remuneración No Imponible', 'Remuneración Total', 'Renta Tributable', 'Descuentos Legales', 'Otros Descuentos', 'Impuestos', 'Sueldo Liquido Mas Anticipo', 'Sueldo Liquido A Pago', 'Anticipos', 'Área', 'Centro Costo (cod)', 'Centro Costo', 'Días Licencia', 'Días Ausencia', 'HHs. Extra 50%', 'HHs. Extra 100%', 'Horas a pago por días compensatorios vencidos',
+      'Sueldo Base', 'Colación', 'AFP', 'Salud 7% (Fonasa)', 'Seguro Cesantia Trabajador', 'Impuestos', 'Otros Descuentos', 'Capitalización Individual AFP', 'Seguro Invalidez y Supervivencia (SIS)'];
+    const plan = [
+      { code: '4102001', name: 'Costo de ventas', isImputable: true, requiereCentroCosto: true },
+      { code: '2104001', name: 'AFP por pagar', isImputable: true },
+      { code: '2104002', name: 'Fonasa por pagar (salud)', isImputable: true },
+      { code: '2104003', name: 'Impuesto único por pagar', isImputable: true },
+      { code: '2104009', name: 'Remuneraciones por pagar', isImputable: true, requiereAuxiliarRUT: true },
+      { code: '2100000', name: 'PASIVO CIRCULANTE', isImputable: false },
+    ];
+    ok('Importación Talana: sugiere la cuenta del plan por el nombre del concepto (solo imputables)', II.sugerirCuentaConcepto('AFP', 'Haber', plan) === '2104001' && II.sugerirCuentaConcepto('Sueldo líquido a pago', 'Haber', plan) === '2104009' && II.sugerirCuentaConcepto('Cuota Sindical', 'Haber', plan) === '');
+    const lineas: any[] = [
+      { cuenta: '4102001', debe: 100, haber: 0, glosa: 'Sueldo Base' },
+      { cuenta: '2100000', debe: 0, haber: 50, glosa: 'AFP' },
+      { cuenta: '2104009', debe: 0, haber: 40, glosa: 'Sueldo líquido a pago' },
+      { cuenta: '9999999', debe: 0, haber: 5, glosa: 'X' },
+      { debe: 0, haber: 5, glosa: 'Cuota Sindical' },
+    ];
+    const pr = II.revisarContraPlan(lineas, plan);
+    const tiene = (t: string) => pr.some(x => x.problema.includes(t));
+    ok('Importación Talana: revisa cada línea contra el plan (sin cuenta, no existe, no imputable, exige CC, exige RUT)', tiene('no tiene cuenta') && tiene('no existe') && tiene('no es imputable') && tiene('centro de costo') && tiene('exige RUT'));
+    const f = II.filasPlantilla([{ cuenta: '1', debe: 1, haber: 0, glosa: 'g' }], { fecha: '2026-01-31', periodo: '2026-01', glosa: 'R' });
+    ok('Importación Talana: las filas no repiten el encabezado (va una sola vez)', f.length === 1 && f[0][0] !== 'NumeroComprobante');
+    const reglas = { centros: { '1313|BECS': 'A101' }, cuentaPorPrefijo: { A: { codigo: '4102001', nombre: 'Costo de ventas' } }, items: {}, cuentaPorConcepto: { [II.CLAVE_LIQUIDO]: { codigo: '2104009', nombre: 'Remuneraciones por pagar' } } };
+    const F = [2026, 1, '76434554-1', '11752337-3', '001', 'Juana', 'Alarcon', 'Cautivo', 30, 1000000, 1000000, 50000, 1050000, 820000, 180000, 0, 20000, 850000, 850000, 0, '', '1313', 'BECS', 0, 0, 0, 0, 0,
+      1000000, 50000, 110000, 70000, 0, 20000, 0, 10000, 15000];
+    const lib = II.leerLibroRemuneraciones([H, F]).libro;
+    if (lib) {
+      const res = II.generarComprobante(lib, reglas as any, plan);
+      const liq = res.lineas.find(x => x.glosa === 'Sueldo líquido a pago');
+      const afp = res.lineas.find(x => x.glosa === 'AFP');
+      ok('Importación Talana: pregunta la cuenta de todo lo que no va por centro, y usa la confirmada o la sugerida', liq?.cuenta === '2104009' && liq?.rut === '11752337-3' && afp?.cuenta === '2104001' && res.pendientes.cuentas.some(c => c.concepto === 'AFP' && c.sugerido === '2104001') && !res.pendientes.cuentas.some(c => c.clave === II.CLAVE_LIQUIDO) && res.debe === res.haber);
+    } else ok('Importación Talana: libro de prueba leído', false); }
   { const P = await import('../src/utils/previred105');
     const slip: any = { employeeId: 'e1', employeeRut: '28271447-7', employeeName: 'Felipe Adrian Abril Arias', pensionSystem: 'UNO', healthSystem: 'CRUZ_BLANCA', baseImponibleAfp: 2200000, afpMonto: 230120, sisMonto: 0, cotizacionEmpleadorLey21735: 77000, saludLegal7: 154000, saludMontoTotal: 160828, saludAdicionalIsapre: 6828, baseImponibleAfc: 2200000, afcTrabajadorMonto: 13200, afcEmpleadorMonto: 52800, mutualMonto: 0, diasTrabajados: 30, apvMonto: 0 };
     const emp: any = [{ id: 'e1', rut: '28271447-7', pensionSystem: 'UNO', healthSystem: 'CRUZ_BLANCA' }];

@@ -7,7 +7,7 @@ import { db } from '../lib/firebase';
 import type { Company, ChartOfAccount, Employee, PayrollSlip } from '../types';
 import { liquidacionesDesdeLibro } from '../utils/liquidacionesTalana';
 import {
-  ReglasImportacion, REGLAS_VACIAS, Libro, leerLibroRemuneraciones, chequearLibro,
+  ReglasImportacion, REGLAS_VACIAS, Libro, leerLibroRemuneraciones, chequearLibro, revisarContraPlan,
   generarComprobante, datosComprobante, filasPlantilla, ENCABEZADOS_PLANTILLA, aprender, norm, prefijo,
 } from '../utils/importacionInteligente';
 
@@ -81,7 +81,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
       setMsgLiq('No se pudieron guardar: ' + (e?.message || e));
     } finally { setGuardando(false); }
   };
-  const resultado = useMemo(() => (libro ? generarComprobante(libro, reglas) : null), [libro, reglas]);
+  const resultado = useMemo(() => (libro ? generarComprobante(libro, reglas, accounts) : null), [libro, reglas, accounts]);
   const meta = useMemo(() => {
     const d = datosComprobante(anio, mes);
     return { ...d, glosa: glosa || d.glosa, numero };
@@ -97,6 +97,8 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
     setReglas(r => ({ ...r, centros: { ...r.centros, [clave]: v.trim().toUpperCase() } }));
   const setCuenta = (pf: string, codigo: string) =>
     setReglas(r => ({ ...r, cuentaPorPrefijo: { ...r.cuentaPorPrefijo, [pf]: { codigo, nombre: nombreCuenta(codigo) } } }));
+  const setCuentaConcepto = (clave: string, codigo: string) =>
+    setReglas(r => ({ ...r, cuentaPorConcepto: { ...(r.cuentaPorConcepto || {}), [clave]: { codigo, nombre: nombreCuenta(codigo) } } }));
   const setItem = (clave: string, v: string) =>
     setReglas(r => ({ ...r, items: { ...r.items, [clave]: v.trim().toUpperCase() } }));
 
@@ -105,9 +107,15 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
   const centrosSinResolver = pend?.centros.filter(c => !reglas.centros[c.clave]) ?? [];
   const faltanPrefijos = pend?.prefijos ?? [];
   const itemsPorConfirmar = pend?.items ?? [];
+  const cuentasPorConfirmar = pend?.cuentas ?? [];
+  const cuentasSinSugerencia = cuentasPorConfirmar.filter(c => !c.sugerido);
+  const usarSugeridas = () => cuentasPorConfirmar.forEach(c => { if (c.sugerido) setCuentaConcepto(c.clave, c.sugerido); });
+  // Revisión contra la configuración del plan de cuentas (cuenta existe, imputable, exige CC / ítem / RUT…)
+  const problemasPlan = useMemo(() => (resultado ? revisarContraPlan(resultado.lineas, accounts as any) : []), [resultado, accounts]);
 
   // los prefijos solo se conocen cuando todos los centros están resueltos
   const listo = !!resultado && centrosSinResolver.length === 0 && faltanPrefijos.length === 0;
+  const sinProblemas = problemasPlan.length === 0 && cuentasPorConfirmar.length === 0;
   const cuadra = !!resultado && Math.round(resultado.debe) === Math.round(resultado.haber);
 
   const claveDe = (nombre: string) => libro?.conceptos.find(c => c.nombre === nombre)?.clave || norm(nombre);
@@ -115,7 +123,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
   const descargar = () => {
     if (!resultado) return;
     const filas = filasPlantilla(resultado.lineas, meta);
-    const ws = XLSX.utils.aoa_to_sheet([ENCABEZADOS_PLANTILLA as any, ...filas]);
+    const ws = XLSX.utils.aoa_to_sheet([ENCABEZADOS_PLANTILLA as any, ...filas]); // un solo encabezado
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Comprobantes');
     XLSX.writeFile(wb, `Comprobante_Remuneraciones_${meta.periodo}.xlsx`);
@@ -125,7 +133,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
     if (!libro) return;
     setGuardando(true); setMsg('');
     try {
-      const confirmadas = { centros: reglas.centros, cuentas: reglas.cuentaPorPrefijo, items: { ...reglas.items } };
+      const confirmadas = { centros: reglas.centros, cuentas: reglas.cuentaPorPrefijo, items: { ...reglas.items }, cuentaPorConcepto: { ...(reglas.cuentaPorConcepto || {}) } };
       // los ítems sugeridos que el contador dejó tal cual también quedan confirmados
       itemsPorConfirmar.forEach(i => { confirmadas.items[claveDe(i.concepto)] = reglas.items[claveDe(i.concepto)] ?? i.sugerido; });
       const nuevas = aprender(reglas, libro, confirmadas);
@@ -203,7 +211,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
           </div>
 
           {/* Preguntas */}
-          {(centrosSinResolver.length > 0 || faltanPrefijos.length > 0 || itemsPorConfirmar.length > 0) && (
+          {(centrosSinResolver.length > 0 || faltanPrefijos.length > 0 || itemsPorConfirmar.length > 0 || cuentasPorConfirmar.length > 0) && (
             <div className={card}>
               <h3 className="font-semibold text-slate-800 mb-1">4. Necesito que me ayudes con esto</h3>
               <p className="text-xs text-slate-500 mb-4">Lo que respondas queda guardado para esta empresa.</p>
@@ -239,6 +247,37 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                     </div>
                   ))}
                   <datalist id="cuentas-imp">{cuentasImputables.map(a => <option key={a.code} value={a.code}>{a.name}</option>)}</datalist>
+                </div>
+              )}
+
+              {centrosSinResolver.length === 0 && cuentasPorConfirmar.length > 0 && (
+                <div className="mb-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div className="text-sm font-medium text-slate-700">Cuenta de cada descuento, ley social, aporte por pagar y el líquido ({cuentasPorConfirmar.length})</div>
+                    {cuentasPorConfirmar.some(c => c.sugerido) && (
+                      <button type="button" onClick={usarSugeridas} className="text-xs font-semibold border border-amber-400 text-amber-800 bg-amber-50 hover:bg-amber-100 rounded-md px-3 py-1">Usar las sugeridas ({cuentasPorConfirmar.filter(c => c.sugerido).length})</button>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 mb-2">Te sugerí la cuenta de tu plan que corresponde por su nombre (se ve abajo, en gris). Confírmala o escribe otra. {cuentasSinSugerencia.length > 0 && <b className="text-red-700">{cuentasSinSugerencia.length} sin sugerencia: esas debes elegirlas tú.</b>}</p>
+                  <div className="max-h-72 overflow-auto border border-slate-200 rounded-md">
+                    <table className="w-full text-sm">
+                      <thead className="bg-slate-50 text-slate-500 text-xs"><tr><th className="text-left p-2">Concepto</th><th className="p-2">Lado</th><th className="text-right p-2">Total</th><th className="text-left p-2">Cuenta</th></tr></thead>
+                      <tbody>
+                        {cuentasPorConfirmar.map(c => (
+                          <tr key={c.clave} className={`border-t border-slate-100 ${!c.sugerido ? 'bg-red-50' : ''}`}>
+                            <td className="p-2">{c.concepto}</td>
+                            <td className="p-2 text-center text-xs">{c.lado}</td>
+                            <td className="p-2 text-right font-mono">{fmt(c.total)}</td>
+                            <td className="p-2">
+                              <input list="cuentas-imp" className={input + ' w-32'} placeholder={c.sugerido || 'Código cuenta'} defaultValue="" onBlur={e => e.target.value.trim() && setCuentaConcepto(c.clave, e.target.value.trim())} />
+                              <span className="ml-2 text-xs text-slate-400">{c.sugerido ? `${c.sugerido} ${nombreCuenta(c.sugerido)}` : ''}</span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {faltanPrefijos.length === 0 && <datalist id="cuentas-imp">{cuentasImputables.map(a => <option key={a.code} value={a.code}>{a.name}</option>)}</datalist>}
                 </div>
               )}
 
@@ -279,6 +318,16 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                 <span className="text-slate-500">{resultado.lineas.length} líneas</span>
                 <label className="text-xs text-slate-500">N° comprobante <InputNumeroEvento className={input + ' w-20 ml-1'} value={numero} onChange={e => setNumero(+e.target.value || 1)} decimales={4} /></label>
               </div>
+              {problemasPlan.length > 0 ? (
+                <div className="mb-3 border border-red-200 bg-red-50 rounded-md p-3 text-xs text-red-800">
+                  <div className="font-semibold mb-1">Revisión contra el plan de cuentas: {problemasPlan.reduce((s2, p) => s2 + p.lineas, 0)} línea(s) no cumplen. Corrígelas antes de descargar.</div>
+                  <ul className="list-disc pl-4 space-y-0.5">
+                    {problemasPlan.map((p, i) => <li key={i}><b>{p.cuenta}</b>: {p.problema} ({p.lineas} línea(s): {p.glosas.join(', ')}).</li>)}
+                  </ul>
+                </div>
+              ) : (
+                <div className="mb-3 text-xs font-semibold text-emerald-700">Revisión contra el plan de cuentas: todas las líneas tienen cuenta y cumplen su configuración (imputable, centro de costo, ítem y RUT cuando la cuenta los exige).</div>
+              )}
               <div className="max-h-72 overflow-auto border border-slate-200 rounded-md">
                 <table className="w-full text-xs">
                   <thead className="bg-slate-50 text-slate-500 sticky top-0"><tr>
@@ -297,7 +346,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
               </div>
               {resultado.lineas.length > 200 && <p className="text-xs text-slate-400 mt-1">Mostrando las primeras 200 líneas; el Excel trae todas.</p>}
               <div className="flex flex-wrap gap-3 mt-4">
-                <button onClick={descargar} disabled={!cuadra} className="inline-flex items-center gap-2 bg-amber-500 hover:bg-amber-600 disabled:opacity-40 text-white rounded-lg px-4 py-2 text-sm font-medium">
+                <button onClick={descargar} disabled={!cuadra || !sinProblemas} title={!sinProblemas ? 'Primero responde las cuentas pendientes y corrige lo que no cumple el plan de cuentas' : undefined} className="inline-flex items-center gap-2 bg-amber-500 hover:bg-amber-600 disabled:opacity-40 text-white rounded-lg px-4 py-2 text-sm font-medium">
                   <Download size={16} /> Descargar comprobante (Excel)
                 </button>
                 <button onClick={guardarReglas} disabled={guardando} className="inline-flex items-center gap-2 border border-slate-300 hover:bg-slate-50 rounded-lg px-4 py-2 text-sm">

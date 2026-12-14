@@ -258,6 +258,12 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Al modificar un comprobante conciliado cambiando cuentas o montos (desde el editor, la carga masiva o cualquier corrección), su conciliación queda pendiente para volver a calzarla. Si solo cambia la glosa o un dato que no afecta montos, se mantiene.
 - Diagnóstico mes a mes: "Dejarlos pendientes" también detecta y libera esas conciliaciones antiguas sin comprobante.
 
+
+## 1.67.0 — Importación de remuneraciones (Talana): pregunta todo y revisa contra el plan
+- Pregunta la cuenta de cada descuento, ley social, impuesto, aporte del empleador por pagar, sobregiro, asignación familiar y el sueldo líquido. Sugiere la cuenta del plan por su nombre (botón "Usar las sugeridas") y lo que respondas queda guardado para la empresa.
+- Revisión contra el plan de cuentas antes de descargar: cuenta existe, es imputable, y trae centro de costo, ítem o RUT cuando la cuenta lo exige. Si algo no cumple, no deja descargar.
+- Si la cuenta del líquido exige RUT, sale una línea por trabajador.
+- El Excel ya no repite la fila de títulos.
 ---
 
 ## 1.42.2 — 2026-12-05

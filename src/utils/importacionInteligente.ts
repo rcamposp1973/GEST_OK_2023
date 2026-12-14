@@ -15,6 +15,9 @@ export interface ReglasImportacion {
   cuentaPorPrefijo: Record<string, { codigo: string; nombre: string }>;
   /** Concepto normalizado → código de ítem ('' = sin ítem) */
   items: Record<string, string>;
+  /** Concepto normalizado → cuenta, para lo que no va por centro de costo: descuentos, leyes sociales,
+   *  impuesto, aportes del empleador por pagar, sobregiro, asignación familiar y el líquido a pago. */
+  cuentaPorConcepto?: Record<string, { codigo: string; nombre: string }>;
 }
 
 export type Seccion = 'haber' | 'legal' | 'impuesto' | 'descTrabajador' | 'empleador';
@@ -69,6 +72,70 @@ export interface Pendientes {
   centros: { clave: string; trabajadores: number; sugerido?: string }[];
   prefijos: string[];
   items: { concepto: string; sugerido: string }[];
+  /** Conceptos sin cuenta confirmada (los que no van por centro de costo). sugerido = código del plan o ''. */
+  cuentas: { clave: string; concepto: string; lado: 'Debe' | 'Haber'; total: number; sugerido: string }[];
+}
+
+/** Clave del concepto "líquido a pago" (no viene como columna de concepto). */
+export const CLAVE_LIQUIDO = 'sueldo liquido a pago';
+
+/** Cuenta sugerida del plan para un concepto (solo cuentas que existen e imputables). '' si no hay una clara. */
+export function sugerirCuentaConcepto(concepto: string, lado: 'Debe' | 'Haber', plan: { code: string; name: string; isImputable?: boolean }[]): string {
+  const c = norm(concepto);
+  const reglas: [RegExp, RegExp][] = [
+    [/liquido/, /remuneraciones? por pagar|sueldos? por pagar/],
+    [/anticipo/, /anticipo/],
+    [/sobregiro/, /cuenta ?(cte|corriente)\.? ?(de )?trabajador|anticipo/],
+    [/prestamo/, /prestamo.*trabajador|cuenta ?(cte|corriente)\.? ?(de )?trabajador/],
+    [/ccaf|araucana|caja|credito personal|leasing/, /ccaf|caja de compensacion|araucana/],
+    [/asignacion familiar/, /asignacion familiar|ccaf|caja de compensacion/],
+    [/sindic/, /sindic/],
+    [/judicial/, /judicial/],
+    [/gimnasio/, /gimnasio/],
+    [/giftcard|gift card/, /giftcard|gift card/],
+    [/apv|ahorro previsional/, /apv|ahorro previsional/],
+    [/impuesto/, /impuesto unico|impuesto.*segunda|impuestos? por pagar|retencion.*impuesto/],
+    [/isapre|fonasa|salud/, /isapre|fonasa|salud/],
+    [/accidente/, /mutual|accidente|isl\b/],
+    [/afp|capitalizacion|cuenta dos|expectativa|invalidez|sis\b|cesantia/, /afp|previsional|leyes sociales|cotizaciones/],
+    [/colecta|descuento|otros/, /otros descuentos|descuentos? (por pagar|trabajador)/],
+  ];
+  const cand = plan.filter(a => a.isImputable !== false && (lado === 'Haber' ? /^2/.test(a.code) : true));
+  for (const [rc, ra] of reglas) {
+    if (!rc.test(c)) continue;
+    const hit = cand.find(a => ra.test(norm(a.name))) || plan.filter(a => a.isImputable !== false).find(a => ra.test(norm(a.name)));
+    if (hit) return hit.code;
+  }
+  return '';
+}
+
+export interface ProblemaPlan { cuenta: string; problema: string; glosas: string[]; lineas: number }
+
+/** Revisa cada línea contra la configuración del plan de cuentas (lo mismo que exige la Carga Masiva). */
+export function revisarContraPlan(lineas: LineaComprobante[], plan: {
+  code: string; name: string; isImputable?: boolean; requiereCentroCosto?: boolean; requiereItemGasto?: boolean;
+  requiereAuxiliarRUT?: boolean; requiereProyecto?: boolean; requiereProducto?: boolean;
+}[]): ProblemaPlan[] {
+  const m = new Map<string, ProblemaPlan>();
+  const add = (cuenta: string, problema: string, glosa: string) => {
+    const k = cuenta + '|' + problema;
+    const x = m.get(k) || { cuenta, problema, glosas: [], lineas: 0 };
+    x.lineas++; if (!x.glosas.includes(glosa) && x.glosas.length < 6) x.glosas.push(glosa);
+    m.set(k, x);
+  };
+  for (const l of lineas) {
+    if (!l.cuenta) { add('(sin cuenta)', 'La línea no tiene cuenta', l.glosa); continue; }
+    const a = plan.find(x => x.code === l.cuenta);
+    if (!a) { add(l.cuenta, 'La cuenta no existe en el plan de cuentas', l.glosa); continue; }
+    const nom = `${a.code} ${a.name}`;
+    if (a.isImputable === false) add(nom, 'La cuenta no es imputable (es de grupo)', l.glosa);
+    if (a.requiereCentroCosto && !l.centroCosto) add(nom, 'La cuenta exige centro de costo', l.glosa);
+    if (a.requiereItemGasto && !l.item) add(nom, 'La cuenta exige ítem de gasto', l.glosa);
+    if (a.requiereAuxiliarRUT && !l.rut) add(nom, 'La cuenta exige RUT (auxiliar) y esta línea es un total', l.glosa);
+    if (a.requiereProyecto) add(nom, 'La cuenta exige proyecto', l.glosa);
+    if (a.requiereProducto) add(nom, 'La cuenta exige producto', l.glosa);
+  }
+  return [...m.values()];
 }
 
 export interface ResultadoImportacion {
@@ -275,9 +342,20 @@ export function centroDe(t: Trabajador, reglas: ReglasImportacion): string | und
 
 export function prefijo(centro: string): string { return (centro.match(/^[A-Za-z]+/)?.[0] || '').toUpperCase(); }
 
-export function generarComprobante(l: Libro, reglas: ReglasImportacion): ResultadoImportacion {
+export function generarComprobante(l: Libro, reglas: ReglasImportacion, plan: { code: string; name: string; isImputable?: boolean }[] = []): ResultadoImportacion {
   const lineas: LineaComprobante[] = [];
-  const pend: Pendientes = { centros: [], prefijos: [], items: [] };
+  const pend: Pendientes = { centros: [], prefijos: [], items: [], cuentas: [] };
+  // Cuenta de un concepto que no va por centro: la confirmada o, si no hay, la sugerida del plan (se pregunta igual)
+  const yaPreguntado = new Set<string>();
+  const cuentaConcepto = (clave: string, nombre: string, lado: 'Debe' | 'Haber', total: number) => {
+    const conf = reglas.cuentaPorConcepto?.[clave];
+    if (conf?.codigo) return conf;
+    const sug = sugerirCuentaConcepto(nombre, lado, plan);
+    if (!yaPreguntado.has(clave)) { yaPreguntado.add(clave); pend.cuentas.push({ clave, concepto: nombre, lado, total, sugerido: sug }); }
+    else { const p = pend.cuentas.find(x => x.clave === clave); if (p) p.total += total; }
+    if (!sug) return undefined;
+    return { codigo: sug, nombre: plan.find(a => a.code === sug)?.name || '' };
+  };
 
   // pendientes: centros sin código propio
   const cuentaCentros = new Map<string, number>();
@@ -326,24 +404,48 @@ export function generarComprobante(l: Libro, reglas: ReglasImportacion): Resulta
   l.conceptos.forEach((c, i) => {
     if (!esSinCentro(c.clave) || c.seccion !== 'haber') return;
     if (c.clave.startsWith('sobregiro')) {
-      for (const t of l.trabajadores) if (t.valores[i]) lineas.push({ debe: t.valores[i], haber: 0, glosa: c.nombre, rut: t.rut, razonSocial: t.nombre });
+      const tot = l.trabajadores.reduce((s2, t) => s2 + (t.valores[i] || 0), 0);
+      const cta = tot ? cuentaConcepto(c.clave, c.nombre, 'Debe', tot) : undefined;
+      for (const t of l.trabajadores) if (t.valores[i]) lineas.push({ cuenta: cta?.codigo, nombreCuenta: cta?.nombre, debe: t.valores[i], haber: 0, glosa: c.nombre, rut: t.rut, razonSocial: t.nombre });
     } else if (c.total) {
-      lineas.push({ debe: c.total, haber: 0, glosa: c.nombre });
+      const cta = cuentaConcepto(c.clave, c.nombre, 'Debe', c.total);
+      lineas.push({ cuenta: cta?.codigo, nombreCuenta: cta?.nombre, debe: c.total, haber: 0, glosa: c.nombre });
     }
   });
 
   // Haber: descuentos legales e impuestos (totales)
   l.conceptos.forEach(c => {
-    if ((c.seccion === 'legal' || c.seccion === 'impuesto') && c.total) lineas.push({ debe: 0, haber: c.total, glosa: c.nombre });
+    if ((c.seccion === 'legal' || c.seccion === 'impuesto') && c.total) {
+      const cta = cuentaConcepto(c.clave, c.nombre, 'Haber', c.total);
+      lineas.push({ cuenta: cta?.codigo, nombreCuenta: cta?.nombre, debe: 0, haber: c.total, glosa: c.nombre });
+    }
   });
   // Haber: descuentos por trabajador (con RUT como auxiliar)
   l.conceptos.forEach((c, i) => {
     if (c.seccion !== 'descTrabajador') return;
-    for (const t of l.trabajadores) if (t.valores[i]) lineas.push({ debe: 0, haber: t.valores[i], glosa: c.nombre, rut: t.rut, razonSocial: t.nombre });
+    const tot = l.trabajadores.reduce((s2, t) => s2 + (t.valores[i] || 0), 0);
+    if (!tot) return;
+    const cta = cuentaConcepto(c.clave, c.nombre, 'Haber', tot);
+    for (const t of l.trabajadores) if (t.valores[i]) lineas.push({ cuenta: cta?.codigo, nombreCuenta: cta?.nombre, debe: 0, haber: t.valores[i], glosa: c.nombre, rut: t.rut, razonSocial: t.nombre });
   });
   // Haber: aportes del empleador (total) y líquido a pagar
-  l.conceptos.forEach(c => { if (c.seccion === 'empleador' && c.total) lineas.push({ debe: 0, haber: c.total, glosa: c.nombre }); });
-  lineas.push({ debe: 0, haber: l.totales.liquidoAPago, glosa: 'Sueldo líquido a pago' });
+  l.conceptos.forEach(c => {
+    if (c.seccion === 'empleador' && c.total) {
+      // el costo del empleador ya va al Debe por centro; acá va lo que se le debe a la institución (por pagar)
+      const cta = cuentaConcepto('porpagar|' + c.clave, `${c.nombre} (por pagar)`, 'Haber', c.total);
+      lineas.push({ cuenta: cta?.codigo, nombreCuenta: cta?.nombre, debe: 0, haber: c.total, glosa: c.nombre });
+    }
+  });
+  const ctaLiq = cuentaConcepto(CLAVE_LIQUIDO, 'Sueldo líquido a pago', 'Haber', l.totales.liquidoAPago);
+  // Si la cuenta del líquido exige RUT (auxiliar), va una línea por trabajador, siempre que sumen el total del libro
+  const pidRut = !!ctaLiq && !!(plan.find(a => a.code === ctaLiq.codigo) as any)?.requiereAuxiliarRUT;
+  const porTrab = l.trabajadores.filter(t => (t.resumen?.liquidoAPago || 0) !== 0);
+  const sumaTrab = porTrab.reduce((s2, t) => s2 + (t.resumen?.liquidoAPago || 0), 0);
+  if (pidRut && porTrab.length && Math.round(sumaTrab) === Math.round(l.totales.liquidoAPago)) {
+    for (const t of porTrab) lineas.push({ cuenta: ctaLiq!.codigo, nombreCuenta: ctaLiq!.nombre, debe: 0, haber: t.resumen!.liquidoAPago, glosa: 'Sueldo líquido a pago', rut: t.rut, razonSocial: t.nombre });
+  } else {
+    lineas.push({ cuenta: ctaLiq?.codigo, nombreCuenta: ctaLiq?.nombre, debe: 0, haber: l.totales.liquidoAPago, glosa: 'Sueldo líquido a pago' });
+  }
 
   const debe = lineas.reduce((s, x) => s + x.debe, 0);
   const haber = lineas.reduce((s, x) => s + x.haber, 0);
@@ -370,8 +472,9 @@ export function datosComprobante(anio: number, mes: number) {
   };
 }
 
+/** Filas de datos de la plantilla (sin encabezado: el encabezado va una sola vez al armar la hoja). */
 export function filasPlantilla(lineas: LineaComprobante[], meta: { fecha: string; periodo: string; glosa: string; numero?: number; tipo?: string }): any[][] {
-  const filas: any[][] = [ENCABEZADOS_PLANTILLA];
+  const filas: any[][] = [];
   for (const x of lineas) {
     filas.push([
       meta.numero ?? 1, meta.fecha, meta.periodo, meta.tipo || 'Traspaso', meta.glosa,
@@ -385,11 +488,13 @@ export function filasPlantilla(lineas: LineaComprobante[], meta: { fecha: string
 /** Reglas nuevas tras confirmar el contador: se guardan por empresa para el mes siguiente. */
 export function aprender(reglas: ReglasImportacion, l: Libro, confirmadas: {
   centros?: Record<string, string>; cuentas?: Record<string, { codigo: string; nombre: string }>; items?: Record<string, string>;
+  cuentaPorConcepto?: Record<string, { codigo: string; nombre: string }>;
 }): ReglasImportacion {
   const out: ReglasImportacion = {
     centros: { ...reglas.centros, ...(confirmadas.centros || {}) },
     cuentaPorPrefijo: { ...reglas.cuentaPorPrefijo, ...(confirmadas.cuentas || {}) },
     items: { ...reglas.items, ...(confirmadas.items || {}) },
+    cuentaPorConcepto: { ...(reglas.cuentaPorConcepto || {}), ...(confirmadas.cuentaPorConcepto || {}) },
   };
   return out;
 }

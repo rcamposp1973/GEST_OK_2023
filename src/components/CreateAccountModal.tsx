@@ -235,10 +235,7 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
       return;
     }
     const rubroFinal = isImputable ? opcionRubro(rubroEfectivo) : null;
-    if (isImputable && !rubroFinal) {
-      setErrorMessage('Debes elegir el rubro IFRS de la cuenta (Estado de Situación o de Resultados).');
-      return;
-    }
+    // El rubro IFRS es opcional: si falta, los reportes usan el sugerido.
     if (rubroFinal && TIPO_POR_NATURALEZA[rubroFinal.naturaleza] !== type) {
       setErrorMessage(`El tipo "${type}" no corresponde al rubro "${rubroFinal.name}". Elige el rubro correcto o ajusta el tipo.`);
       return;
@@ -257,7 +254,7 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
         moneda: moneda.toUpperCase(),
         blce8Columnas,
         codigoIFRS: codigoIFRS.trim().toUpperCase(),
-        rubroIFRS: isImputable ? rubroEfectivo : '',
+        rubroIFRS: isImputable && rubroFinal ? rubroEfectivo : '',
         requiereAuxiliarRUT,
         requiereConciliacionBancaria,
         requiereDocumento,

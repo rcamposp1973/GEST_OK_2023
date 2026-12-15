@@ -270,6 +270,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - La tarjeta verde de "comprobantes guardados" solo aparece si se grabó alguno.
 - Un comprobante rechazado ya no detiene a los demás.
 - Importación de remuneraciones: la revisión contra el plan también exige N° de documento, referencia bancaria y vencimiento cuando la cuenta los pide.
+
+## 1.67.2 — Plan de cuentas: rubro IFRS opcional y cambios al instante
+- El rubro IFRS ya no es obligatorio: si falta, se graba igual y los reportes usan el sugerido. Solo se frena si el rubro elegido contradice el tipo de la cuenta.
+- Marcar o desmarcar (SI/NO), moneda, balance 8 columnas y rubro IFRS quedan grabados al instante, sin "Guardar Todo" (en cuentas ya guardadas).
+- Se quitó la columna "IFRS" (código), queda solo RUBRO IFRS.
 ---
 
 ## 1.42.2 — 2026-12-05

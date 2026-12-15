@@ -183,8 +183,42 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
     return 'Activo';
   };
 
+  // Campos de marcar/elegir: quedan grabados al instante en cuentas ya guardadas (sin "Guardar Todo").
+  const CAMPOS_AL_INSTANTE = new Set(['isImputable', 'moneda', 'requiereAuxiliarRUT', 'requiereConciliacionBancaria', 'requiereDocumento',
+    'requiereVencimiento', 'requiereCentroCosto', 'requiereItemGasto', 'requiereProyecto', 'requiereProducto', 'esActivoFijo',
+    'requiereCMonetaria', 'requiereDifCambio', 'blce8Columnas', 'rubroIFRS']);
+
+  const grabarAlInstante = async (acc: ChartOfAccount, field: string) => {
+    const ref = doc(db, 'studies', studyId, 'companies', company.id, 'chartOfAccounts', acc.id);
+    try {
+      if (field === 'isImputable' && acc.isImputable === false) {
+        const vSnap = await getDocs(collection(db, 'studies', studyId, 'companies', company.id, 'vouchers'));
+        const usada = vSnap.docs.some(d => { const v: any = d.data(); return v.status !== 'Anulado' && (v.lines || []).some((l: any) => l.accountId === acc.id || l.accountCode === acc.code); });
+        if (usada) {
+          setAccounts(prev => prev.map(a => a.id === acc.id ? { ...a, isImputable: true } : a));
+          showNotice('error', `No se puede dejar NO IMPUTABLE la cuenta "${acc.code}" porque tiene movimientos en comprobantes.`);
+          return;
+        }
+      }
+      const patch: any = { updatedAt: new Date().toISOString() };
+      if (field.startsWith('custom_')) patch.customAttributes = acc.customAttributes || {};
+      else if (field === 'rubroIFRS') { patch.rubroIFRS = opcionRubro(acc.rubroIFRS) ? acc.rubroIFRS : ''; patch.type = acc.type; patch.blce8Columnas = acc.blce8Columnas; }
+      else if (field === 'blce8Columnas') { patch.blce8Columnas = (acc.blce8Columnas || 'ACTIVO').toUpperCase(); patch.type = acc.type; }
+      else if (field === 'moneda') patch.moneda = (acc.moneda || 'CLP').toUpperCase();
+      else if (field === 'isImputable') patch.isImputable = acc.isImputable ?? true;
+      else patch[field] = !!(acc as any)[field];
+      await updateDoc(ref, patch);
+    } catch (e) {
+      console.warn('No se pudo grabar al instante:', e);
+      setDirtyRowIds(prev => new Set(prev).add(acc.id));
+      showNotice('error', 'No se pudo grabar el cambio al instante. Quedó marcado: presiona "Guardar Todo".');
+    }
+  };
+
   // Modificación de una celda en una fila
   const handleCellChange = (id: string, field: string, value: any) => {
+    const esGuardada = !id.startsWith('new_') && !id.startsWith('imported_');
+    const alInstante = esGuardada && (CAMPOS_AL_INSTANTE.has(field) || (field.startsWith('custom_') && typeof value === 'boolean'));
     // Forzar mayúsculas para campos de texto (código, nombre, IFRS, moneda, etc.)
     let formattedVal = value;
     if (typeof value === 'string' && ['name', 'code', 'codigoIFRS', 'moneda'].includes(field)) {
@@ -218,10 +252,11 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
         }
       }
 
+      if (alInstante) setTimeout(() => grabarAlInstante(updated, field), 0);
       return updated;
     }));
 
-    setDirtyRowIds(prev => new Set(prev).add(id));
+    if (!alInstante) setDirtyRowIds(prev => new Set(prev).add(id));
   };
 
   // Agregar una nueva fila a la grilla
@@ -349,11 +384,11 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
         showNotice('error', `La cuenta con código "${acc.code}" no tiene NOMBRE_CTA.`);
         return;
       }
-      // Regla: toda cuenta imputable que se crea o modifica debe tener su rubro IFRS.
+      // El rubro IFRS es opcional (si falta, los reportes usan el sugerido). Solo se frena si el rubro elegido contradice el tipo.
       const tipoFinal = opcionRubro(acc.rubroIFRS) ? TIPO_POR_NATURALEZA[opcionRubro(acc.rubroIFRS)!.naturaleza] : acc.type;
       const problemaRubro = validarRubroCuenta({ ...acc, type: tipoFinal });
-      if (problemaRubro) {
-        showNotice('error', `${problemaRubro} Elige el rubro en la columna RUBRO IFRS (o usa "Rubros sugeridos").`);
+      if (problemaRubro && opcionRubro(acc.rubroIFRS)) {
+        showNotice('error', `${problemaRubro} Elige el rubro correcto en la columna RUBRO IFRS.`);
         return;
       }
     }
@@ -1036,8 +1071,7 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
                 <th className="w-24 px-2 py-2 text-center border-r border-slate-700">C. MONET.</th>
                 <th className="w-24 px-2 py-2 text-center border-r border-slate-700">DIF. CAMBIO</th>
                 <th className="w-28 px-2 py-2 text-center border-r border-slate-700">BLCE 8 COLUM</th>
-                <th className="w-20 px-2 py-2 text-center border-r border-slate-700">IFRS</th>
-                <th className="w-52 px-2 py-2 text-center border-r border-slate-700" title="Rubro del Estado de Situación o de Resultados (NIC 1). Es obligatorio en cuentas imputables y manda sobre el código.">RUBRO IFRS *</th>
+                <th className="w-52 px-2 py-2 text-center border-r border-slate-700" title="Rubro del Estado de Situación o de Resultados (NIC 1). Opcional: si no lo eliges, los reportes usan el sugerido.">RUBRO IFRS</th>
                 {/* Columnas Dinámicas */}
                 {customColumns.map(col => (
                   <th key={col} className="w-28 px-2 py-2 text-center border-r border-slate-700 bg-indigo-900 text-indigo-200 relative group">
@@ -1124,15 +1158,6 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
                   </select>
                 </th>
                 <th className="p-1 border-r border-slate-800">
-                  <input
-                    type="text"
-                    placeholder="IFRS..."
-                    value={columnFilters.ifrs || ''}
-                    onChange={e => setColumnFilters(prev => ({ ...prev, ifrs: e.target.value }))}
-                    className="w-full bg-slate-950 border border-slate-700 text-emerald-400 placeholder-slate-500 px-1 py-0.5 rounded text-[10px] outline-none focus:ring-1 focus:ring-emerald-400"
-                  />
-                </th>
-                <th className="p-1 border-r border-slate-800">
                   <select
                     value={columnFilters.rubro || ''}
                     onChange={e => setColumnFilters(prev => ({ ...prev, rubro: e.target.value }))}
@@ -1174,7 +1199,7 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
             <tbody className="divide-y divide-slate-200">
               {loading ? (
                 <tr>
-                  <td colSpan={20 + customColumns.length} className="p-8 text-center text-slate-500 font-medium">
+                  <td colSpan={19 + customColumns.length} className="p-8 text-center text-slate-500 font-medium">
                     <div className="flex items-center justify-center gap-2">
                       <RefreshCw className="w-4 h-4 animate-spin text-emerald-600" />
                       <span>Cargando matriz contable...</span>
@@ -1183,7 +1208,7 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
                 </tr>
               ) : filteredAccounts.length === 0 ? (
                 <tr>
-                  <td colSpan={20 + customColumns.length} className="p-8 text-center text-slate-400">
+                  <td colSpan={19 + customColumns.length} className="p-8 text-center text-slate-400">
                     <p className="font-semibold text-sm text-slate-700 mb-1">No hay cuentas en la grilla</p>
                     <p className="text-xs text-slate-500 mb-3">Puedes agregar filas manualmente, cargar el Plan Estándar Chileno o importar un archivo Excel.</p>
                     <div className="flex justify-center gap-2">
@@ -1452,17 +1477,6 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
                         </select>
                       </td>
 
-                      {/* Q: IFRS */}
-                      <td className="p-1 border-r border-slate-200">
-                        <input
-                          type="text"
-                          value={acc.codigoIFRS || ''}
-                          onChange={e => handleCellChange(acc.id, 'codigoIFRS', e.target.value)}
-                          placeholder="1101"
-                          className="w-full px-1.5 py-1 font-mono text-[11px] text-center bg-transparent rounded outline-none focus:bg-white focus:ring-1 focus:ring-emerald-500"
-                        />
-                      </td>
-
                       {/* RUBRO IFRS (regla): obligatorio en imputables; si falta se muestra la sugerencia */}
                       <td className={`p-1 border-r border-slate-200 ${acc.isImputable !== false && !opcionRubro(acc.rubroIFRS) ? 'bg-amber-50' : ''}`}>
                         <select
@@ -1547,7 +1561,7 @@ export default function PlanDeCuentasGrid({ studyId, company, onRefreshCompany }
             )}
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-[11px] text-slate-400">Presiona "Guardar Todo" para sincronizar la base de datos</span>
+            <span className="text-[11px] text-slate-400">Lo que marcas (SI/NO) y lo que eliges en listas queda grabado al instante. Código, nombre y cuentas nuevas: "Guardar Todo".</span>
           </div>
         </div>
       </div>

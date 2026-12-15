@@ -1715,6 +1715,26 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const cs = buscarCausasDescuadre({ lineas: ls, movLibros: [], vouchers: vs, cuenta: { id: 'B' }, periodo: '2026-06', diferencia: 76535 });
     ok('Descuadre: encuentra conciliación con montos distintos y conciliado con comprobante inexistente', cs.some(c => /montos distintos/.test(c.tipo) && Math.abs(c.monto) === 76535) && cs.some(c => /inexistente/.test(c.tipo)));
   }
+  { const RR = await import('../src/utils/resumenPorRut');
+    const D = [
+      { tipoRegistro: 'Venta', tipoDoc: '33', folio: '309', fechaEmision: '2026-11-30', period: '2026-11', rutReceptor: '76.111.111-1', razonSocialReceptor: 'CLIENTE X', montoNeto: 6378779, montoIva: 1211968, montoTotal: 7590747 },
+      { tipoRegistro: 'Venta', tipoDoc: '33', folio: '306', fechaEmision: '2026-11-09', period: '2026-11', rutReceptor: '76111111-1', razonSocialReceptor: 'CLIENTE X', montoNeto: 3722974, montoIva: 707365, montoTotal: 4430339 },
+      { tipoRegistro: 'Venta', tipoDoc: '33', folio: '303', fechaEmision: '2026-10-20', period: '2026-10', rutReceptor: '76111111-1', razonSocialReceptor: 'CLIENTE X', montoNeto: 7455112, montoIva: 1416471, montoTotal: 8871583 },
+      { tipoRegistro: 'Venta', tipoDoc: '33', folio: '303', fechaEmision: '2026-10-20', period: '2026-10', rutReceptor: '76111111-1', razonSocialReceptor: 'CLIENTE X', montoNeto: 7455112, montoIva: 1416471, montoTotal: 8871583 },
+      { tipoRegistro: 'Venta', tipoDoc: '61', folio: '12', fechaEmision: '2026-11-15', period: '2026-11', rutReceptor: '76111111-1', razonSocialReceptor: 'CLIENTE X', montoNeto: 100000, montoIva: 19000, montoTotal: 119000 },
+      { tipoRegistro: 'Venta', tipoDoc: '33', folio: '400', fechaEmision: '2026-12-01', period: '2026-12', rutReceptor: '76111111-1', razonSocialReceptor: 'CLIENTE X', montoNeto: 1, montoIva: 0, montoTotal: 1 },
+      { tipoRegistro: 'Compra', tipoDoc: '33', folio: '5', fechaEmision: '2026-11-01', period: '2026-11', rutEmisor: '76111111-1', razonSocialEmisor: 'CLIENTE X', montoNeto: 10, montoIva: 2, montoTotal: 12 },
+      { tipoRegistro: 'Honorarios', tipoDoc: 'BHE', folio: '7', fechaEmision: '2026-11-03', period: '2026-11', rutEmisor: '12345678-5', razonSocialEmisor: 'JUAN', montoBruto: 1000000, montoRetencion: 152500, montoLiquido: 847500 },
+    ];
+    const r1 = RR.resumenPorRut(D, 'Venta', '76.111.111-1', '2026-10-01', '2026-11-30');
+    ok('Resumen por RUT: suma todas las facturas del cliente en el rango (sin duplicados), y la NC resta',
+      r1.totales.documentos === 4 && r1.totales.neto === 6378779 + 3722974 + 7455112 - 100000 && r1.totales.total === 7590747 + 4430339 + 8871583 - 119000 && r1.filas[0].folio === '303');
+    ok('Resumen por RUT: compras y ventas del mismo RUT van separadas', RR.resumenPorRut(D, 'Compra', '76111111-1', '', '').totales.total === 12);
+    const h = RR.resumenPorRut(D, 'Honorarios', '12.345.678-5', '2026-01-01', '2026-12-31');
+    ok('Resumen por RUT: honorarios suma bruto, retención y líquido', h.totales.bruto === 1000000 && h.totales.retencion === 152500 && h.totales.liquido === 847500);
+    ok('Resumen por RUT: lista de clientes con cantidad de documentos', RR.contrapartes(D, 'Venta').length === 1 && RR.contrapartes(D, 'Venta')[0].documentos === 6);
+    ok('Resumen por RUT: la O/C sale de la referencia 801 del XML', RR.ordenesDeCompra('<DTE><Referencia><TpoDocRef>801</TpoDocRef><FolioRef>2731</FolioRef></Referencia><Referencia><TpoDocRef>HES</TpoDocRef><FolioRef>9</FolioRef></Referencia></DTE>').join() === '2731');
+    ok('Resumen por RUT: fechas dd/mm/aaaa', RR.fechaCl('2026-11-09') === '09/11/2026'); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

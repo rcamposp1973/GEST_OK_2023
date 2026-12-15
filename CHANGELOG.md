@@ -278,6 +278,12 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ## 1.67.3 — RCV: mensaje correcto cuando el SII no responde
 - Si la conexión directa al SII (clave tributaria) falla un momento y la empresa no tiene certificado digital, ya no pide "Certificado Digital Requerido": dice que el SII no respondió y que basta con reintentar. El certificado solo lo usa el respaldo.
+
+## 1.68.0 — RCV: Resumen por RUT (clientes, proveedores y honorarios)
+- Botón "Resumen por RUT" en el RCV: eliges Clientes, Proveedores u Honorarios, el RUT y el rango de fechas, y muestra cada documento con folio, fecha, neto, exento, IVA y total (honorarios: bruto, retención y líquido), con los totales.
+- Las notas de crédito restan. Un documento repetido en el RCV se cuenta una vez.
+- Columna O/C leída de la referencia 801 del XML, cuando el XML está en Gest_OK.
+- Exportar a Excel con encabezado de la empresa, la contraparte y el rango, listo para enviar.
 ---
 
 ## 1.42.2 — 2026-12-05

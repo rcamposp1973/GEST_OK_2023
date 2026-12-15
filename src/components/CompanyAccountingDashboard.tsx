@@ -107,6 +107,7 @@ import { useSystemFormat } from '../context/SystemFormatContext';
 import AgenticStudyHub2040 from './AgenticStudyHub2040';
 import AgenticPymeHub2040 from './AgenticPymeHub2040';
 import * as XLSX from 'xlsx';
+import ResumenPorRutModal from './ResumenPorRutModal';
 import { filasComprobantes, lineasParaCopiar, mismaFechaEnMes } from '../utils/comprobantesExcel';
 import { useProcess } from '../context/ProcessContext';
 import { validateVoucherLine, isCustomAnalysisRequired, sanitizeVoucherLine, sanitizeVoucherLines } from '../utils/voucherValidation';
@@ -441,6 +442,7 @@ export default function CompanyAccountingDashboard({
   const [rcvBuscar, setRcvBuscar] = useState('');
   // Grilla del RCV: ver el año completo del período elegido y ordenar por columna (por defecto, mes y fecha)
   const [rcvVerAnio, setRcvVerAnio] = useState(false);
+  const [resumenRutOpen, setResumenRutOpen] = useState(false);
   // Desde la grilla del RCV: abrir la ficha del auxiliar (o crearla) y marcar los RUT nuevos sin configurar
   const [auxModalRcvOpen, setAuxModalRcvOpen] = useState(false);
   const [auxNuevoDesdeRcv, setAuxNuevoDesdeRcv] = useState<{ rut: string; name?: string; role?: string } | null>(null);
@@ -7102,6 +7104,8 @@ export default function CompanyAccountingDashboard({
       {/* TAB 4: RCV & SII IMPORT */}
       {pestanaViva('rcv') && <PestanaViva visible={activeTab === 'rcv'}>{(
         <div className="space-y-6">
+          <ResumenPorRutModal isOpen={resumenRutOpen} onClose={() => setResumenRutOpen(false)} docs={rcvDocuments} studyId={studyId}
+            company={company} anio={selectedRcvPeriod.slice(0, 4)} nombreTipoDoc={formatChileanDteType} />
           {/* Ficha del auxiliar abierta desde la grilla del RCV (clic en el RUT) */}
           <AuxiliaryModal
             isOpen={auxModalRcvOpen}
@@ -7371,6 +7375,13 @@ export default function CompanyAccountingDashboard({
                 )}
               </div>
               <div className="flex items-center gap-2.5 flex-wrap">
+                <button
+                  onClick={() => setResumenRutOpen(true)}
+                  className="bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-semibold px-3.5 py-2 rounded-lg transition-colors shadow-sm cursor-pointer"
+                  title="Cuánto llevamos con un cliente, proveedor o prestador de honorarios: documentos, totales y Excel para enviar"
+                >
+                  <span>Resumen por RUT</span>
+                </button>
                 <button
                   onClick={handleDepurarDuplicados}
                   className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-3.5 py-2 rounded-lg transition-colors shadow-sm flex items-center gap-1.5 cursor-pointer"

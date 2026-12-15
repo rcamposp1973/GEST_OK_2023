@@ -284,6 +284,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Las notas de crédito restan. Un documento repetido en el RCV se cuenta una vez.
 - Columna O/C leída de la referencia 801 del XML, cuando el XML está en Gest_OK.
 - Exportar a Excel con encabezado de la empresa, la contraparte y el rango, listo para enviar.
+
+## 1.68.1 — Panel del estudio: nunca más "0 clientes" por un corte de conexión
+- La lista de clientes, usuarios y asignaciones se lee directo del servidor, con 3 reintentos. Si la conexión falla, muestra "No se pudo conectar… tus datos están bien guardados" y un botón Reintentar, en vez de una lista vacía.
 ---
 
 ## 1.42.2 — 2026-12-05

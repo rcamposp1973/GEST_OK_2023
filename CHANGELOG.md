@@ -275,6 +275,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - El rubro IFRS ya no es obligatorio: si falta, se graba igual y los reportes usan el sugerido. Solo se frena si el rubro elegido contradice el tipo de la cuenta.
 - Marcar o desmarcar (SI/NO), moneda, balance 8 columnas y rubro IFRS quedan grabados al instante, sin "Guardar Todo" (en cuentas ya guardadas).
 - Se quitó la columna "IFRS" (código), queda solo RUBRO IFRS.
+
+## 1.67.3 — RCV: mensaje correcto cuando el SII no responde
+- Si la conexión directa al SII (clave tributaria) falla un momento y la empresa no tiene certificado digital, ya no pide "Certificado Digital Requerido": dice que el SII no respondió y que basta con reintentar. El certificado solo lo usa el respaldo.
 ---
 
 ## 1.42.2 — 2026-12-05

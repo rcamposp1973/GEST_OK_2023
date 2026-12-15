@@ -2832,7 +2832,7 @@ export default function CompanyAccountingDashboard({
           alert(`Certificado Digital Requerido para Sincronización Automática:\n\n${data.error}\n\nPara consultar automáticamente vía API del SII, la empresa debe tener configurado su Certificado Digital (.pfx).\n\nAlternativamente, puede cargar directamente los archivos oficiales descargados del portal del SII usando el botón "Cargar CSV/TXT Manual".`);
           return;
         }
-        alert(`Error al conectar con la API del Facturador SII:\n\n${data.error || 'No se pudo completar el rescate desde la API.'}`);
+        alert(`No se pudo rescatar el RCV desde el SII:\n\n${data.error || 'No se pudo completar el rescate.'}`);
         return;
       }
 

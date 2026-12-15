@@ -1300,6 +1300,14 @@ async function respaldoSimpleApi(req: IncomingMessage, token: string, b: any, mo
     });
     const d: any = await r.json().catch(() => null);
     if (!d) return { success: false, error: `${motivo} (el respaldo SimpleAPI no respondió, HTTP ${r.status})` };
+    // El respaldo exige certificado digital. Si la empresa no lo tiene, el problema real es la conexión directa
+    // (clave tributaria): se informa eso, no "falta el certificado", que confunde.
+    if (d.needsCertificate) {
+      const sinClave = /no tiene guardada su clave tributaria/i.test(motivo);
+      return { success: false, error: sinClave
+        ? `${motivo} Guárdala en la configuración de la empresa para rescatar el RCV.`
+        : `Esta vez el SII no respondió a la conexión directa (${motivo}).\n\nNo se usó el respaldo porque la empresa no tiene certificado digital, y no lo necesita: normalmente basta con intentar de nuevo en unos segundos.` };
+    }
     return { ...d, respaldo: 'SimpleAPI', motivoRespaldo: motivo };
   } catch (e: any) {
     return { success: false, error: `${motivo} (respaldo SimpleAPI: ${e?.message || e})` };

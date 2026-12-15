@@ -292,6 +292,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Si una cuenta exige N° de documento, fecha de vencimiento, centro de costo o ítem y el libro no lo trae, ahora pregunta cómo llenarlo (una vez por cuenta), con una propuesta: N° = período, RUT del trabajador o número fijo; vencimiento = último día del mes o un día del mes siguiente.
 - "Usar lo propuesto en todas" o "Aplicar" por cuenta. Con "Guardar reglas de esta empresa" queda aprendido para los próximos meses.
 - El Excel trae TipoDocumento, FolioDocumento y FechaVencimiento llenos.
+
+## 1.69.1 — Importación inteligente: tipo de documento según el descuento
+- Nueva opción (y propuesta por defecto) "Según el descuento": el tipo de documento sale del concepto (Anticipo, Préstamo, Sobregiro, Crédito, Retención judicial u Otro). El RUT del trabajador sigue como auxiliar; se quitó la opción de usarlo como N° de documento.
 ---
 
 ## 1.42.2 — 2026-12-05

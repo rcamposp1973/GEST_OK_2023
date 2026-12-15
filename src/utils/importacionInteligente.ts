@@ -516,6 +516,18 @@ export function aprender(reglas: ReglasImportacion, l: Libro, confirmadas: {
   return out;
 }
 
+/** Valor especial: el tipo de documento sale del concepto del descuento (Anticipo, Préstamo, Otro…). */
+export const TIPO_SEGUN_CONCEPTO = '__concepto__';
+export function tipoDocSegunConcepto(glosa: string): string {
+  const g = norm(glosa);
+  if (/anticipo/.test(g)) return 'Anticipo';
+  if (/prestamo/.test(g)) return 'Préstamo';
+  if (/sobregiro/.test(g)) return 'Sobregiro';
+  if (/ccaf|caja|credito/.test(g)) return 'Crédito';
+  if (/judicial/.test(g)) return 'Retención judicial';
+  return 'Otro';
+}
+
 type CuentaPlan = { code: string; name: string; requiereDocumento?: boolean; requiereVencimiento?: boolean; requiereCentroCosto?: boolean; requiereItemGasto?: boolean };
 
 /** Completa en cada línea lo que su cuenta exige, según las reglas aprendidas (no inventa: solo aplica lo respondido). */
@@ -528,7 +540,7 @@ export function completarRequisitos(lineas: LineaComprobante[], plan: CuentaPlan
     if (!a || !rq) return l;
     const x = { ...l };
     if (a.requiereDocumento && !x.folioDoc && rq.documento) {
-      x.tipoDoc = rq.documento.tipo;
+      x.tipoDoc = rq.documento.tipo === TIPO_SEGUN_CONCEPTO ? tipoDocSegunConcepto(l.glosa) : rq.documento.tipo;
       x.folioDoc = rq.documento.folio === 'periodo' ? `${anio}${mm}`
         : rq.documento.folio === 'rut' ? (String(l.rut || '').replace(/[^0-9kK]/g, '').slice(0, -1) || `${anio}${mm}`)
         : (rq.documento.fijo || '');

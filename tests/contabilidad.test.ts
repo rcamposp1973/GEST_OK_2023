@@ -1746,6 +1746,10 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
       L2[0].folioDoc === '11752337' && L2[0].vencimiento === '2027-01-10' && L2[1].folioDoc === '202612' && L2[1].centroCosto === 'A101' && II.preguntasRequisitos(L2, plan).length === 0 && II.revisarContraPlan(L2, plan).length === 0);
     const f = II.filasPlantilla([L2[0]], { fecha: '2026-12-31', periodo: '2026-12', glosa: 'R' });
     ok('Importación inteligente: el Excel trae tipo, N° de documento y vencimiento', f[0][12] === 'REM' && f[0][13] === '11752337' && f[0][14] === '2027-01-10');
+    const L3 = II.completarRequisitos([{ cuenta: '1104003', debe: 0, haber: 1, glosa: 'Descuento Anticipo', rut: '1-9' }, { cuenta: '1104003', debe: 0, haber: 1, glosa: 'Descuento préstamo N°1', rut: '1-9' }, { cuenta: '1104003', debe: 0, haber: 1, glosa: 'Otros Descuentos', rut: '1-9' }] as any, plan,
+      { '1104003': { documento: { tipo: II.TIPO_SEGUN_CONCEPTO, folio: 'periodo' as const }, vencimiento: { modo: 'finMes' as const } } }, 2026, 6);
+    ok('Importación inteligente: el tipo de documento sale del descuento (Anticipo, Préstamo, Otro) y el RUT sigue de auxiliar',
+      L3.map(x => x.tipoDoc).join() === 'Anticipo,Préstamo,Otro' && L3[0].folioDoc === '202606' && L3[0].vencimiento === '2026-06-30' && L3[0].rut === '1-9');
     ok('Importación inteligente: lo respondido queda en las reglas al guardar', !!II.aprender({ centros: {}, cuentaPorPrefijo: {}, items: {}, requisitos: req } as any, { conceptos: [], trabajadores: [] } as any, {}).requisitos?.['1104003']); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');

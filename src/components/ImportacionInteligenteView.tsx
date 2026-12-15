@@ -9,7 +9,7 @@ import { liquidacionesDesdeLibro } from '../utils/liquidacionesTalana';
 import {
   ReglasImportacion, REGLAS_VACIAS, Libro, leerLibroRemuneraciones, chequearLibro, revisarContraPlan,
   generarComprobante, datosComprobante, filasPlantilla, ENCABEZADOS_PLANTILLA, aprender, norm, prefijo,
-  completarRequisitos, preguntasRequisitos, ReglaRequisitos,
+  completarRequisitos, preguntasRequisitos, ReglaRequisitos, TIPO_SEGUN_CONCEPTO,
 } from '../utils/importacionInteligente';
 
 interface Props {
@@ -117,7 +117,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
   const preguntasReq = useMemo(() => preguntasRequisitos(lineasFinal, accounts as any), [lineasFinal, accounts]);
   const [borradorReq, setBorradorReq] = useState<Record<string, ReglaRequisitos>>({});
   const propuesta = (cuenta: string, falta: string[]): ReglaRequisitos => ({
-    ...(falta.includes('documento') ? { documento: { tipo: 'REM', folio: 'periodo' as const } } : {}),
+    ...(falta.includes('documento') ? { documento: { tipo: TIPO_SEGUN_CONCEPTO, folio: 'periodo' as const } } : {}),
     ...(falta.includes('vencimiento') ? { vencimiento: { modo: 'finMes' as const } } : {}),
     ...(falta.includes('centroCosto') ? { centroCosto: '' } : {}),
     ...(falta.includes('item') ? { item: '' } : {}),
@@ -350,7 +350,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
               {preguntasReq.length > 0 && (
                 <div className="mb-3 border border-amber-300 bg-amber-50 rounded-md p-3 text-xs text-amber-900">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                    <div className="font-semibold">Estas cuentas exigen datos que el libro no trae. Dime cómo llenarlos (lo aprendo para los próximos meses):</div>
+                    <div className="font-semibold">Estas cuentas exigen datos que el libro no trae. Dime cómo llenarlos (lo aprendo para los próximos meses). El RUT del trabajador ya va como auxiliar.</div>
                     <button type="button" onClick={aplicarTodasReq} className="font-semibold border border-amber-500 bg-white hover:bg-amber-100 rounded-md px-3 py-1">Usar lo propuesto en todas</button>
                   </div>
                   <div className="space-y-2">
@@ -363,12 +363,17 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                             {p.falta.includes('documento') && (
                               <>
                                 <label className="text-[11px] text-slate-600">Tipo documento
-                                  <input className={input + ' block w-24'} value={rq.documento?.tipo || ''} onChange={e => editarReq(p.cuenta, p.falta, { documento: { ...(rq.documento || { folio: 'periodo' }), tipo: e.target.value } as any })} />
+                                  <select className={input + ' block'} value={rq.documento?.tipo === TIPO_SEGUN_CONCEPTO ? TIPO_SEGUN_CONCEPTO : 'fijo'} onChange={e => editarReq(p.cuenta, p.falta, { documento: { ...(rq.documento || { folio: 'periodo' }), tipo: e.target.value === TIPO_SEGUN_CONCEPTO ? TIPO_SEGUN_CONCEPTO : 'Otro' } as any })}>
+                                    <option value={TIPO_SEGUN_CONCEPTO}>Según el descuento (Anticipo, Préstamo, Otro…)</option>
+                                    <option value="fijo">Uno fijo</option>
+                                  </select>
                                 </label>
+                                {rq.documento?.tipo !== TIPO_SEGUN_CONCEPTO && (
+                                  <label className="text-[11px] text-slate-600">Tipo<input className={input + ' block w-24'} value={rq.documento?.tipo || ''} onChange={e => editarReq(p.cuenta, p.falta, { documento: { ...(rq.documento as any), tipo: e.target.value } })} /></label>
+                                )}
                                 <label className="text-[11px] text-slate-600">N° documento
                                   <select className={input + ' block'} value={rq.documento?.folio || 'periodo'} onChange={e => editarReq(p.cuenta, p.falta, { documento: { ...(rq.documento || { tipo: 'REM' }), folio: e.target.value as any } as any })}>
                                     <option value="periodo">El período ({anio}{String(mes).padStart(2, '0')})</option>
-                                    <option value="rut">RUT del trabajador (sin DV)</option>
                                     <option value="fijo">Un número fijo</option>
                                   </select>
                                 </label>

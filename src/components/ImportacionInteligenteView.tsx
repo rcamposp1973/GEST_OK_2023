@@ -9,6 +9,7 @@ import { liquidacionesDesdeLibro } from '../utils/liquidacionesTalana';
 import {
   ReglasImportacion, REGLAS_VACIAS, Libro, leerLibroRemuneraciones, chequearLibro, revisarContraPlan,
   generarComprobante, datosComprobante, filasPlantilla, ENCABEZADOS_PLANTILLA, aprender, norm, prefijo,
+  completarRequisitos, preguntasRequisitos, ReglaRequisitos,
 } from '../utils/importacionInteligente';
 
 interface Props {
@@ -111,18 +112,46 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
   const cuentasSinSugerencia = cuentasPorConfirmar.filter(c => !c.sugerido);
   const usarSugeridas = () => cuentasPorConfirmar.forEach(c => { if (c.sugerido) setCuentaConcepto(c.clave, c.sugerido); });
   // Revisión contra la configuración del plan de cuentas (cuenta existe, imputable, exige CC / ítem / RUT…)
-  const problemasPlan = useMemo(() => (resultado ? revisarContraPlan(resultado.lineas, accounts as any) : []), [resultado, accounts]);
+  // Lo que cada cuenta exige (N° documento, vencimiento, CC, ítem) se completa con lo aprendido; lo que falta se pregunta
+  const lineasFinal = useMemo(() => (resultado ? completarRequisitos(resultado.lineas, accounts as any, reglas.requisitos, anio, mes) : []), [resultado, accounts, reglas.requisitos, anio, mes]);
+  const preguntasReq = useMemo(() => preguntasRequisitos(lineasFinal, accounts as any), [lineasFinal, accounts]);
+  const [borradorReq, setBorradorReq] = useState<Record<string, ReglaRequisitos>>({});
+  const propuesta = (cuenta: string, falta: string[]): ReglaRequisitos => ({
+    ...(falta.includes('documento') ? { documento: { tipo: 'REM', folio: 'periodo' as const } } : {}),
+    ...(falta.includes('vencimiento') ? { vencimiento: { modo: 'finMes' as const } } : {}),
+    ...(falta.includes('centroCosto') ? { centroCosto: '' } : {}),
+    ...(falta.includes('item') ? { item: '' } : {}),
+    ...(borradorReq[cuenta] || {}),
+  });
+  const editarReq = (cuenta: string, falta: string[], cambio: Partial<ReglaRequisitos>) =>
+    setBorradorReq(b => ({ ...b, [cuenta]: { ...propuesta(cuenta, falta), ...cambio } }));
+  const reqCompleto = (rq: ReglaRequisitos, falta: string[]) =>
+    (!falta.includes('documento') || !!(rq.documento && (rq.documento.folio !== 'fijo' || rq.documento.fijo))) &&
+    (!falta.includes('centroCosto') || !!rq.centroCosto) && (!falta.includes('item') || !!rq.item);
+  const aplicarReq = (cuenta: string, falta: string[]) =>
+    setReglas(r => ({ ...r, requisitos: { ...(r.requisitos || {}), [cuenta]: { ...(r.requisitos?.[cuenta] || {}), ...propuesta(cuenta, falta) } } }));
+  const aplicarTodasReq = () => setReglas(r => {
+    const req = { ...(r.requisitos || {}) };
+    preguntasReq.forEach(p => { const rq = propuesta(p.cuenta, p.falta); if (reqCompleto(rq, p.falta)) req[p.cuenta] = { ...(req[p.cuenta] || {}), ...rq }; });
+    return { ...r, requisitos: req };
+  });
+  const problemasPlan = useMemo(() => {
+    const todos = revisarContraPlan(lineasFinal, accounts as any);
+    // lo que se está preguntando arriba no se repite como error
+    const preguntadas = new Set(preguntasReq.map(p => p.cuenta));
+    return todos.filter(p => !(preguntadas.has(p.cuenta.split(' ')[0]) && /documento|vencimiento|centro de costo|ítem/.test(p.problema)));
+  }, [lineasFinal, accounts, preguntasReq]);
 
   // los prefijos solo se conocen cuando todos los centros están resueltos
   const listo = !!resultado && centrosSinResolver.length === 0 && faltanPrefijos.length === 0;
-  const sinProblemas = problemasPlan.length === 0 && cuentasPorConfirmar.length === 0;
+  const sinProblemas = problemasPlan.length === 0 && cuentasPorConfirmar.length === 0 && preguntasReq.length === 0;
   const cuadra = !!resultado && Math.round(resultado.debe) === Math.round(resultado.haber);
 
   const claveDe = (nombre: string) => libro?.conceptos.find(c => c.nombre === nombre)?.clave || norm(nombre);
 
   const descargar = () => {
     if (!resultado) return;
-    const filas = filasPlantilla(resultado.lineas, meta);
+    const filas = filasPlantilla(lineasFinal, meta);
     const ws = XLSX.utils.aoa_to_sheet([ENCABEZADOS_PLANTILLA as any, ...filas]); // un solo encabezado
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Comprobantes');
@@ -318,6 +347,63 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                 <span className="text-slate-500">{resultado.lineas.length} líneas</span>
                 <label className="text-xs text-slate-500">N° comprobante <InputNumeroEvento className={input + ' w-20 ml-1'} value={numero} onChange={e => setNumero(+e.target.value || 1)} decimales={4} /></label>
               </div>
+              {preguntasReq.length > 0 && (
+                <div className="mb-3 border border-amber-300 bg-amber-50 rounded-md p-3 text-xs text-amber-900">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div className="font-semibold">Estas cuentas exigen datos que el libro no trae. Dime cómo llenarlos (lo aprendo para los próximos meses):</div>
+                    <button type="button" onClick={aplicarTodasReq} className="font-semibold border border-amber-500 bg-white hover:bg-amber-100 rounded-md px-3 py-1">Usar lo propuesto en todas</button>
+                  </div>
+                  <div className="space-y-2">
+                    {preguntasReq.map(p => {
+                      const rq = propuesta(p.cuenta, p.falta);
+                      return (
+                        <div key={p.cuenta} className="bg-white border border-amber-200 rounded-md p-2">
+                          <div className="font-semibold text-slate-800">{p.cuenta} {p.nombre} <span className="font-normal text-slate-500">({p.lineas} línea(s): {p.glosas.join(', ')})</span></div>
+                          <div className="flex flex-wrap gap-3 mt-1.5 items-end">
+                            {p.falta.includes('documento') && (
+                              <>
+                                <label className="text-[11px] text-slate-600">Tipo documento
+                                  <input className={input + ' block w-24'} value={rq.documento?.tipo || ''} onChange={e => editarReq(p.cuenta, p.falta, { documento: { ...(rq.documento || { folio: 'periodo' }), tipo: e.target.value } as any })} />
+                                </label>
+                                <label className="text-[11px] text-slate-600">N° documento
+                                  <select className={input + ' block'} value={rq.documento?.folio || 'periodo'} onChange={e => editarReq(p.cuenta, p.falta, { documento: { ...(rq.documento || { tipo: 'REM' }), folio: e.target.value as any } as any })}>
+                                    <option value="periodo">El período ({anio}{String(mes).padStart(2, '0')})</option>
+                                    <option value="rut">RUT del trabajador (sin DV)</option>
+                                    <option value="fijo">Un número fijo</option>
+                                  </select>
+                                </label>
+                                {rq.documento?.folio === 'fijo' && (
+                                  <label className="text-[11px] text-slate-600">Número<input className={input + ' block w-28'} value={rq.documento?.fijo || ''} onChange={e => editarReq(p.cuenta, p.falta, { documento: { ...(rq.documento as any), fijo: e.target.value } })} /></label>
+                                )}
+                              </>
+                            )}
+                            {p.falta.includes('vencimiento') && (
+                              <>
+                                <label className="text-[11px] text-slate-600">Vencimiento
+                                  <select className={input + ' block'} value={rq.vencimiento?.modo || 'finMes'} onChange={e => editarReq(p.cuenta, p.falta, { vencimiento: { modo: e.target.value as any, dia: rq.vencimiento?.dia || 10 } })}>
+                                    <option value="finMes">Último día del mes</option>
+                                    <option value="diaMesSiguiente">Un día del mes siguiente</option>
+                                  </select>
+                                </label>
+                                {rq.vencimiento?.modo === 'diaMesSiguiente' && (
+                                  <label className="text-[11px] text-slate-600">Día<input type="number" min={1} max={31} className={input + ' block w-16'} value={rq.vencimiento?.dia || 10} onChange={e => editarReq(p.cuenta, p.falta, { vencimiento: { modo: 'diaMesSiguiente', dia: +e.target.value || 10 } })} /></label>
+                                )}
+                              </>
+                            )}
+                            {p.falta.includes('centroCosto') && (
+                              <label className="text-[11px] text-slate-600">Centro de costo<input className={input + ' block w-24'} value={rq.centroCosto || ''} onChange={e => editarReq(p.cuenta, p.falta, { centroCosto: e.target.value.trim() })} /></label>
+                            )}
+                            {p.falta.includes('item') && (
+                              <label className="text-[11px] text-slate-600">Ítem<input className={input + ' block w-24'} value={rq.item || ''} onChange={e => editarReq(p.cuenta, p.falta, { item: e.target.value.trim() })} /></label>
+                            )}
+                            <button type="button" disabled={!reqCompleto(rq, p.falta)} onClick={() => aplicarReq(p.cuenta, p.falta)} className="font-semibold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-40 rounded-md px-3 py-1.5">Aplicar</button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               {problemasPlan.length > 0 ? (
                 <div className="mb-3 border border-red-200 bg-red-50 rounded-md p-3 text-xs text-red-800">
                   <div className="font-semibold mb-1">Revisión contra el plan de cuentas: {problemasPlan.reduce((s2, p) => s2 + p.lineas, 0)} línea(s) no cumplen. Corrígelas antes de descargar.</div>
@@ -325,7 +411,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                     {problemasPlan.map((p, i) => <li key={i}><b>{p.cuenta}</b>: {p.problema} ({p.lineas} línea(s): {p.glosas.join(', ')}).</li>)}
                   </ul>
                 </div>
-              ) : (
+              ) : preguntasReq.length > 0 ? null : (
                 <div className="mb-3 text-xs font-semibold text-emerald-700">Revisión contra el plan de cuentas: todas las líneas tienen cuenta y cumplen su configuración (imputable, centro de costo, ítem y RUT cuando la cuenta los exige).</div>
               )}
               <div className="max-h-72 overflow-auto border border-slate-200 rounded-md">
@@ -334,7 +420,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                     <th className="text-left p-2">Cuenta</th><th className="text-left p-2">Glosa</th><th className="text-left p-2">CC</th><th className="text-left p-2">Ítem</th><th className="text-right p-2">Debe</th><th className="text-right p-2">Haber</th>
                   </tr></thead>
                   <tbody>
-                    {resultado.lineas.slice(0, 200).map((l, i) => (
+                    {lineasFinal.slice(0, 200).map((l, i) => (
                       <tr key={i} className="border-t border-slate-100">
                         <td className="p-2">{l.cuenta || ''}</td><td className="p-2">{l.glosa}{l.razonSocial ? ` — ${l.razonSocial}` : ''}</td>
                         <td className="p-2">{l.centroCosto || ''}</td><td className="p-2">{l.item || ''}</td>

@@ -1735,6 +1735,18 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Resumen por RUT: lista de clientes con cantidad de documentos', RR.contrapartes(D, 'Venta').length === 1 && RR.contrapartes(D, 'Venta')[0].documentos === 6);
     ok('Resumen por RUT: la O/C sale de la referencia 801 del XML', RR.ordenesDeCompra('<DTE><Referencia><TpoDocRef>801</TpoDocRef><FolioRef>2731</FolioRef></Referencia><Referencia><TpoDocRef>HES</TpoDocRef><FolioRef>9</FolioRef></Referencia></DTE>').join() === '2731');
     ok('Resumen por RUT: fechas dd/mm/aaaa', RR.fechaCl('2026-11-09') === '09/11/2026'); }
+  { const II = await import('../src/utils/importacionInteligente');
+    const plan = [{ code: '1104003', name: 'CTA CTE TRABAJADORES', requiereDocumento: true, requiereVencimiento: true }, { code: '1104012', name: 'SOBREGIRO', requiereDocumento: true, requiereCentroCosto: true }];
+    const L: any[] = [{ cuenta: '1104003', debe: 0, haber: 10, glosa: 'Descuento Anticipo', rut: '11.752.337-3' }, { cuenta: '1104012', debe: 5, haber: 0, glosa: 'Sobregiro' }];
+    const p0 = II.preguntasRequisitos(L, plan);
+    ok('Importación inteligente: pregunta una vez por cuenta lo que exige y el libro no trae', p0.length === 2 && p0[0].falta.join() === 'documento,vencimiento' && p0[1].falta.join() === 'documento,centroCosto');
+    const req = { '1104003': { documento: { tipo: 'REM', folio: 'rut' as const }, vencimiento: { modo: 'diaMesSiguiente' as const, dia: 10 } }, '1104012': { documento: { tipo: 'REM', folio: 'periodo' as const }, centroCosto: 'A101' } };
+    const L2 = II.completarRequisitos(L, plan, req, 2026, 12);
+    ok('Importación inteligente: aplica lo aprendido (folio por RUT o período, vencimiento del mes siguiente, CC)',
+      L2[0].folioDoc === '11752337' && L2[0].vencimiento === '2027-01-10' && L2[1].folioDoc === '202612' && L2[1].centroCosto === 'A101' && II.preguntasRequisitos(L2, plan).length === 0 && II.revisarContraPlan(L2, plan).length === 0);
+    const f = II.filasPlantilla([L2[0]], { fecha: '2026-12-31', periodo: '2026-12', glosa: 'R' });
+    ok('Importación inteligente: el Excel trae tipo, N° de documento y vencimiento', f[0][12] === 'REM' && f[0][13] === '11752337' && f[0][14] === '2027-01-10');
+    ok('Importación inteligente: lo respondido queda en las reglas al guardar', !!II.aprender({ centros: {}, cuentaPorPrefijo: {}, items: {}, requisitos: req } as any, { conceptos: [], trabajadores: [] } as any, {}).requisitos?.['1104003']); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

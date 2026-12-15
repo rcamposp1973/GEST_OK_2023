@@ -18,7 +18,18 @@ export interface ReglasImportacion {
   /** Concepto normalizado → cuenta, para lo que no va por centro de costo: descuentos, leyes sociales,
    *  impuesto, aportes del empleador por pagar, sobregiro, asignación familiar y el líquido a pago. */
   cuentaPorConcepto?: Record<string, { codigo: string; nombre: string }>;
+  /** Cuenta → cómo llenar lo que la cuenta exige (N° documento, vencimiento, centro de costo, ítem). Se aprende. */
+  requisitos?: Record<string, ReglaRequisitos>;
 }
+
+export interface ReglaRequisitos {
+  documento?: { tipo: string; folio: 'periodo' | 'rut' | 'fijo'; fijo?: string };
+  vencimiento?: { modo: 'finMes' | 'diaMesSiguiente'; dia?: number };
+  centroCosto?: string;
+  item?: string;
+}
+export type Requisito = 'documento' | 'vencimiento' | 'centroCosto' | 'item';
+export interface PreguntaRequisito { cuenta: string; nombre: string; falta: Requisito[]; lineas: number; glosas: string[] }
 
 export type Seccion = 'haber' | 'legal' | 'impuesto' | 'descTrabajador' | 'empleador';
 
@@ -66,6 +77,7 @@ export interface LineaComprobante {
   glosa: string;
   rut?: string; razonSocial?: string;
   centroCosto?: string; item?: string;
+  tipoDoc?: string; folioDoc?: string; vencimiento?: string;
 }
 
 export interface Pendientes {
@@ -135,9 +147,9 @@ export function revisarContraPlan(lineas: LineaComprobante[], plan: {
     if (a.requiereAuxiliarRUT && !l.rut) add(nom, 'La cuenta exige RUT (auxiliar) y esta línea es un total', l.glosa);
     if (a.requiereProyecto) add(nom, 'La cuenta exige proyecto', l.glosa);
     if (a.requiereProducto) add(nom, 'La cuenta exige producto', l.glosa);
-    if (a.requiereDocumento) add(nom, 'La cuenta exige N° de documento', l.glosa);
+    if (a.requiereDocumento && !l.folioDoc) add(nom, 'La cuenta exige N° de documento', l.glosa);
     if (a.requiereConciliacionBancaria) add(nom, 'La cuenta exige referencia bancaria', l.glosa);
-    if (a.requiereVencimiento) add(nom, 'La cuenta exige fecha de vencimiento', l.glosa);
+    if (a.requiereVencimiento && !l.vencimiento) add(nom, 'La cuenta exige fecha de vencimiento', l.glosa);
   }
   return [...m.values()];
 }
@@ -483,7 +495,7 @@ export function filasPlantilla(lineas: LineaComprobante[], meta: { fecha: string
     filas.push([
       meta.numero ?? 1, meta.fecha, meta.periodo, meta.tipo || 'Traspaso', meta.glosa,
       x.cuenta ?? '', x.nombreCuenta ?? '', x.debe || 0, x.haber || 0, x.glosa,
-      x.rut ?? '', x.razonSocial ?? '', '', '', '', x.centroCosto ?? '', x.item ?? '', '', '', '',
+      x.rut ?? '', x.razonSocial ?? '', x.tipoDoc ?? '', x.folioDoc ?? '', x.vencimiento ?? '', x.centroCosto ?? '', x.item ?? '', '', '', '',
     ]);
   }
   return filas;
@@ -499,6 +511,58 @@ export function aprender(reglas: ReglasImportacion, l: Libro, confirmadas: {
     cuentaPorPrefijo: { ...reglas.cuentaPorPrefijo, ...(confirmadas.cuentas || {}) },
     items: { ...reglas.items, ...(confirmadas.items || {}) },
     cuentaPorConcepto: { ...(reglas.cuentaPorConcepto || {}), ...(confirmadas.cuentaPorConcepto || {}) },
+    requisitos: { ...(reglas.requisitos || {}) },
   };
   return out;
+}
+
+type CuentaPlan = { code: string; name: string; requiereDocumento?: boolean; requiereVencimiento?: boolean; requiereCentroCosto?: boolean; requiereItemGasto?: boolean };
+
+/** Completa en cada línea lo que su cuenta exige, según las reglas aprendidas (no inventa: solo aplica lo respondido). */
+export function completarRequisitos(lineas: LineaComprobante[], plan: CuentaPlan[], requisitos: Record<string, ReglaRequisitos> | undefined, anio: number, mes: number): LineaComprobante[] {
+  const mm = String(mes).padStart(2, '0');
+  const finMes = `${anio}-${mm}-${String(new Date(anio, mes, 0).getDate()).padStart(2, '0')}`;
+  return lineas.map(l => {
+    const a = l.cuenta ? plan.find(x => x.code === l.cuenta) : undefined;
+    const rq = l.cuenta ? requisitos?.[l.cuenta] : undefined;
+    if (!a || !rq) return l;
+    const x = { ...l };
+    if (a.requiereDocumento && !x.folioDoc && rq.documento) {
+      x.tipoDoc = rq.documento.tipo;
+      x.folioDoc = rq.documento.folio === 'periodo' ? `${anio}${mm}`
+        : rq.documento.folio === 'rut' ? (String(l.rut || '').replace(/[^0-9kK]/g, '').slice(0, -1) || `${anio}${mm}`)
+        : (rq.documento.fijo || '');
+    }
+    if (a.requiereVencimiento && !x.vencimiento && rq.vencimiento) {
+      if (rq.vencimiento.modo === 'finMes') x.vencimiento = finMes;
+      else {
+        const sigA = mes === 12 ? anio + 1 : anio, sigM = mes === 12 ? 1 : mes + 1;
+        const ult = new Date(sigA, sigM, 0).getDate();
+        x.vencimiento = `${sigA}-${String(sigM).padStart(2, '0')}-${String(Math.min(Math.max(1, rq.vencimiento.dia || 10), ult)).padStart(2, '0')}`;
+      }
+    }
+    if (a.requiereCentroCosto && !x.centroCosto && rq.centroCosto) x.centroCosto = rq.centroCosto;
+    if (a.requiereItemGasto && !x.item && rq.item) x.item = rq.item;
+    return x;
+  });
+}
+
+/** Lo que las cuentas exigen y todavía no tiene regla: se pregunta una vez por cuenta y queda aprendido. */
+export function preguntasRequisitos(lineas: LineaComprobante[], plan: CuentaPlan[]): PreguntaRequisito[] {
+  const m = new Map<string, PreguntaRequisito>();
+  for (const l of lineas) {
+    const a = l.cuenta ? plan.find(x => x.code === l.cuenta) : undefined;
+    if (!a) continue;
+    const falta: Requisito[] = [];
+    if (a.requiereDocumento && !l.folioDoc) falta.push('documento');
+    if (a.requiereVencimiento && !l.vencimiento) falta.push('vencimiento');
+    if (a.requiereCentroCosto && !l.centroCosto) falta.push('centroCosto');
+    if (a.requiereItemGasto && !l.item) falta.push('item');
+    if (!falta.length) continue;
+    const p = m.get(a.code) || { cuenta: a.code, nombre: a.name, falta: [], lineas: 0, glosas: [] };
+    falta.forEach(f => { if (!p.falta.includes(f)) p.falta.push(f); });
+    p.lineas++; if (!p.glosas.includes(l.glosa) && p.glosas.length < 5) p.glosas.push(l.glosa);
+    m.set(a.code, p);
+  }
+  return [...m.values()];
 }

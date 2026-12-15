@@ -287,6 +287,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ## 1.68.1 — Panel del estudio: nunca más "0 clientes" por un corte de conexión
 - La lista de clientes, usuarios y asignaciones se lee directo del servidor, con 3 reintentos. Si la conexión falla, muestra "No se pudo conectar… tus datos están bien guardados" y un botón Reintentar, en vez de una lista vacía.
+
+## 1.69.0 — Importación inteligente: pregunta lo que cada cuenta exige y lo aprende
+- Si una cuenta exige N° de documento, fecha de vencimiento, centro de costo o ítem y el libro no lo trae, ahora pregunta cómo llenarlo (una vez por cuenta), con una propuesta: N° = período, RUT del trabajador o número fijo; vencimiento = último día del mes o un día del mes siguiente.
+- "Usar lo propuesto en todas" o "Aplicar" por cuenta. Con "Guardar reglas de esta empresa" queda aprendido para los próximos meses.
+- El Excel trae TipoDocumento, FolioDocumento y FechaVencimiento llenos.
 ---
 
 ## 1.42.2 — 2026-12-05

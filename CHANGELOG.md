@@ -309,6 +309,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 ## 1.71.0 — Control diario de indicadores previsionales
 - La revisión diaria (correo de alertas al Super Admin) ahora compara los indicadores guardados del mes con Previred: UF, UTM, tope AFP, tope cesantía, SIS e ingreso mínimo. Avisa si alguno es imposible o distinto (incluso si fue fijado a mano), si el mes no está guardado o si no se pudo leer Previred.
 - También revisa los ajustes por empresa del mes con UF/UTM imposibles o distintas de Previred, con el nombre de la empresa.
+
+## 1.71.1 — Emisión DTE: se bloquea la emisión simulada
+- "Nueva Emisión DTE" no estaba conectada al SII: generaba folio, firma y Track ID simulados, pero decía "Producción SII en vivo" y creaba comprobante y registro en el RCV. Ahora el botón queda deshabilitado, un aviso rojo explica que no está conectada, y no se crea nada (ni folio, ni comprobante, ni RCV). Se emite en el facturador del SII y se trae con el RCV o el XML.
 ---
 
 ## 1.42.2 — 2026-12-05

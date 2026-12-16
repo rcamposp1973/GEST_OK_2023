@@ -364,7 +364,14 @@ export default function EmisionDteView({
   };
 
   // Create & Process DTE (Emit & Contabilizar)
+  // La emisión directa NO está conectada al SII: no hay CAF, ni firma con certificado, ni envío real.
+  // Mientras no exista, no se "emite" nada: ni folio, ni comprobante, ni registro en el RCV (lo que manda es el RCV del SII).
+  const EMISION_DIRECTA_CONECTADA = false;
   const handleEmitirDTE = async () => {
+    if (!EMISION_DIRECTA_CONECTADA) {
+      alert('La emisión directa desde Gest_OK todavía NO está conectada al SII.\n\nNo se emitió nada, no se usó folio, no se creó comprobante ni registro en el RCV.\n\nEmite el documento en el facturador del SII (primera pestaña) y luego tráelo a Gest_OK con el RCV o cargando su XML.');
+      return;
+    }
     if (!receptorRut || !receptorRazonSocial) {
       alert('Debe ingresar el RUT y Razón Social del Receptor.');
       return;
@@ -770,6 +777,10 @@ export default function EmisionDteView({
           {/* TAB 1: NUEVA EMISIÓN DTE */}
           {activeTab === 'emision' && (
             <div className="space-y-6">
+              <div className="p-4 rounded-2xl border-2 border-red-300 bg-red-50 text-red-900 text-sm">
+                <b>La emisión directa desde Gest_OK todavía no está conectada al SII.</b> Esta pantalla sirve solo para preparar y ver el documento: no envía nada al SII, no usa folios reales, no crea comprobante ni registro en el RCV.
+                Para emitir, usa el facturador del SII (pestaña <b>"Factura en el facturador gratuito del SII"</b>) y luego trae el documento con el RCV o su XML.
+              </div>
               {/* ENTORNO DE EJECUCIÓN (SANDBOX VS PRODUCCIÓN) */}
               <div className="p-4 bg-slate-900 text-white rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-md">
                 <div className="flex items-center gap-3">
@@ -778,15 +789,15 @@ export default function EmisionDteView({
                   </div>
                   <div>
                     <h4 className="font-bold text-sm flex items-center gap-2">
-                      <span>Modo de Emisión: {siiEnvironmentMode === 'SANDBOX' ? 'PRUEBAS / CERTIFICACIÓN (Sandbox)' : 'PRODUCCIÓN EN VIVO (zeus.sii.cl)'}</span>
+                      <span>Modo de Emisión: {siiEnvironmentMode === 'SANDBOX' ? 'PRUEBAS / CERTIFICACIÓN (Sandbox)' : 'PRODUCCIÓN (no conectada al SII)'}</span>
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${siiEnvironmentMode === 'SANDBOX' ? 'bg-amber-400/20 text-amber-300 border border-amber-400/30' : 'bg-emerald-400/20 text-emerald-300 border border-emerald-400/30'}`}>
-                        {siiEnvironmentMode === 'SANDBOX' ? 'Sin Folios Reales' : 'Efecto Tributario Real'}
+                        {siiEnvironmentMode === 'SANDBOX' ? 'Sin Folios Reales' : 'Sin conexión al SII'}
                       </span>
                     </h4>
                     <p className="text-xs text-slate-400 mt-0.5">
                       {siiEnvironmentMode === 'SANDBOX'
                         ? 'Permite emitir, timbrar y probar la contabilización automática sin consumir folios del SII ni afectar el RCV real.'
-                        : 'Transmite directamente al SII mediante las credenciales del Representante Legal o API Key.'}
+                        : 'La transmisión al SII aún no existe: no se emite nada desde aquí.'}
                     </p>
                   </div>
                 </div>
@@ -1425,13 +1436,13 @@ export default function EmisionDteView({
                         <span>✓ Contabilización 1-Clic</span>
                       </div>
                       <p className="leading-tight text-slate-400">
-                        Al emitir, el sistema transmitirá al SII ({siiEnvironmentMode === 'SANDBOX' ? 'Modo Pruebas' : 'zeus.sii.cl'}) y creará automáticamente el Voucher de Venta en el Libro Diario + RCV Ventas.
+                        La emisión directa no está conectada al SII: este botón no emite ni contabiliza. Emite en el facturador del SII y trae el documento con el RCV o su XML.
                       </p>
                     </div>
 
                     <button
                       type="button"
-                      disabled={loading || montoTotal <= 0 || !receptorRut}
+                      disabled={!EMISION_DIRECTA_CONECTADA || loading || montoTotal <= 0 || !receptorRut}
                       onClick={handleEmitirDTE}
                       className="w-full bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-700 text-slate-950 font-black py-3 rounded-xl transition-all shadow-lg text-sm flex items-center justify-center gap-2 cursor-pointer"
                     >
@@ -1439,7 +1450,7 @@ export default function EmisionDteView({
                         <span>Procesando Firma y Transmisión...</span>
                       ) : (
                         <>
-                          <span> Emitir DTE y Contabilizar</span>
+                          <span>{EMISION_DIRECTA_CONECTADA ? ' Emitir DTE y Contabilizar' : 'Emisión directa no disponible'}</span>
                         </>
                       )}
                     </button>

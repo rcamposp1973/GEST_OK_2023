@@ -1751,6 +1751,16 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Importación inteligente: el tipo de documento sale del descuento (Anticipo, Préstamo, Otro) y el RUT sigue de auxiliar',
       L3.map(x => x.tipoDoc).join() === 'Anticipo,Préstamo,Otro' && L3[0].folioDoc === '202606' && L3[0].vencimiento === '2026-06-30' && L3[0].rut === '1-9');
     ok('Importación inteligente: lo respondido queda en las reglas al guardar', !!II.aprender({ centros: {}, cuentaPorPrefijo: {}, items: {}, requisitos: req } as any, { conceptos: [], trabajadores: [] } as any, {}).requisitos?.['1104003']); }
+  { const II = await import('../src/utils/importacionInteligente');
+    const C = (nombre: string, seccion: any, total = 100): any => ({ col: 0, nombre, clave: II.norm(nombre), seccion, total });
+    const R0: any = { centros: {}, cuentaPorPrefijo: {}, items: {} };
+    ok('Importación inteligente: un descuento mezclado con haberes o aportes se reconoce por el nombre (no pide ítem)',
+      II.seccionDe(C('Descuento Anticipo', 'haber'), R0) === 'descTrabajador' && II.seccionDe(C('Retencion Judicial 1', 'empleador'), R0) === 'descTrabajador'
+      && II.seccionDe(C('Otros Descuentos', 'haber'), R0) === 'descTrabajador' && II.seccionDe(C('Cuota Sindical', 'haber'), R0) === 'descTrabajador');
+    ok('Importación inteligente: no confunde aportes del empleador ni rebajas de haberes con descuentos',
+      II.seccionDe(C('Seguro Cesantia Empleador', 'empleador'), R0) === 'empleador' && II.seccionDe(C('Descuento Horas Sindicales', 'haber', -81), R0) === 'haber' && II.seccionDe(C('Sueldo Base', 'haber'), R0) === 'haber');
+    ok('Importación inteligente: lo que dice el contador manda sobre la posición y el nombre',
+      II.seccionDe(C('Descuento Anticipo', 'haber'), { ...R0, secciones: { 'descuento anticipo': 'haber' } }) === 'haber' && II.seccionDe(C('Bono X', 'haber'), { ...R0, secciones: { 'bono x': 'descTrabajador' } }) === 'descTrabajador'); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

@@ -295,6 +295,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ## 1.69.1 — Importación inteligente: tipo de documento según el descuento
 - Nueva opción (y propuesta por defecto) "Según el descuento": el tipo de documento sale del concepto (Anticipo, Préstamo, Sobregiro, Crédito, Retención judicial u Otro). El RUT del trabajador sigue como auxiliar; se quitó la opción de usarlo como N° de documento.
+
+## 1.70.0 — Importación inteligente: "¿Qué es cada concepto?"
+- Nueva pregunta: cada concepto del libro se clasifica como haber, descuento legal, impuesto, descuento al trabajador o aporte del empleador. La primera vez se pide confirmar todo; después solo pregunta lo nuevo o lo dudoso. Queda aprendido con "Guardar reglas".
+- Por el nombre, un descuento (Descuento…, Retención judicial, Cuota sindical, Otros descuentos, préstamo, anticipo, colecta) que el libro traiga mezclado con haberes o aportes se marca como descuento al trabajador: no pide ítem ni centro de costo.
+- En la lista de ítems, botón "Es un descuento (sin ítem)" por concepto.
 ---
 
 ## 1.42.2 — 2026-12-05

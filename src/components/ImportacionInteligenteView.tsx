@@ -10,6 +10,7 @@ import {
   ReglasImportacion, REGLAS_VACIAS, Libro, leerLibroRemuneraciones, chequearLibro, revisarContraPlan,
   generarComprobante, datosComprobante, filasPlantilla, ENCABEZADOS_PLANTILLA, aprender, norm, prefijo,
   completarRequisitos, preguntasRequisitos, ReglaRequisitos, TIPO_SEGUN_CONCEPTO,
+  seccionDe, seccionesDudosas, NOMBRE_SECCION, Seccion,
 } from '../utils/importacionInteligente';
 
 interface Props {
@@ -98,6 +99,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
     setReglas(r => ({ ...r, centros: { ...r.centros, [clave]: v.trim().toUpperCase() } }));
   const setCuenta = (pf: string, codigo: string) =>
     setReglas(r => ({ ...r, cuentaPorPrefijo: { ...r.cuentaPorPrefijo, [pf]: { codigo, nombre: nombreCuenta(codigo) } } }));
+  const setSeccion = (clave: string, sec: Seccion) => setReglas(r => ({ ...r, secciones: { ...(r.secciones || {}), [clave]: sec } }));
   const setCuentaConcepto = (clave: string, codigo: string) =>
     setReglas(r => ({ ...r, cuentaPorConcepto: { ...(r.cuentaPorConcepto || {}), [clave]: { codigo, nombre: nombreCuenta(codigo) } } }));
   const setItem = (clave: string, v: string) =>
@@ -108,6 +110,11 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
   const centrosSinResolver = pend?.centros.filter(c => !reglas.centros[c.clave]) ?? [];
   const faltanPrefijos = pend?.prefijos ?? [];
   const itemsPorConfirmar = pend?.items ?? [];
+  // ¿Qué es cada concepto? Se pregunta siempre la primera vez, y cuando el nombre contradice la posición en el libro
+  const dudosas = useMemo(() => (libro ? seccionesDudosas(libro, reglas) : []), [libro, reglas]);
+  const primeraVez = !reglas.secciones || Object.keys(reglas.secciones).length === 0;
+  const [verClasificacion, setVerClasificacion] = useState(false);
+  const confirmarClasificacion = () => libro && setReglas(r => ({ ...r, secciones: { ...Object.fromEntries(libro.conceptos.map(c => [c.clave, seccionDe(c, r)])), ...(r.secciones || {}) } }));
   const cuentasPorConfirmar = pend?.cuentas ?? [];
   const cuentasSinSugerencia = cuentasPorConfirmar.filter(c => !c.sugerido);
   const usarSugeridas = () => cuentasPorConfirmar.forEach(c => { if (c.sugerido) setCuentaConcepto(c.clave, c.sugerido); });
@@ -144,7 +151,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
 
   // los prefijos solo se conocen cuando todos los centros están resueltos
   const listo = !!resultado && centrosSinResolver.length === 0 && faltanPrefijos.length === 0;
-  const sinProblemas = problemasPlan.length === 0 && cuentasPorConfirmar.length === 0 && preguntasReq.length === 0;
+  const sinProblemas = problemasPlan.length === 0 && cuentasPorConfirmar.length === 0 && preguntasReq.length === 0 && !primeraVez && dudosas.length === 0;
   const cuadra = !!resultado && Math.round(resultado.debe) === Math.round(resultado.haber);
 
   const claveDe = (nombre: string) => libro?.conceptos.find(c => c.nombre === nombre)?.clave || norm(nombre);
@@ -240,7 +247,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
           </div>
 
           {/* Preguntas */}
-          {(centrosSinResolver.length > 0 || faltanPrefijos.length > 0 || itemsPorConfirmar.length > 0 || cuentasPorConfirmar.length > 0) && (
+          {(centrosSinResolver.length > 0 || faltanPrefijos.length > 0 || itemsPorConfirmar.length > 0 || cuentasPorConfirmar.length > 0 || primeraVez || dudosas.length > 0) && (
             <div className={card}>
               <h3 className="font-semibold text-slate-800 mb-1">4. Necesito que me ayudes con esto</h3>
               <p className="text-xs text-slate-500 mb-4">Lo que respondas queda guardado para esta empresa.</p>
@@ -310,6 +317,37 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                 </div>
               )}
 
+              {libro && (primeraVez || dudosas.length > 0 || verClasificacion) && (
+                <div className="mb-5 border border-sky-200 bg-sky-50 rounded-md p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                    <div className="text-sm font-medium text-slate-800">¿Qué es cada concepto? ({libro.conceptos.length})</div>
+                    <button type="button" onClick={() => { confirmarClasificacion(); setVerClasificacion(false); }} className="text-xs font-semibold text-white bg-sky-700 hover:bg-sky-800 rounded-md px-3 py-1">Está bien así, confirmar todo</button>
+                  </div>
+                  <p className="text-xs text-slate-600 mb-2">Lo propuse por la posición en el libro y por el nombre. Un <b>descuento al trabajador</b> no lleva ítem ni centro de costo: va a una cuenta por pagar o a la cuenta corriente del trabajador. {dudosas.length > 0 && <b className="text-amber-800">{dudosas.length} los cambié por el nombre (marcados): revísalos.</b>}</p>
+                  <div className="max-h-72 overflow-auto border border-slate-200 rounded-md bg-white">
+                    <table className="w-full text-sm">
+                      <thead className="bg-slate-50 text-slate-500 text-xs"><tr><th className="text-left p-2">Concepto</th><th className="text-right p-2">Total</th><th className="text-left p-2">Es…</th></tr></thead>
+                      <tbody>
+                        {libro.conceptos.filter(c => c.total !== 0).map(c => (
+                          <tr key={c.clave} className={`border-t border-slate-100 ${dudosas.includes(c.clave) ? 'bg-amber-50' : ''}`}>
+                            <td className="p-2">{c.nombre}{dudosas.includes(c.clave) && <span className="ml-1 text-[10px] font-bold text-amber-700">(cambiado por el nombre)</span>}</td>
+                            <td className="p-2 text-right font-mono">{fmt(c.total)}</td>
+                            <td className="p-2">
+                              <select className={input + ' text-xs'} value={seccionDe(c, reglas)} onChange={e => setSeccion(c.clave, e.target.value as Seccion)}>
+                                {(Object.keys(NOMBRE_SECCION) as Seccion[]).map(k => <option key={k} value={k}>{NOMBRE_SECCION[k]}</option>)}
+                              </select>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+              {libro && !(primeraVez || dudosas.length > 0 || verClasificacion) && (
+                <button type="button" onClick={() => setVerClasificacion(true)} className="mb-4 text-xs text-sky-700 underline">Revisar qué es cada concepto (haber, descuento, aporte…)</button>
+              )}
+
               {itemsPorConfirmar.length > 0 && (
                 <div>
                   <div className="text-sm font-medium text-slate-700 mb-2">Ítem de gasto por concepto ({itemsPorConfirmar.length}) — te sugerí uno, corrígelo si no es</div>
@@ -322,7 +360,9 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                           return (
                             <tr key={k} className="border-t border-slate-100">
                               <td className="p-2">{i.concepto}</td>
-                              <td className="p-2"><input className={input + ' w-24'} defaultValue={i.sugerido} onBlur={e => setItem(k, e.target.value)} /></td>
+                              <td className="p-2"><input className={input + ' w-24'} defaultValue={i.sugerido} onBlur={e => setItem(k, e.target.value)} />
+                                <button type="button" onClick={() => setSeccion(k, 'descTrabajador')} className="ml-2 text-[11px] text-sky-700 underline" title="No es gasto: es un descuento al trabajador, va a una cuenta sin ítem">Es un descuento (sin ítem)</button>
+                              </td>
                             </tr>
                           );
                         })}

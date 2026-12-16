@@ -20,6 +20,8 @@ export interface ReglasImportacion {
   cuentaPorConcepto?: Record<string, { codigo: string; nombre: string }>;
   /** Cuenta → cómo llenar lo que la cuenta exige (N° documento, vencimiento, centro de costo, ítem). Se aprende. */
   requisitos?: Record<string, ReglaRequisitos>;
+  /** Concepto → qué es (haber, descuento legal, impuesto, descuento al trabajador, aporte empleador). Lo dice el contador. */
+  secciones?: Record<string, Seccion>;
 }
 
 export interface ReglaRequisitos {
@@ -344,6 +346,33 @@ export function chequearLibro(l: Libro): Chequeo[] {
 
 // ───────────────────────────── Generación del comprobante ─────────────────────────────
 
+export const NOMBRE_SECCION: Record<Seccion, string> = {
+  haber: 'Haber (gasto de remuneración)', legal: 'Descuento legal (AFP, salud, cesantía)', impuesto: 'Impuesto único',
+  descTrabajador: 'Descuento al trabajador (anticipo, préstamo, otros)', empleador: 'Aporte del empleador (costo empresa)',
+};
+
+/** Por el nombre: los descuentos al trabajador no son gasto, aunque el libro los traiga mezclados con haberes o aportes. */
+export function seccionPorNombre(clave: string): Seccion | undefined {
+  const c = norm(clave);
+  if (/empleador|aporte patronal|^sis\b|seguro invalidez/.test(c)) return undefined;
+  if (/^descuento|^desc\.? |retencion judicial|cuota sindical|sindicato|^otros descuentos|^prestamo|credito personal|^anticipo|colecta|^cuota /.test(c)) return 'descTrabajador';
+  return undefined;
+}
+
+/** Sección que manda: la que dijo el contador; si no, el nombre corrige la posición; si no, la posición en el libro. */
+export function seccionDe(c: Concepto, reglas: ReglasImportacion): Seccion {
+  const dicha = reglas.secciones?.[c.clave];
+  if (dicha) return dicha;
+  // (un "descuento" negativo dentro de los haberes es una rebaja del haber, no un descuento al trabajador)
+  if ((c.seccion === 'haber' || c.seccion === 'empleador') && !(c.seccion === 'haber' && c.total < 0)) return seccionPorNombre(c.clave) || c.seccion;
+  return c.seccion;
+}
+
+/** Conceptos cuya sección por nombre contradice su posición en el libro (se muestran para que el contador confirme). */
+export function seccionesDudosas(l: Libro, reglas: ReglasImportacion): string[] {
+  return l.conceptos.filter(c => !reglas.secciones?.[c.clave] && seccionDe(c, reglas) !== c.seccion).map(c => c.clave);
+}
+
 const esSinCentro = (clave: string) => clave.startsWith('sobregiro') || clave.startsWith('asignacion familiar');
 
 export function itemDe(c: Concepto, reglas: ReglasImportacion): string {
@@ -361,6 +390,8 @@ export function prefijo(centro: string): string { return (centro.match(/^[A-Za-z
 export function generarComprobante(l: Libro, reglas: ReglasImportacion, plan: { code: string; name: string; isImputable?: boolean }[] = []): ResultadoImportacion {
   const lineas: LineaComprobante[] = [];
   const pend: Pendientes = { centros: [], prefijos: [], items: [], cuentas: [] };
+  // La sección de cada concepto la corrige el contador (o el nombre), no solo su posición en el libro
+  l = { ...l, conceptos: l.conceptos.map(c => ({ ...c, seccion: seccionDe(c, reglas) })) };
   // Cuenta de un concepto que no va por centro: la confirmada o, si no hay, la sugerida del plan (se pregunta igual)
   const yaPreguntado = new Set<string>();
   const cuentaConcepto = (clave: string, nombre: string, lado: 'Debe' | 'Haber', total: number) => {
@@ -512,6 +543,7 @@ export function aprender(reglas: ReglasImportacion, l: Libro, confirmadas: {
     items: { ...reglas.items, ...(confirmadas.items || {}) },
     cuentaPorConcepto: { ...(reglas.cuentaPorConcepto || {}), ...(confirmadas.cuentaPorConcepto || {}) },
     requisitos: { ...(reglas.requisitos || {}) },
+    secciones: { ...(reglas.secciones || {}) },
   };
   return out;
 }

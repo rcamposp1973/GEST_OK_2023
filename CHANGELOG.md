@@ -305,6 +305,10 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Diciembre 2026 tenía UF = $30 guardada en los indicadores: el tope AFP/salud quedaba en $2.700 y la AFP, salud, SIS y cesantía salían en cientos de pesos. Ahora una UF o UTM fuera de rango se descarta y se usa la UF oficial al último día del mes (o la base legal), y se vuelve a leer Previred.
 - El servidor ya no guarda una UF/UTM fuera de rango, y reemplaza la mala aunque estuviera marcada a mano. El formulario de parámetros no deja grabar UF/UTM imposibles.
 - "% AFP" en la planilla mostraba 1046,00%: ahora 10,46%.
+
+## 1.71.0 — Control diario de indicadores previsionales
+- La revisión diaria (correo de alertas al Super Admin) ahora compara los indicadores guardados del mes con Previred: UF, UTM, tope AFP, tope cesantía, SIS e ingreso mínimo. Avisa si alguno es imposible o distinto (incluso si fue fijado a mano), si el mes no está guardado o si no se pudo leer Previred.
+- También revisa los ajustes por empresa del mes con UF/UTM imposibles o distintas de Previred, con el nombre de la empresa.
 ---
 
 ## 1.42.2 — 2026-12-05

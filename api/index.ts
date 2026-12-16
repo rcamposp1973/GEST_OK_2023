@@ -1358,7 +1358,7 @@ ${JSON.stringify(simplifiedTransactions, null, 2)}`;
 // ALERT_EMAIL_FROM (opcional; por defecto el remitente de pruebas de Resend, que solo envía al dueño de la cuenta).
 // Costo: 1 lectura por estudio + los registros de actividad de los últimos 7 días, una vez al día.
 // ─────────────────────────────────────────────────────────────────────────────
-async function evaluarAlertas(): Promise<{ alertas: string[]; revisado: string[] }> {
+async function evaluarAlertas(baseUrl?: string): Promise<{ alertas: string[]; revisado: string[] }> {
   const alertas: string[] = [];
   const revisado: string[] = [];
   const ahora = Date.now();
@@ -1376,6 +1376,49 @@ async function evaluarAlertas(): Promise<{ alertas: string[]; revisado: string[]
       revisado.push(`Indicadores: último valor ${fecha}`);
     }
   } catch (e: any) { alertas.push('Indicadores UF/dólar: no se pudo revisar (' + (e?.message || 'error') + ').'); }
+
+  // 1b) Indicadores previsionales (UF, UTM, topes, SIS) guardados vs. Previred: nunca liquidar con valores malos
+  try {
+    const okUf = (v: any) => Number(v) >= 20000 && Number(v) <= 150000;
+    const okUtm = (v: any) => Number(v) >= 30000 && Number(v) <= 300000;
+    let pv: any = null;
+    if (baseUrl) {
+      try { const r = await fetch(`${baseUrl}/api/previred/indicadores?soloVer=1`); const j: any = await r.json(); if (j?.ok) pv = j.indicadores; } catch { /* se avisa abajo */ }
+    }
+    if (!pv) alertas.push('Indicadores previsionales: no se pudo leer Previred para comparar (revisar si la página cambió).');
+    const periodo = pv?.period || new Date(ahora - 3 * 3600000).toISOString().slice(0, 7);
+    const g = await adminDb.collection('previsionalIndicators').doc(periodo).get();
+    const gd: any = g.exists ? g.data() : null;
+    const dif = (a: any, b: any, tol: number) => Number.isFinite(Number(a)) && Number.isFinite(Number(b)) && Math.abs(Number(a) - Number(b)) > tol;
+    if (!gd) alertas.push(`Indicadores previsionales ${periodo}: no están guardados en el sistema.`);
+    else {
+      if (!okUf(gd.uf)) alertas.push(`Indicadores previsionales ${periodo}: UF guardada imposible ($${gd.uf}). El sistema no la usa, pero hay que corregirla.`);
+      if (!okUtm(gd.utm)) alertas.push(`Indicadores previsionales ${periodo}: UTM guardada imposible ($${gd.utm}).`);
+      if (pv) {
+        const marca = gd.fuente === 'manual' ? ' (fijada a mano)' : '';
+        if (dif(gd.uf, pv.uf, 0.5)) alertas.push(`Indicadores previsionales ${periodo}${marca}: UF guardada $${gd.uf} distinta de Previred $${pv.uf}.`);
+        if (dif(gd.utm, pv.utm, 0.5)) alertas.push(`Indicadores previsionales ${periodo}${marca}: UTM guardada $${gd.utm} distinta de Previred $${pv.utm}.`);
+        if (dif(gd.topeImponibleAfpUf, pv.topeImponibleAfpUf, 0.01)) alertas.push(`Indicadores previsionales ${periodo}${marca}: tope AFP ${gd.topeImponibleAfpUf} UF distinto de Previred ${pv.topeImponibleAfpUf} UF.`);
+        if (dif(gd.topeImponibleAfcUf, pv.topeImponibleAfcUf, 0.01)) alertas.push(`Indicadores previsionales ${periodo}${marca}: tope cesantía ${gd.topeImponibleAfcUf} UF distinto de Previred ${pv.topeImponibleAfcUf} UF.`);
+        if (dif(gd.tasaSisPercent, pv.tasaSisPercent, 0.001)) alertas.push(`Indicadores previsionales ${periodo}${marca}: SIS ${gd.tasaSisPercent}% distinto de Previred ${pv.tasaSisPercent}%.`);
+        if (dif(gd.imm, pv.imm, 0.5)) alertas.push(`Indicadores previsionales ${periodo}${marca}: ingreso mínimo $${gd.imm} distinto de Previred $${pv.imm}.`);
+      }
+    }
+    // Ajustes por empresa del mismo mes con UF/UTM imposibles o distintas de Previred
+    const ajustes = await adminDb.collectionGroup('previsionalIndicators').get();
+    let nAj = 0;
+    for (const a of ajustes.docs) {
+      if (a.id !== periodo || !a.ref.parent.parent) continue; // solo ajustes de empresa del período
+      nAj++;
+      const d: any = a.data();
+      const empresaId = a.ref.parent.parent.id;
+      let empresa = empresaId;
+      try { const c = await adminDb.collection('companies').doc(empresaId).get(); empresa = (c.data() as any)?.name || empresaId; } catch { /* sin nombre */ }
+      if (d.uf !== undefined && (!okUf(d.uf) || (pv && dif(d.uf, pv.uf, 0.5)))) alertas.push(`Ajuste de ${empresa} (${periodo}): UF $${d.uf}${pv ? ` (Previred $${pv.uf})` : ''}.`);
+      if (d.utm !== undefined && (!okUtm(d.utm) || (pv && dif(d.utm, pv.utm, 0.5)))) alertas.push(`Ajuste de ${empresa} (${periodo}): UTM $${d.utm}${pv ? ` (Previred $${pv.utm})` : ''}.`);
+    }
+    revisado.push(`Indicadores previsionales ${periodo}: comparados con Previred${pv ? '' : ' (sin lectura)'}; ajustes por empresa revisados: ${nAj}`);
+  } catch (e: any) { alertas.push('Indicadores previsionales: no se pudo revisar (' + (e?.message || 'error') + ').'); }
 
   // 2) Estudios vigentes sin actividad en 7 días, y 3) estudios cerca del límite de empresas
   try {
@@ -1423,7 +1466,7 @@ app.get("/api/alertas", async (req, res) => {
   const secret = process.env.CRON_SECRET;
   if (!secret || req.headers.authorization !== `Bearer ${secret}`) return res.status(401).json({ ok: false, error: 'No autorizado' });
   try {
-    const { alertas, revisado } = await evaluarAlertas();
+    const { alertas, revisado } = await evaluarAlertas(`https://${req.headers.host}`);
     if (alertas.length === 0) return res.json({ ok: true, enviado: false, alertas, revisado });
     const envio = await enviarCorreoAlerta(`[Pulso Contable] ${alertas.length} alerta(s) por revisar`, alertas);
     res.status(envio.ok ? 200 : 502).json({ ok: envio.ok, enviado: envio.ok, error: envio.error, alertas, revisado });
@@ -1434,7 +1477,7 @@ app.get("/api/alertas", async (req, res) => {
 app.post("/api/alertas/prueba", verifyFirebaseAuth, async (req: AuthenticatedRequest, res) => {
   if (req.user?.role !== 'SUPER_USER' && req.user?.isSuperUser !== true) return res.status(403).json({ ok: false, error: 'Solo el Super Administrador puede enviar la prueba.' });
   try {
-    const { alertas, revisado } = await evaluarAlertas();
+    const { alertas, revisado } = await evaluarAlertas(`https://${req.headers.host}`);
     const lineas = alertas.length ? alertas : ['Sin alertas: todo en orden.', ...revisado];
     const envio = await enviarCorreoAlerta('[Pulso Contable] Correo de prueba de alertas', ['Este es un correo de prueba.', ...lineas]);
     res.status(envio.ok ? 200 : 502).json({ ok: envio.ok, error: envio.error, alertas, revisado });

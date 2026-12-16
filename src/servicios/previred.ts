@@ -11,6 +11,7 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import type { PayrollParameters } from '../types';
 import { getPrevisionalParametersForPeriod } from '../utils/payrollCalculator';
+import { getOfficialUF } from '../utils/chileanEconomicIndicators';
 
 export {
   AFP_PREVIRED, SALUD_PREVIRED, NOMBRE_AFP_POR_CODIGO, NOMBRE_SALUD_POR_CODIGO, NOMBRE_MUTUAL, NOMBRE_CCAF, generarArchivoPrevired105,
@@ -24,10 +25,22 @@ export interface IndicadoresPrevisionales { parametros: PayrollParameters; fuent
 const pedidos = new Set<string>(); // un solo pedido a Previred por mes y sesión
 
 /** Mezcla los datos guardados sobre la base legal del mes (no se pierden comisiones ni tramos que el guardado no trae). */
+/** UF y UTM fuera de rango son un error de lectura o de digitación (ej. UF = 30): nunca se usan para calcular. */
+export const ufValida = (v: any) => Number.isFinite(Number(v)) && Number(v) >= 20000 && Number(v) <= 150000;
+export const utmValida = (v: any) => Number.isFinite(Number(v)) && Number(v) >= 30000 && Number(v) <= 300000;
+
 export function mezclarConBase(periodo: string, d: any): PayrollParameters {
   const base = getPrevisionalParametersForPeriod(periodo);
+  const limpio: any = { ...(d || {}) };
+  if (!ufValida(limpio.uf)) {
+    // UF oficial al último día del mes; si no se tiene, la de la base legal
+    const [y, m] = periodo.split('-').map(Number);
+    let of = 0; try { of = getOfficialUF(new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)); } catch { of = 0; }
+    if (ufValida(of)) limpio.uf = of; else delete limpio.uf;
+  }
+  if (!utmValida(limpio.utm)) delete limpio.utm;
   return {
-    ...base, ...(d || {}), period: periodo,
+    ...base, ...limpio, period: periodo,
     afpCommissions: { ...base.afpCommissions, ...(d?.afpCommissions || {}) },
     tramosAsignacionFamiliar: { ...base.tramosAsignacionFamiliar, ...(d?.tramosAsignacionFamiliar || {}) },
   } as PayrollParameters;
@@ -36,7 +49,8 @@ export function mezclarConBase(periodo: string, d: any): PayrollParameters {
 /** Indicadores previsionales del mes para una empresa: ajuste de la empresa > global (Previred) > base legal del sistema. */
 export async function obtenerIndicadoresPrevisionales(periodo: string, companyId?: string): Promise<IndicadoresPrevisionales> {
   let global = await getDoc(doc(db, 'previsionalIndicators', periodo)).catch(() => null);
-  if ((!global || !global.exists()) && !pedidos.has(periodo)) {
+  const globalMalo = !!global && global.exists() && (!ufValida((global.data() as any)?.uf) || !utmValida((global.data() as any)?.utm));
+  if ((!global || !global.exists() || globalMalo) && !pedidos.has(periodo)) {
     pedidos.add(periodo);
     try { await fetch('/api/previred/indicadores'); global = await getDoc(doc(db, 'previsionalIndicators', periodo)); } catch { /* sin conexión */ }
   }

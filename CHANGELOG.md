@@ -300,6 +300,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Nueva pregunta: cada concepto del libro se clasifica como haber, descuento legal, impuesto, descuento al trabajador o aporte del empleador. La primera vez se pide confirmar todo; después solo pregunta lo nuevo o lo dudoso. Queda aprendido con "Guardar reglas".
 - Por el nombre, un descuento (Descuento…, Retención judicial, Cuota sindical, Otros descuentos, préstamo, anticipo, colecta) que el libro traiga mezclado con haberes o aportes se marca como descuento al trabajador: no pide ítem ni centro de costo.
 - En la lista de ítems, botón "Es un descuento (sin ítem)" por concepto.
+
+## 1.70.1 — Remuneraciones: nunca calcular con una UF imposible
+- Diciembre 2026 tenía UF = $30 guardada en los indicadores: el tope AFP/salud quedaba en $2.700 y la AFP, salud, SIS y cesantía salían en cientos de pesos. Ahora una UF o UTM fuera de rango se descarta y se usa la UF oficial al último día del mes (o la base legal), y se vuelve a leer Previred.
+- El servidor ya no guarda una UF/UTM fuera de rango, y reemplaza la mala aunque estuviera marcada a mano. El formulario de parámetros no deja grabar UF/UTM imposibles.
+- "% AFP" en la planilla mostraba 1046,00%: ahora 10,46%.
 ---
 
 ## 1.42.2 — 2026-12-05

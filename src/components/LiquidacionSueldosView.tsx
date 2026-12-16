@@ -1,7 +1,7 @@
 import { formatearRut } from '../utils/rutFormato';
 import { cuentaCorrientePersonal, imputarDescuento, TIPOS_DOC_PERSONAL } from '../utils/cuentaPersonal';
 import React, { useState, useMemo, useEffect } from 'react';
-import { obtenerIndicadoresPrevisionales, guardarIndicadoresPrevisionales, ajustarIndicadoresEmpresa } from '../servicios/previred';
+import { obtenerIndicadoresPrevisionales, guardarIndicadoresPrevisionales, ajustarIndicadoresEmpresa, ufValida, utmValida } from '../servicios/previred';
 import { generarArchivoPrevired105, leerArchivoPrevired105, cuadraturaPrevired, NOMBRE_MUTUAL, NOMBRE_CCAF } from '../servicios/previred';
 import { generarLRE, aAnsi, REGIONES_LRE } from '../utils/lre';
 import PreviredLibroView from './payroll/PreviredLibroView';
@@ -269,8 +269,11 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
     if (liveUtmOverride && periodStr === currentMonthStr) {
       base.utm = liveUtmOverride;
     }
+    // Nunca calcular con una UF o UTM imposibles (lectura o digitación mala): se usa la oficial o la base legal
+    if (!ufValida(base.uf)) base.uf = ufOficialFinMes > 0 ? ufOficialFinMes : getPrevisionalParametersForPeriod(periodStr).uf;
+    if (!utmValida(base.utm)) base.utm = getPrevisionalParametersForPeriod(periodStr).utm;
     return base;
-  }, [periodStr, firestorePrevisionalParams, liveUfOverride, liveUtmOverride, indicadoresSync]);
+  }, [periodStr, firestorePrevisionalParams, liveUfOverride, liveUtmOverride, indicadoresSync, ufOficialFinMes]);
 
   // --- Regla de Control de Períodos de Remuneraciones ---
   // 1. Obtener lista ordenada de períodos procesados y guardados en savedSlips (desde 2026 en adelante)
@@ -477,6 +480,8 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
   const handleSavePeriodIndicators = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!indicatorFormData) return;
+    if (!ufValida(indicatorFormData.uf)) { alert(`La UF ${indicatorFormData.uf} no es válida (debe ser el valor en pesos, ej. 41.678,50). No se grabó.`); return; }
+    if (!utmValida(indicatorFormData.utm)) { alert(`La UTM ${indicatorFormData.utm} no es válida (ej. 72.802). No se grabó.`); return; }
     setIsSavingIndicators(true);
     try {
       const toSave: PayrollParameters = {
@@ -1115,7 +1120,7 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
         apMaterno = nameParts[nameParts.length - 1];
       }
 
-      const afpRatePct = ((slip.afpTasa || 0) * 100).toFixed(2).replace('.', ',') + '%';
+      const afpRatePct = ((slip.afpTasa || 0) < 1 ? (slip.afpTasa || 0) * 100 : (slip.afpTasa || 0)).toFixed(2).replace('.', ',') + '%';
       const isFonasa = slip.healthSystem === 'FONASA';
       const totalIsapre = !isFonasa ? slip.saludMontoTotal : 0;
       const totalFonasa = isFonasa ? slip.saludLegal7 : 0;
@@ -1919,7 +1924,7 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
                         apMaterno = nameParts[nameParts.length - 1];
                       }
 
-                      const afpRatePct = ((slip.afpTasa || 0) * 100).toFixed(2) + '%';
+                      const afpRatePct = ((slip.afpTasa || 0) < 1 ? (slip.afpTasa || 0) * 100 : (slip.afpTasa || 0)).toFixed(2).replace('.', ',') + '%';
                       const isFonasa = slip.healthSystem === 'FONASA';
                       const totalIsapre = !isFonasa ? slip.saludMontoTotal : 0;
                       const totalFonasa = isFonasa ? slip.saludLegal7 : 0;

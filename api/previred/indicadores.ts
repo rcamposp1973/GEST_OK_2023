@@ -138,6 +138,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
   const ind = interpretarPrevired(html);
   const esenciales = ['UF', 'UTM', 'Tope AFP', 'Tope AFC', 'Renta mínima', 'SIS'];
+  // Valores fuera de rango = lectura mala: no se guardan (ej. UF = 30)
+  if (!(ind.uf >= 20000 && ind.uf <= 150000)) ind.faltantes.push('UF');
+  if (!(ind.utm >= 30000 && ind.utm <= 300000)) ind.faltantes.push('UTM');
   const faltaEsencial = ind.faltantes.filter(f => esenciales.includes(f));
   if (!ind.period || faltaEsencial.length) return responder(422, { ok: false, error: `No se pudo interpretar la página de Previred (falta: ${faltaEsencial.join(', ') || 'período'}).`, indicadores: sinUndefined(ind) });
   if (soloVer) return responder(200, { ok: true, guardado: false, indicadores: sinUndefined(ind) });
@@ -146,7 +149,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const ref = db.collection('previsionalIndicators').doc(ind.period);
     const previo = await ref.get();
     // Si un Super Admin corrigió a mano el mes, no se pisa
-    if (previo.exists && (previo.data() as any)?.fuente === 'manual') return responder(200, { ok: true, guardado: false, motivo: 'El mes tiene valores fijados a mano por el Super Admin.', indicadores: sinUndefined(ind) });
+    const pv: any = previo.exists ? previo.data() : null;
+    const previoMalo = !!pv && !(pv.uf >= 20000 && pv.uf <= 150000 && pv.utm >= 30000 && pv.utm <= 300000);
+    if (pv?.fuente === 'manual' && !previoMalo) return responder(200, { ok: true, guardado: false, motivo: 'El mes tiene valores fijados a mano por el Super Admin.', indicadores: sinUndefined(ind) });
     const datos: any = sinUndefined({
       period: ind.period, uf: ind.uf, utm: ind.utm, imm: ind.imm,
       topeImponibleAfpUf: ind.topeImponibleAfpUf, topeImponibleAfcUf: ind.topeImponibleAfcUf, tasaSisPercent: ind.tasaSisPercent,

@@ -68,3 +68,39 @@ export function corregirIvaNoRecFalso<T extends Record<string, any>>(d: T): T {
   if (total > 0 && sobra <= 2) return { ...d, montoIvaNoRecuperable: 0, codigoIvaNoRec: null };
   return { ...d, montoIvaNoRecuperable: 0, codigoIvaNoRec: null, montoOtrosImpuestos: (Number(d.montoOtrosImpuestos) || 0) + Math.min(noRec, total > 0 ? sobra : noRec) };
 }
+
+/**
+ * Manda el TOTAL del SII. Algunos documentos de combustible llegan con el mismo monto repetido en varias columnas
+ * (ej. impuesto a la gasolina como cód. 35, como "Impto. Sin Derecho a Crédito", como exento y como IVA no recuperable),
+ * y la suma supera el total. Se deja una sola vez el impuesto con código y se quitan sus copias; si lo que falta para el
+ * total es el 19% del neto y el documento no trae IVA crédito, ese faltante es el IVA no recuperable.
+ * Si después de esto no calza con el total, se devuelve el documento tal cual (el asiento no se graba y se informa).
+ */
+export function cuadrarCompraContraTotal<T extends Record<string, any>>(d: T): T & { _ajusteTotal?: string } {
+  if (d.tipoRegistro && d.tipoRegistro !== 'Compra') return d;
+  const n = (v: any) => Math.round(Number(v) || 0);
+  const total = n(d.montoTotal), neto = n(d.montoNeto), iva = n(d.montoIva);
+  let exento = n(d.montoExento), noRec = n(d.montoIvaNoRecuperable);
+  let otros: any[] = Array.isArray(d.otrosImpuestos) ? d.otrosImpuestos.map((o: any) => ({ ...o })) : [];
+  const sumaOtros = () => otros.reduce((t, o) => t + n(o.valor ?? o.monto), 0);
+  const suma = () => neto + iva + exento + noRec + (otros.length ? sumaOtros() : n(d.montoOtrosImpuestos));
+  if (!total || Math.abs(suma() - total) <= 2) return d;
+  const cerca = (a: number, b: number) => a > 0 && Math.abs(a - b) <= 1;
+  const conCodigo = otros.filter(o => /^\d+$/.test(String(o.codigo ?? '').trim()) && n(o.valor ?? o.monto) > 0);
+  const quitado: string[] = [];
+  for (const c of conCodigo) {
+    const v = n(c.valor ?? c.monto);
+    // copias del mismo impuesto en "sin derecho a crédito" (sin código numérico)
+    const antes = otros.length;
+    otros = otros.filter(o => o === c || !(cerca(n(o.valor ?? o.monto), v) && !/^\d+$/.test(String(o.codigo ?? '').trim())));
+    if (otros.length < antes) quitado.push('impuesto sin derecho repetido');
+    if (cerca(exento, v)) { exento = 0; quitado.push('exento repetido'); }
+    if (cerca(noRec, v)) { noRec = 0; quitado.push('IVA no recuperable repetido'); }
+  }
+  if (!quitado.length) return d;
+  const falta = total - (neto + iva + exento + noRec + sumaOtros());
+  if (falta > 0 && iva === 0 && neto > 0 && Math.abs(falta - Math.round(neto * 0.19)) <= 2) noRec += falta;
+  if (Math.abs(total - (neto + iva + exento + noRec + sumaOtros())) > 2) return d;
+  return { ...d, montoExento: exento, montoIvaNoRecuperable: noRec, otrosImpuestos: otros, montoOtrosImpuestos: sumaOtros(),
+    _ajusteTotal: `Cuadrado contra el total del SII (${[...new Set(quitado)].join(', ')})` };
+}

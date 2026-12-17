@@ -15,7 +15,7 @@ import { EmployeesView } from './EmployeesView';
 import { LiquidacionSueldosView } from './LiquidacionSueldosView';
 import { syncOnlineChileanIndicators } from '../utils/chileanEconomicIndicators';
 import { logAuditEvent } from '../utils/auditLogger';
-import { ivaCreditoCoherente, normalizarIvaDocRcv, normalizarHonorario, normalizarTipoCompra, corregirIvaNoRecFalso } from '../utils/rcvIva';
+import { ivaCreditoCoherente, normalizarIvaDocRcv, normalizarHonorario, normalizarTipoCompra, corregirIvaNoRecFalso, cuadrarCompraContraTotal } from '../utils/rcvIva';
 import { columnasImpuestosRcv, impuestosDeFila, totalOtrosImpuestos, agregarOtroImpuesto, numeroRcv, repartirOtrosImpuestos, completarImpuestosExistente } from '../utils/otrosImpuestos';
 import { notify } from '../context/ToastContext';
 import LibroDiarioView from './LibroDiarioView';
@@ -3334,9 +3334,11 @@ export default function CompanyAccountingDashboard({
   }, [selectedRcvPeriod, rcvDocuments.length]);
 
   const buildVoucherForRcvDocument = (
-    docItem: RCVDocument,
+    docItemOriginal: RCVDocument,
     voucherNumber: number
   ): Omit<Voucher, 'id'> => {
+    // Manda el total del SII: montos repetidos en varias columnas (combustibles) se dejan una sola vez
+    const docItem = (docItemOriginal.tipoRegistro === 'Compra' ? cuadrarCompraContraTotal(docItemOriginal as any) : docItemOriginal) as RCVDocument;
     const isVenta = docItem.tipoRegistro === 'Venta';
     const isBoleta = docItem.tipoDoc === '39' || docItem.tipoDoc === '41' || String(docItem.folio).includes('RESUMEN') || docItem.isBoletaResumen;
     const cleanCompRut = (company.rut || '').replace(/[^0-9kK]/g, '').toUpperCase();

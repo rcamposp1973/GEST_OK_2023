@@ -318,6 +318,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ## 1.71.3 — RCV: el aviso de asiento descuadrado muestra el detalle
 - Cuando un documento no cuadra al contabilizar, el aviso ahora muestra los montos del documento en el RCV (neto, exento, IVA, IVA no recuperable, otros impuestos con su código y total) y cada línea que se armó con su cuenta, para ver qué sobra o falta.
+
+## 1.71.4 — Compras de combustible: montos repetidos se cuadran contra el total del SII
+- Algunas facturas de combustible llegan del RCV con el impuesto a la gasolina repetido como cód. 35, como "Impto. sin derecho a crédito", como exento y como IVA no recuperable, y el asiento no cuadraba (ej. Debe $163.161 vs total $82.335). Al contabilizar, el impuesto queda una sola vez (el del código) y, si el faltante es el 19% del neto sin IVA crédito, va como IVA no recuperable. Si aun así no calza con el total, no se graba y se informa.
 ---
 
 ## 1.42.2 — 2026-12-05

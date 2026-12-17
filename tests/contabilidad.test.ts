@@ -1770,6 +1770,16 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const a1 = { ...base, id: 'a', tipoDoc: 'BH' }, a2 = { ...base, id: 'b', tipoDoc: 'BHE', rutEmisor: '20679560-3' };
     ok('RCV: la boleta de honorarios del SII (BH) y la del archivo (BHE) son el mismo documento: no se duplica',
       RD.claveDte(a1) === RD.claveDte(a2) && RD.revisarDuplicados([a1, a2] as any, () => false).sobran.length === 1 && RD.tipoDocNormalizado('BTE') !== 'BHE'); }
+  { const RI = await import('../src/utils/rcvIva');
+    const d: any = { tipoRegistro: 'Compra', tipoDoc: '33', montoNeto: 44197, montoExento: 29741, montoIva: 0, montoIvaNoRecuperable: 29741, montoOtrosImpuestos: 59482,
+      otrosImpuestos: [{ codigo: '35', nombre: 'Gasolina', valor: 29741 }, { codigo: 'SD', nombre: 'Impto. sin derecho', valor: 29741, sinDerecho: true }], montoTotal: 82335 };
+    const c: any = RI.cuadrarCompraContraTotal(d);
+    ok('RCV combustible: un impuesto repetido en exento, IVA no recuperable y "sin derecho" queda una sola vez y cuadra con el total',
+      c.montoExento === 0 && c.otrosImpuestos.length === 1 && c.otrosImpuestos[0].codigo === '35' && c.montoIvaNoRecuperable === 8397 && 44197 + 8397 + 29741 === 82335 && !!c._ajusteTotal);
+    const bien: any = { tipoRegistro: 'Compra', montoNeto: 100000, montoIva: 19000, montoExento: 0, montoTotal: 119000 };
+    ok('RCV: un documento que ya cuadra no se toca', RI.cuadrarCompraContraTotal(bien) === bien);
+    const raro: any = { tipoRegistro: 'Compra', montoNeto: 100, montoIva: 0, montoExento: 50, montoTotal: 999, otrosImpuestos: [] };
+    ok('RCV: si no se puede explicar con el total, no se inventa nada', RI.cuadrarCompraContraTotal(raro) === raro); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

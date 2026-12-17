@@ -312,6 +312,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ## 1.71.1 — Emisión DTE: se bloquea la emisión simulada
 - "Nueva Emisión DTE" no estaba conectada al SII: generaba folio, firma y Track ID simulados, pero decía "Producción SII en vivo" y creaba comprobante y registro en el RCV. Ahora el botón queda deshabilitado, un aviso rojo explica que no está conectada, y no se crea nada (ni folio, ni comprobante, ni RCV). Se emite en el facturador del SII y se trae con el RCV o el XML.
+
+## 1.71.2 — RCV: boletas de honorarios no se duplican
+- La sincronización con el SII guarda las boletas de honorarios como "BH" y la carga de archivo como "BHE": se tomaban como documentos distintos y la misma boleta quedaba dos veces. Ahora son el mismo documento al cargar y en "Depurar Duplicados" (la BTE de terceros sigue aparte).
 ---
 
 ## 1.42.2 — 2026-12-05

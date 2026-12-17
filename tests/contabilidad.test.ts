@@ -1765,6 +1765,11 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const m = PV.mezclarConBase('2026-12', { uf: 30, utm: 72802, topeImponibleAfpUf: 90 });
     ok('Remuneraciones: una UF imposible (ej. 30) nunca se usa; se toma la base legal y el tope AFP queda en pesos reales', m.uf > 20000 && m.utm === 72802 && m.uf * 90 > 3000000);
     ok('Remuneraciones: UF y UTM válidas se respetan', PV.mezclarConBase('2026-12', { uf: 41678.5, utm: 72802 }).uf === 41678.5 && !PV.ufValida(30) && PV.ufValida(41678.5) && !PV.utmValida(30)); }
+  { const RD = await import('../src/utils/rcvDuplicados');
+    const base: any = { tipoRegistro: 'Honorarios', rutEmisor: '20.679.560-3', folio: '10', period: '2026-09', fechaEmision: '2026-09-30' };
+    const a1 = { ...base, id: 'a', tipoDoc: 'BH' }, a2 = { ...base, id: 'b', tipoDoc: 'BHE', rutEmisor: '20679560-3' };
+    ok('RCV: la boleta de honorarios del SII (BH) y la del archivo (BHE) son el mismo documento: no se duplica',
+      RD.claveDte(a1) === RD.claveDte(a2) && RD.revisarDuplicados([a1, a2] as any, () => false).sobran.length === 1 && RD.tipoDocNormalizado('BTE') !== 'BHE'); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

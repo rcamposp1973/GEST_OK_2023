@@ -10,7 +10,8 @@ import type { RCVDocument } from '../types';
 const limpiaRut = (raw?: string) => (raw || '').replace(/[^0-9kK]/g, '').toUpperCase();
 export const tipoDocNormalizado = (tipo: string | number | undefined): string => {
   const s = String(tipo || '').trim().toUpperCase();
-  if (s.includes('BHE') || s.includes('HONORARIO') || s === '70' || s === '900' || s === '901') return 'BHE';
+  // Boleta de honorarios: el SII la trae como 'BH' y el archivo como 'BHE' (u otros nombres): es el mismo documento
+  if (s === 'BH' || s === 'BHR' || s.includes('BHE') || s.includes('HONORARIO') || s === '70' || s === '900' || s === '901') return 'BHE';
   const m = s.match(/\d+/);
   return m ? m[0] : s;
 };

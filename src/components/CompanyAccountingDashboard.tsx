@@ -63,7 +63,7 @@ import { getNextVoucherNumber } from '../utils/voucherCounter';
 import { exigirCuadre } from '../utils/capaContable';
 import { separarDtesXml, leerArchivosFacturador, idDteXml } from '../utils/dteXmlImport';
 import { detalleDelXml, proponerContabilizacion, aprender, lineaDeGasto, glosaDesdeDetalle } from '../utils/aprendizajeCompras';
-import { claveDte, ordenarParaConservar, revisarDuplicados, documentoRcvDelXml } from '../utils/rcvDuplicados';
+import { claveDte, ordenarParaConservar, revisarDuplicados, documentoRcvDelXml, tipoDocNormalizado } from '../utils/rcvDuplicados';
 import AgenteReclasificadorView from './AgenteReclasificadorView';
 import { getNaturaleza } from '../utils/ifrsClassification';
 import { GestRtaView } from './GestRtaView';
@@ -1113,12 +1113,8 @@ export default function CompanyAccountingDashboard({
   };
 
   // Helper to normalize TipoDoc code (e.g., '33 (Factura Electrónica)' -> '33', 'BHE' -> 'BHE')
-  const normalizeTipoDocCode = (tipo: string | number | undefined): string => {
-    const s = String(tipo || '').trim().toUpperCase();
-    if (s.includes('BHE') || s.includes('HONORARIO') || s === '70' || s === '900' || s === '901') return 'BHE';
-    const match = s.match(/\d+/);
-    return match ? match[0] : s;
-  };
+  // Misma regla que "Depurar Duplicados" (BH del SII = BHE del archivo)
+  const normalizeTipoDocCode = (tipo: string | number | undefined): string => tipoDocNormalizado(tipo);
 
   // Helper to normalize Folio (e.g., 'Folio #11617' -> '11617', ' 11617 ' -> '11617')
   const cleanFolioNumber = (folio: string | number | undefined): string => {

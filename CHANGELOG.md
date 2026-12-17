@@ -315,6 +315,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ## 1.71.2 — RCV: boletas de honorarios no se duplican
 - La sincronización con el SII guarda las boletas de honorarios como "BH" y la carga de archivo como "BHE": se tomaban como documentos distintos y la misma boleta quedaba dos veces. Ahora son el mismo documento al cargar y en "Depurar Duplicados" (la BTE de terceros sigue aparte).
+
+## 1.71.3 — RCV: el aviso de asiento descuadrado muestra el detalle
+- Cuando un documento no cuadra al contabilizar, el aviso ahora muestra los montos del documento en el RCV (neto, exento, IVA, IVA no recuperable, otros impuestos con su código y total) y cada línea que se armó con su cuenta, para ver qué sobra o falta.
 ---
 
 ## 1.42.2 — 2026-12-05

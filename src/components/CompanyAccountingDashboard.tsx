@@ -3928,7 +3928,15 @@ export default function CompanyAccountingDashboard({
     // Partida doble: un comprobante que no cuadra NO se graba. Se explica la diferencia para corregir el documento o la configuración.
     if (!isCuadrado) {
       const dif = Math.round(totalDebit - totalCredit);
-      throw new Error(`El asiento del documento ${docItem.tipoDoc} N° ${docItem.folio} no cuadra: Debe $${Math.round(totalDebit).toLocaleString('es-CL')} y Haber $${Math.round(totalCredit).toLocaleString('es-CL')} (diferencia $${Math.abs(dif).toLocaleString('es-CL')}). Revisa los montos del documento (neto, IVA, exento y total). No se generó ningún comprobante.`);
+      // Detalle: montos del documento y líneas armadas, para ver de inmediato qué sobra o falta
+      const $ = (v: any) => '$' + Math.round(Number(v) || 0).toLocaleString('es-CL');
+      const otrosDet = ((docItem as any).otrosImpuestos || []).map((o: any) => `cód. ${o.codigo ?? o.code ?? '?'} ${$(o.monto ?? o.valor ?? o.amount)}`).join(', ');
+      const montos = `Neto ${$(docItem.montoNeto)} · Exento ${$(docItem.montoExento)} · IVA ${$(docItem.montoIva)}`
+        + (Number((docItem as any).montoIvaNoRecuperable) ? ` · IVA no recuperable ${$((docItem as any).montoIvaNoRecuperable)}` : '')
+        + (Number(docItem.montoOtrosImpuestos) ? ` · Otros impuestos ${$(docItem.montoOtrosImpuestos)}` : '')
+        + (otrosDet ? ` (${otrosDet})` : '') + ` · Total ${$(docItem.montoTotal)}`;
+      const lineasTxt = lines.map(l => `${l.accountCode} ${l.accountName}: ${Number(l.debit) ? 'Debe ' + $(l.debit) : 'Haber ' + $(l.credit)}`).join('\n');
+      throw new Error(`El asiento del documento ${docItem.tipoDoc} N° ${docItem.folio} no cuadra: Debe $${Math.round(totalDebit).toLocaleString('es-CL')} y Haber $${Math.round(totalCredit).toLocaleString('es-CL')} (diferencia $${Math.abs(dif).toLocaleString('es-CL')}). No se generó ningún comprobante.\n\nMontos del documento en el RCV: ${montos}\n\nLíneas que se armaron:\n${lineasTxt}`);
     }
     let finalStatus: 'Valido' | 'Descuadrado' | 'Pendiente' = 'Valido';
     if (isPendingAnalysis) {

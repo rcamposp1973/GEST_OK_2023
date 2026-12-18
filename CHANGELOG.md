@@ -342,6 +342,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 ## 1.73.1 — "Lo que ya aprendí" visible sin subir el libro
 - El recuadro aparece apenas eliges "Libro de remuneraciones", antes de subir el archivo, con botón "Guardar cambios" propio.
 - Solo se aprende lo confirmado con OK: los ítems sugeridos que no se confirmaron ya no se guardan al presionar "Guardar reglas".
+
+## 1.73.2 — "Preguntar de nuevo" por concepto, completo
+- "Lo que ya aprendí" ahora va por concepto (qué es · cuenta · ítem). "Preguntar de nuevo" borra todo lo aprendido de ese concepto y lo deja marcado para volver a preguntar, aunque sea en otra sesión.
+- Al subir el libro aparece "Me pediste volver a preguntarte por estos conceptos": primero qué es cada uno (con OK) y después su cuenta (y su ítem si es gasto). No deja descargar hasta responder.
+- Probado de punta a punta con el libro real: sobregiro, descuento de sobregiro y asignaciones familiares vuelven a preguntarse.
 ---
 
 ## 1.42.2 — 2026-12-05

@@ -22,6 +22,8 @@ export interface ReglasImportacion {
   requisitos?: Record<string, ReglaRequisitos>;
   /** Concepto → qué es (haber, descuento legal, impuesto, descuento al trabajador, aporte empleador). Lo dice el contador. */
   secciones?: Record<string, Seccion>;
+  /** Conceptos que el contador pidió volver a preguntar (qué es, cuenta e ítem): quedan pendientes hasta que responda. */
+  preguntar?: string[];
 }
 
 export interface ReglaRequisitos {
@@ -561,6 +563,7 @@ export function aprender(reglas: ReglasImportacion, l: Libro, confirmadas: {
     cuentaPorConcepto: { ...(reglas.cuentaPorConcepto || {}), ...(confirmadas.cuentaPorConcepto || {}) },
     requisitos: { ...(reglas.requisitos || {}) },
     secciones: { ...(reglas.secciones || {}) },
+    preguntar: [...(reglas.preguntar || [])],
   };
   return out;
 }

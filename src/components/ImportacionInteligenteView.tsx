@@ -26,11 +26,12 @@ interface Props {
 }
 
 const fmt = (n: number) => Math.round(n).toLocaleString('es-CL');
+const EFECTO_LADO: Record<string, 'Debe' | 'Haber'> = { haber: 'Debe', empleador: 'Haber', legal: 'Haber', impuesto: 'Haber', descTrabajador: 'Haber' };
 
 /** Elegir de una lista y confirmar con OK: nada se aprende hasta presionar OK (un clic equivocado no se graba). */
-function ElegirConOk({ opciones, sugerido = '', confirmado, onOk, vacio, permitirNinguno, ancho = 'w-64' }: {
+function ElegirConOk({ opciones, sugerido = '', confirmado, onOk, vacio, permitirNinguno, ancho = 'w-64', soloNombre }: {
   opciones: { code: string; name: string }[]; sugerido?: string; confirmado?: string; onOk: (v: string) => void;
-  vacio: string; permitirNinguno?: string; ancho?: string;
+  vacio: string; permitirNinguno?: string; ancho?: string; soloNombre?: boolean;
 }) {
   const [v, setV] = useState(sugerido && opciones.some(o => o.code === sugerido) ? sugerido : '');
   const [hecho, setHecho] = useState<string | undefined>(confirmado);
@@ -40,7 +41,7 @@ function ElegirConOk({ opciones, sugerido = '', confirmado, onOk, vacio, permiti
     const o = opciones.find(x => x.code === hecho);
     return (
       <span className="text-xs">
-        <b className="text-emerald-700">✓ {hecho ? `${hecho}${o ? ' · ' + o.name : ''}` : permitirNinguno}</b>
+        <b className="text-emerald-700">✓ {hecho ? (soloNombre && o ? o.name : `${hecho}${o ? ' · ' + o.name : ''}`) : permitirNinguno}</b>
         <button type="button" onClick={() => setEditando(true)} className="ml-2 text-sky-700 underline">Cambiar</button>
       </span>
     );
@@ -50,7 +51,7 @@ function ElegirConOk({ opciones, sugerido = '', confirmado, onOk, vacio, permiti
       <select value={v} onChange={e => setV(e.target.value)} className={`border border-slate-300 rounded-md px-2 py-1 text-xs bg-white ${ancho}`}>
         <option value="">— Elige —</option>
         {permitirNinguno && <option value="__ninguno__">{permitirNinguno}</option>}
-        {opciones.map(o => <option key={o.code} value={o.code}>{o.code} · {o.name}</option>)}
+        {opciones.map(o => <option key={o.code} value={o.code}>{soloNombre ? o.name : `${o.code} · ${o.name}`}</option>)}
       </select>
       <button type="button" disabled={!v} onClick={() => { const x = v === '__ninguno__' ? '' : v; onOk(x); setHecho(x); setEditando(false); }}
         className="text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 rounded-md px-2.5 py-1">OK</button>
@@ -186,19 +187,37 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
 
   // los prefijos solo se conocen cuando todos los centros están resueltos
   const listo = !!resultado && centrosSinResolver.length === 0 && faltanPrefijos.length === 0;
-  const sinProblemas = problemasPlan.length === 0 && cuentasPorConfirmar.length === 0 && preguntasReq.length === 0 && !primeraVez && dudosas.length === 0;
+  const sinProblemas = problemasPlan.length === 0 && cuentasPorConfirmar.length === 0 && preguntasReq.length === 0 && !primeraVez && dudosas.length === 0 && !(libro && libro.conceptos.some(c => (reglas.preguntar || []).includes(c.clave)));
   const cuadra = !!resultado && Math.round(resultado.debe) === Math.round(resultado.haber);
 
   // Lo ya aprendido para la empresa, con opción de volver a preguntar (se borra la respuesta; queda al guardar reglas)
   const [verAprendido, setVerAprendido] = useState(false);
   const nombreConcepto = (k: string) => libro?.conceptos.find(c => c.clave === k.replace(/^porpagar\|/, ''))?.nombre
     ? `${libro!.conceptos.find(c => c.clave === k.replace(/^porpagar\|/, ''))!.nombre}${k.startsWith('porpagar|') ? ' (por pagar)' : ''}` : (k === CLAVE_LIQUIDO ? 'Sueldo líquido a pago' : k);
+  // Agrupado por concepto: "Preguntar de nuevo" borra todo lo aprendido del concepto (qué es, cuenta, ítem)
+  // y lo deja en la lista "preguntar": se vuelve a preguntar hasta que respondas, también en otra sesión.
+  const clavesAprendidas = Array.from(new Set([
+    ...Object.keys(reglas.cuentaPorConcepto || {}).map(k => k.replace(/^porpagar\|/, '')),
+    ...Object.keys(reglas.secciones || {}), ...Object.keys(reglas.items || {}),
+  ]));
+  const preguntarDeNuevo = (k: string) => setReglas(r => {
+    const cp = { ...(r.cuentaPorConcepto || {}) }; delete cp[k]; delete cp['porpagar|' + k];
+    const se = { ...(r.secciones || {}) }; delete se[k];
+    const it = { ...(r.items || {}) }; delete it[k];
+    return { ...r, cuentaPorConcepto: cp, secciones: se, items: it, preguntar: Array.from(new Set([...(r.preguntar || []), k])) };
+  });
   const aprendido = [
-    ...Object.entries(reglas.cuentaPorConcepto || {}).map(([k, v]) => ({ tipo: 'Cuenta', k, txt: nombreConcepto(k), val: `${v.codigo} ${v.nombre || ''}`, quitar: () => setReglas(r => { const x = { ...(r.cuentaPorConcepto || {}) }; delete x[k]; return { ...r, cuentaPorConcepto: x }; }) })),
-    ...Object.entries(reglas.secciones || {}).map(([k, v]) => ({ tipo: 'Es…', k, txt: nombreConcepto(k), val: NOMBRE_SECCION[v as Seccion] || String(v), quitar: () => setReglas(r => { const x = { ...(r.secciones || {}) }; delete x[k]; return { ...r, secciones: x }; }) })),
-    ...Object.entries(reglas.items || {}).map(([k, v]) => ({ tipo: 'Ítem', k, txt: nombreConcepto(k), val: v || 'Sin ítem', quitar: () => setReglas(r => { const x = { ...(r.items || {}) }; delete x[k]; return { ...r, items: x }; }) })),
-    ...Object.entries(reglas.requisitos || {}).map(([k, v]) => ({ tipo: 'Datos que exige', k, txt: `Cuenta ${k} ${nombreCuenta(k)}`, val: [v.documento ? 'N° documento' : '', v.vencimiento ? 'vencimiento' : '', v.centroCosto ? `CC ${v.centroCosto}` : '', v.item ? `ítem ${v.item}` : ''].filter(Boolean).join(', '), quitar: () => setReglas(r => { const x = { ...(r.requisitos || {}) }; delete x[k]; return { ...r, requisitos: x }; }) })),
+    ...clavesAprendidas.map(k => {
+      const cta = reglas.cuentaPorConcepto?.[k] || reglas.cuentaPorConcepto?.['porpagar|' + k];
+      const sec = reglas.secciones?.[k];
+      const it = reglas.items?.[k];
+      return { k, txt: nombreConcepto(k), val: [sec ? `Es: ${NOMBRE_SECCION[sec]}` : '', cta ? `Cuenta: ${cta.codigo} ${cta.nombre || ''}` : '', it !== undefined ? `Ítem: ${it || 'sin ítem'}` : ''].filter(Boolean).join(' · '), quitar: () => preguntarDeNuevo(k) };
+    }),
+    ...Object.entries(reglas.requisitos || {}).map(([k, v]) => ({ k: 'req|' + k, txt: `Cuenta ${k} ${nombreCuenta(k)} (datos que exige)`, val: [v.documento ? 'N° documento' : '', v.vencimiento ? 'vencimiento' : '', v.centroCosto ? `CC ${v.centroCosto}` : '', v.item ? `ítem ${v.item}` : ''].filter(Boolean).join(', '), quitar: () => setReglas(r => { const x = { ...(r.requisitos || {}) }; delete x[k]; return { ...r, requisitos: x }; }) })),
   ];
+  // Conceptos pedidos de nuevo que están en este libro: primero se pregunta qué son (con OK)
+  const preguntarPend = libro ? libro.conceptos.filter(c => (reglas.preguntar || []).includes(c.clave)) : [];
+  const responderSeccion = (k: string, sec: Seccion) => setReglas(r => ({ ...r, secciones: { ...(r.secciones || {}), [k]: sec }, preguntar: (r.preguntar || []).filter(x => x !== k) }));
   const [filtroAprendido, setFiltroAprendido] = useState('');
 
   const claveDe = (nombre: string) => libro?.conceptos.find(c => c.nombre === nombre)?.clave || norm(nombre);
@@ -288,18 +307,18 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
               <input type="search" value={filtroAprendido} onChange={e => setFiltroAprendido(e.target.value)} placeholder="Buscar concepto (ej. sobregiro, asignación)" className={input + ' w-full mb-2'} />
               <div className="max-h-72 overflow-auto border border-slate-200 rounded-md">
                 <table className="w-full text-sm">
-                  <thead className="bg-slate-50 text-slate-500 text-xs"><tr><th className="text-left p-2">Concepto</th><th className="text-left p-2">Qué aprendí</th><th className="text-left p-2">Respuesta</th><th /></tr></thead>
+                  <thead className="bg-slate-50 text-slate-500 text-xs"><tr><th className="text-left p-2">Concepto</th><th className="text-left p-2">Lo que aprendí</th><th /></tr></thead>
                   <tbody>
                     {aprendido.filter(a => !filtroAprendido || norm(a.txt).includes(norm(filtroAprendido))).map(a => (
-                      <tr key={a.tipo + a.k} className="border-t border-slate-100">
-                        <td className="p-2">{a.txt}</td><td className="p-2 text-xs text-slate-500">{a.tipo}</td><td className="p-2 text-xs">{a.val}</td>
+                      <tr key={a.k} className="border-t border-slate-100">
+                        <td className="p-2">{a.txt}</td><td className="p-2 text-xs">{a.val}</td>
                         <td className="p-2 text-right"><button type="button" onClick={a.quitar} className="text-xs font-semibold text-sky-700 underline">Preguntar de nuevo</button></td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              <p className="text-[11px] text-slate-500 mt-1">Al presionar "Preguntar de nuevo", la pregunta vuelve a aparecer arriba. Para que quede grabado presiona "Guardar cambios" (o "Guardar reglas de esta empresa" al final).</p>
+              <p className="text-[11px] text-slate-500 mt-1">Al presionar "Preguntar de nuevo" se borra todo lo aprendido de ese concepto (qué es, cuenta e ítem) y, al subir el libro, te lo pregunto de nuevo desde cero. Para que quede grabado presiona "Guardar cambios" (o "Guardar reglas de esta empresa" al final).</p>
               <button type="button" onClick={guardarSoloReglas} disabled={guardando} className="mt-2 inline-flex items-center gap-2 border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-semibold hover:bg-slate-50 disabled:opacity-40"><Save size={14} /> Guardar cambios</button>
               {msgAprendido && <span className="ml-2 text-xs text-emerald-700">{msgAprendido}</span>}
             </div>
@@ -346,7 +365,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
           </div>
 
           {/* Preguntas */}
-          {(centrosSinResolver.length > 0 || faltanPrefijos.length > 0 || itemsPorConfirmar.length > 0 || cuentasPorConfirmar.length > 0 || primeraVez || dudosas.length > 0) && (
+          {(centrosSinResolver.length > 0 || faltanPrefijos.length > 0 || itemsPorConfirmar.length > 0 || cuentasPorConfirmar.length > 0 || primeraVez || dudosas.length > 0 || preguntarPend.length > 0) && (
             <div className={card}>
               <h3 className="font-semibold text-slate-800 mb-1">4. Necesito que me ayudes con esto</h3>
               <p className="text-xs text-slate-500 mb-4">Lo que respondas queda guardado para esta empresa.</p>
@@ -412,6 +431,23 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                 </div>
               )}
 
+              {preguntarPend.length > 0 && (
+                <div className="mb-5 border-2 border-amber-400 bg-amber-50 rounded-md p-3">
+                  <div className="text-sm font-semibold text-slate-800 mb-1">Me pediste volver a preguntarte por estos conceptos ({preguntarPend.length})</div>
+                  <p className="text-xs text-slate-600 mb-2">Primero dime qué es cada uno y presiona OK. Después te pregunto su cuenta (y su ítem si es gasto).</p>
+                  <table className="w-full text-sm bg-white border border-slate-200 rounded-md">
+                    <tbody>
+                      {preguntarPend.map(c => (
+                        <tr key={c.clave} className="border-t border-slate-100">
+                          <td className="p-2">{c.nombre}<div className="text-[11px] text-slate-500">En el libro: {NOMBRE_SECCION[c.seccion]} · {ayudaConcepto(c.clave, EFECTO_LADO[c.seccion])}</div></td>
+                          <td className="p-2 text-right font-mono">{fmt(c.total)}</td>
+                          <td className="p-2"><ElegirConOk soloNombre opciones={(Object.keys(NOMBRE_SECCION) as Seccion[]).map(k => ({ code: k, name: NOMBRE_SECCION[k] }))} sugerido={c.seccion} onOk={v => responderSeccion(c.clave, v as Seccion)} vacio="" ancho="w-80" /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
               {libro && (primeraVez || dudosas.length > 0 || verClasificacion) && (
                 <div className="mb-5 border border-sky-200 bg-sky-50 rounded-md p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-1">

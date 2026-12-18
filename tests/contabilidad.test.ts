@@ -1769,6 +1769,8 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Importación inteligente: explica cada concepto al preguntar (sobregiro por cobrar, descuento de sobregiro, asignación familiar)',
       /cobrar/.test(II.ayudaConcepto('sobregiro', 'Debe')) && /rebaja/.test(II.ayudaConcepto('descuento sobregiro mes anterior', 'Haber')) && /Fonasa|Caja/.test(II.ayudaConcepto('asignacion familiar retroactiva', 'Debe'))
       && II.sugerirCuentaConcepto('Asignación Familiar', 'Debe', [{ code: '2104002', name: 'Fonasa por pagar', isImputable: true }]) === '2104002');
+    ok('Importación inteligente: los conceptos pedidos de nuevo siguen pendientes al guardar reglas (también en otra sesión)',
+      (II.aprender({ ...R0, preguntar: ['sobregiro', 'asignacion familiar'] } as any, { conceptos: [], trabajadores: [] } as any, {}).preguntar || []).join() === 'sobregiro,asignacion familiar');
     ok('Importación inteligente: lo que dice el contador manda sobre la posición y el nombre',
       II.seccionDe(C('Descuento Anticipo', 'haber'), { ...R0, secciones: { 'descuento anticipo': 'haber' } }) === 'haber' && II.seccionDe(C('Bono X', 'haber'), { ...R0, secciones: { 'bono x': 'descTrabajador' } }) === 'descTrabajador'); }
   { const PV = await import('../src/servicios/previred');

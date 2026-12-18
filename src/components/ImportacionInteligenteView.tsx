@@ -187,7 +187,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
 
   // los prefijos solo se conocen cuando todos los centros están resueltos
   const listo = !!resultado && centrosSinResolver.length === 0 && faltanPrefijos.length === 0;
-  const sinProblemas = problemasPlan.length === 0 && cuentasPorConfirmar.length === 0 && preguntasReq.length === 0 && !primeraVez && dudosas.length === 0 && !(libro && libro.conceptos.some(c => (reglas.preguntar || []).includes(c.clave)));
+  const sinProblemas = problemasPlan.length === 0 && cuentasPorConfirmar.length === 0 && preguntasReq.length === 0 && !primeraVez && dudosas.length === 0 && !(libro && libro.conceptos.some(c => c.total !== 0 && !reglas.secciones?.[c.clave] && (reglas.preguntar || []).some(p => c.clave === p || c.clave.includes(p))));
   const cuadra = !!resultado && Math.round(resultado.debe) === Math.round(resultado.haber);
 
   // Lo ya aprendido para la empresa, con opción de volver a preguntar (se borra la respuesta; queda al guardar reglas)
@@ -211,13 +211,34 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
       const cta = reglas.cuentaPorConcepto?.[k] || reglas.cuentaPorConcepto?.['porpagar|' + k];
       const sec = reglas.secciones?.[k];
       const it = reglas.items?.[k];
-      return { k, txt: nombreConcepto(k), val: [sec ? `Es: ${NOMBRE_SECCION[sec]}` : '', cta ? `Cuenta: ${cta.codigo} ${cta.nombre || ''}` : '', it !== undefined ? `Ítem: ${it || 'sin ítem'}` : ''].filter(Boolean).join(' · '), quitar: () => preguntarDeNuevo(k) };
+      return { k, boton: 'Preguntar de nuevo', txt: nombreConcepto(k), val: [sec ? `Es: ${NOMBRE_SECCION[sec]}` : '', cta ? `Cuenta: ${cta.codigo} ${cta.nombre || ''}` : '', it !== undefined ? `Ítem: ${it || 'sin ítem'}` : ''].filter(Boolean).join(' · '), quitar: () => preguntarDeNuevo(k) };
     }),
-    ...Object.entries(reglas.requisitos || {}).map(([k, v]) => ({ k: 'req|' + k, txt: `Cuenta ${k} ${nombreCuenta(k)} (datos que exige)`, val: [v.documento ? 'N° documento' : '', v.vencimiento ? 'vencimiento' : '', v.centroCosto ? `CC ${v.centroCosto}` : '', v.item ? `ítem ${v.item}` : ''].filter(Boolean).join(', '), quitar: () => setReglas(r => { const x = { ...(r.requisitos || {}) }; delete x[k]; return { ...r, requisitos: x }; }) })),
+    ...Object.entries(reglas.centros || {}).map(([k, v]) => ({ k: 'cc|' + k, txt: `Centro de costo del libro: ${k.replace('|', ' — ')}`, val: `Código Gest_OK: ${v}`, boton: 'Preguntar de nuevo', quitar: () => setReglas(r => { const x = { ...r.centros }; delete x[k]; return { ...r, centros: x }; }) })),
+    ...Object.entries(reglas.cuentaPorPrefijo || {}).map(([k, v]) => ({ k: 'pf|' + k, txt: `Centros que empiezan con "${k}" (cuenta de gasto)`, val: `Cuenta: ${v.codigo} ${v.nombre || ''}`, boton: 'Preguntar de nuevo', quitar: () => setReglas(r => { const x = { ...r.cuentaPorPrefijo }; delete x[k]; return { ...r, cuentaPorPrefijo: x }; }) })),
+    ...(reglas.preguntar || []).filter(p => !clavesAprendidas.includes(p)).map(p => ({ k: 'pq|' + p, txt: nombreConcepto(p), val: 'Pendiente: te lo pregunto al subir el libro', boton: 'Quitar de pendientes', quitar: () => setReglas(r => ({ ...r, preguntar: (r.preguntar || []).filter(x => x !== p) })) })),
+    ...Object.entries(reglas.requisitos || {}).map(([k, v]) => ({ k: 'req|' + k, txt: `Cuenta ${k} ${nombreCuenta(k)} (datos que exige)`, val: [v.documento ? 'N° documento' : '', v.vencimiento ? 'vencimiento' : '', v.centroCosto ? `CC ${v.centroCosto}` : '', v.item ? `ítem ${v.item}` : ''].filter(Boolean).join(', '), boton: 'Preguntar de nuevo', quitar: () => setReglas(r => { const x = { ...(r.requisitos || {}) }; delete x[k]; return { ...r, requisitos: x }; }) })),
   ];
   // Conceptos pedidos de nuevo que están en este libro: primero se pregunta qué son (con OK)
-  const preguntarPend = libro ? libro.conceptos.filter(c => (reglas.preguntar || []).includes(c.clave)) : [];
-  const responderSeccion = (k: string, sec: Seccion) => setReglas(r => ({ ...r, secciones: { ...(r.secciones || {}), [k]: sec }, preguntar: (r.preguntar || []).filter(x => x !== k) }));
+  // "preguntar" guarda claves o textos buscados: vale para todo concepto que los contenga y no tenga respuesta
+  const coincide = (clave: string, p: string) => clave === p || clave.includes(p);
+  const preguntarPend = libro ? libro.conceptos.filter(c => c.total !== 0 && !reglas.secciones?.[c.clave] && (reglas.preguntar || []).some(p => coincide(c.clave, p))) : [];
+  const responderSeccion = (k: string, sec: Seccion) => setReglas(r => {
+    const secciones = { ...(r.secciones || {}), [k]: sec };
+    // se quita de pendientes lo que ya quedó todo respondido en este libro
+    const preguntar = (r.preguntar || []).filter(p => !libro || libro.conceptos.some(c => c.total !== 0 && coincide(c.clave, p) && !secciones[c.clave]));
+    return { ...r, secciones, preguntar };
+  });
+  // Todo lo que contenga el texto: se borra lo aprendido de esos conceptos y queda pendiente de preguntar
+  const agregarPendiente = (texto: string) => {
+    const t = norm(texto); if (!t) return;
+    setReglas(r => {
+      const cp = { ...(r.cuentaPorConcepto || {}) }, se = { ...(r.secciones || {}) }, it = { ...(r.items || {}) };
+      Object.keys(cp).forEach(k => { if (k.replace(/^porpagar\|/, '').includes(t)) delete cp[k]; });
+      Object.keys(se).forEach(k => { if (k.includes(t)) delete se[k]; });
+      Object.keys(it).forEach(k => { if (k.includes(t)) delete it[k]; });
+      return { ...r, cuentaPorConcepto: cp, secciones: se, items: it, preguntar: Array.from(new Set([...(r.preguntar || []), t])) };
+    });
+  };
   const [filtroAprendido, setFiltroAprendido] = useState('');
 
   const claveDe = (nombre: string) => libro?.conceptos.find(c => c.nombre === nombre)?.clave || norm(nombre);
@@ -299,7 +320,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
       </div>
 
           {/* Lo aprendido: revisar y volver a preguntar */}
-      {proposito === 'remuneraciones' && aprendido.length > 0 && (
+      {proposito === 'remuneraciones' && (
         <div className={card}>
           <button type="button" onClick={() => setVerAprendido(v => !v)} className="text-sm font-semibold text-slate-800">{verAprendido ? '▾' : '▸'} Lo que ya aprendí para esta empresa ({aprendido.length}) — revisar o volver a preguntar</button>
           {verAprendido && (
@@ -312,12 +333,18 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                     {aprendido.filter(a => !filtroAprendido || norm(a.txt).includes(norm(filtroAprendido))).map(a => (
                       <tr key={a.k} className="border-t border-slate-100">
                         <td className="p-2">{a.txt}</td><td className="p-2 text-xs">{a.val}</td>
-                        <td className="p-2 text-right"><button type="button" onClick={a.quitar} className="text-xs font-semibold text-sky-700 underline">Preguntar de nuevo</button></td>
+                        <td className="p-2 text-right"><button type="button" onClick={a.quitar} className="text-xs font-semibold text-sky-700 underline">{a.boton}</button></td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+              {filtroAprendido.trim() && (
+                <div className="mt-2 text-xs bg-amber-50 border border-amber-200 rounded-md p-2">
+                  {aprendido.some(a => norm(a.txt).includes(norm(filtroAprendido))) ? '¿Falta algún concepto? ' : `No tengo nada aprendido que contenga "${filtroAprendido}" (o ya lo quitaste). `}
+                  <button type="button" onClick={() => agregarPendiente(filtroAprendido)} className="font-semibold text-sky-700 underline">Preguntarme por todo lo que contenga "{filtroAprendido}" al subir el libro</button>
+                </div>
+              )}
               <p className="text-[11px] text-slate-500 mt-1">Al presionar "Preguntar de nuevo" se borra todo lo aprendido de ese concepto (qué es, cuenta e ítem) y, al subir el libro, te lo pregunto de nuevo desde cero. Para que quede grabado presiona "Guardar cambios" (o "Guardar reglas de esta empresa" al final).</p>
               <button type="button" onClick={guardarSoloReglas} disabled={guardando} className="mt-2 inline-flex items-center gap-2 border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-semibold hover:bg-slate-50 disabled:opacity-40"><Save size={14} /> Guardar cambios</button>
               {msgAprendido && <span className="ml-2 text-xs text-emerald-700">{msgAprendido}</span>}

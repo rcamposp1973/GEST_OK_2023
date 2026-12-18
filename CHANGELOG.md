@@ -347,6 +347,12 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - "Lo que ya aprendí" ahora va por concepto (qué es · cuenta · ítem). "Preguntar de nuevo" borra todo lo aprendido de ese concepto y lo deja marcado para volver a preguntar, aunque sea en otra sesión.
 - Al subir el libro aparece "Me pediste volver a preguntarte por estos conceptos": primero qué es cada uno (con OK) y después su cuenta (y su ítem si es gasto). No deja descargar hasta responder.
 - Probado de punta a punta con el libro real: sobregiro, descuento de sobregiro y asignaciones familiares vuelven a preguntarse.
+
+## 1.73.3 — "Lo que ya aprendí": todo modificable
+- La lista incluye todo lo aprendido: conceptos (qué es · cuenta · ítem), centros de costo del libro y su código, cuenta por tipo de centro, datos que exigen las cuentas, y los conceptos pendientes de volver a preguntar.
+- Si el buscador no encuentra nada (porque ya se quitó o nunca se aprendió), botón "Preguntarme por todo lo que contenga «…» al subir el libro": borra lo aprendido de esos conceptos y los deja pendientes.
+- El recuadro aparece siempre al elegir "Libro de remuneraciones", aunque no haya nada aprendido.
+- Probado con el libro real: buscar "sobreg" sin nada aprendido → pendiente → al subir, pregunta qué es y la cuenta de Sobregiro, Descuento Sobregiro Mes Anterior y las asignaciones familiares.
 ---
 
 ## 1.42.2 — 2026-12-05

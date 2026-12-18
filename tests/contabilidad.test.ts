@@ -1777,6 +1777,9 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('RCV combustible: un impuesto repetido en exento, IVA no recuperable y "sin derecho" queda una sola vez y cuadra con el total',
       c.montoExento === 0 && c.otrosImpuestos.length === 1 && c.otrosImpuestos[0].codigo === '35' && c.montoIvaNoRecuperable === 8397 && 44197 + 8397 + 29741 === 82335 && !!c._ajusteTotal);
     const bien: any = { tipoRegistro: 'Compra', montoNeto: 100000, montoIva: 19000, montoExento: 0, montoTotal: 119000 };
+    const sinMarca: any = { ...d, montoIvaNoRecuperable: 0, montoExento: 29741 + 8397 };
+    sinMarca.montoExento = 29741; sinMarca.montoTotal = 82335;
+    ok('RCV: si el RCV no marcó IVA no recuperable, el sistema no decide que el faltante lo sea', RI.cuadrarCompraContraTotal(sinMarca) === sinMarca);
     ok('RCV: un documento que ya cuadra no se toca', RI.cuadrarCompraContraTotal(bien) === bien);
     const raro: any = { tipoRegistro: 'Compra', montoNeto: 100, montoIva: 0, montoExento: 50, montoTotal: 999, otrosImpuestos: [] };
     ok('RCV: si no se puede explicar con el total, no se inventa nada', RI.cuadrarCompraContraTotal(raro) === raro); }

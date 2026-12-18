@@ -73,7 +73,7 @@ export function corregirIvaNoRecFalso<T extends Record<string, any>>(d: T): T {
  * Manda el TOTAL del SII. Algunos documentos de combustible llegan con el mismo monto repetido en varias columnas
  * (ej. impuesto a la gasolina como cód. 35, como "Impto. Sin Derecho a Crédito", como exento y como IVA no recuperable),
  * y la suma supera el total. Se deja una sola vez el impuesto con código y se quitan sus copias; si lo que falta para el
- * total es el 19% del neto y el documento no trae IVA crédito, ese faltante es el IVA no recuperable.
+ * total es el 19% del neto, sin IVA crédito, y el propio RCV marcó IVA no recuperable, ese faltante es el IVA no recuperable.
  * Si después de esto no calza con el total, se devuelve el documento tal cual (el asiento no se graba y se informa).
  */
 export function cuadrarCompraContraTotal<T extends Record<string, any>>(d: T): T & { _ajusteTotal?: string } {
@@ -98,8 +98,12 @@ export function cuadrarCompraContraTotal<T extends Record<string, any>>(d: T): T
     if (cerca(noRec, v)) { noRec = 0; quitado.push('IVA no recuperable repetido'); }
   }
   if (!quitado.length) return d;
+  // Si el IVA es o no recuperable lo decide el contador, y el sistema solo sabe lo que dice el RCV.
+  // El faltante se toma como IVA no recuperable SOLO si el propio RCV marcó el documento con IVA no recuperable
+  // (vino con monto o código de IVA no recuperable). Si no, no se asume nada: el asiento no se graba y se informa.
+  const rcvDiceNoRec = n(d.montoIvaNoRecuperable) > 0 || !!d.codigoIvaNoRec;
   const falta = total - (neto + iva + exento + noRec + sumaOtros());
-  if (falta > 0 && iva === 0 && neto > 0 && Math.abs(falta - Math.round(neto * 0.19)) <= 2) noRec += falta;
+  if (falta > 0 && rcvDiceNoRec && iva === 0 && neto > 0 && Math.abs(falta - Math.round(neto * 0.19)) <= 2) noRec += falta;
   if (Math.abs(total - (neto + iva + exento + noRec + sumaOtros())) > 2) return d;
   return { ...d, montoExento: exento, montoIvaNoRecuperable: noRec, otrosImpuestos: otros, montoOtrosImpuestos: sumaOtros(),
     _ajusteTotal: `Cuadrado contra el total del SII (${[...new Set(quitado)].join(', ')})` };

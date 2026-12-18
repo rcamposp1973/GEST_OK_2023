@@ -321,6 +321,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ## 1.71.4 — Compras de combustible: montos repetidos se cuadran contra el total del SII
 - Algunas facturas de combustible llegan del RCV con el impuesto a la gasolina repetido como cód. 35, como "Impto. sin derecho a crédito", como exento y como IVA no recuperable, y el asiento no cuadraba (ej. Debe $163.161 vs total $82.335). Al contabilizar, el impuesto queda una sola vez (el del código) y, si el faltante es el 19% del neto sin IVA crédito, va como IVA no recuperable. Si aun así no calza con el total, no se graba y se informa.
+
+## 1.71.5 — Compras: el IVA no recuperable lo decide el RCV (el contador), no el sistema
+- Al cuadrar contra el total una compra con montos repetidos, el faltante solo se toma como IVA no recuperable si el propio RCV marcó IVA no recuperable. Si el RCV no lo dice, el sistema no asume nada: no graba y avisa.
 ---
 
 ## 1.42.2 — 2026-12-05

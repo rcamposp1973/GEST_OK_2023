@@ -17,6 +17,9 @@ interface Props {
   studyId: string;
   company: Company;
   accounts: ChartOfAccount[];
+  /** Maestros de la empresa: centros de costo e ítems de gasto (se elige de la lista, no se escribe) */
+  centrosCosto?: { code: string; name: string }[];
+  itemsGasto?: { code: string; name: string }[];
   employees?: Employee[];
   payrollSlips?: PayrollSlip[];
   onGuardarLiquidaciones?: (slips: PayrollSlip[]) => Promise<void>;
@@ -24,12 +27,43 @@ interface Props {
 
 const fmt = (n: number) => Math.round(n).toLocaleString('es-CL');
 
+/** Elegir de una lista y confirmar con OK: nada se aprende hasta presionar OK (un clic equivocado no se graba). */
+function ElegirConOk({ opciones, sugerido = '', confirmado, onOk, vacio, permitirNinguno, ancho = 'w-64' }: {
+  opciones: { code: string; name: string }[]; sugerido?: string; confirmado?: string; onOk: (v: string) => void;
+  vacio: string; permitirNinguno?: string; ancho?: string;
+}) {
+  const [v, setV] = useState(sugerido && opciones.some(o => o.code === sugerido) ? sugerido : '');
+  const [hecho, setHecho] = useState<string | undefined>(confirmado);
+  const [editando, setEditando] = useState(confirmado === undefined);
+  if (!opciones.length && !permitirNinguno) return <span className="text-xs text-red-700">{vacio}</span>;
+  if (!editando && hecho !== undefined) {
+    const o = opciones.find(x => x.code === hecho);
+    return (
+      <span className="text-xs">
+        <b className="text-emerald-700">✓ {hecho ? `${hecho}${o ? ' · ' + o.name : ''}` : permitirNinguno}</b>
+        <button type="button" onClick={() => setEditando(true)} className="ml-2 text-sky-700 underline">Cambiar</button>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <select value={v} onChange={e => setV(e.target.value)} className={`border border-slate-300 rounded-md px-2 py-1 text-xs bg-white ${ancho}`}>
+        <option value="">— Elige —</option>
+        {permitirNinguno && <option value="__ninguno__">{permitirNinguno}</option>}
+        {opciones.map(o => <option key={o.code} value={o.code}>{o.code} · {o.name}</option>)}
+      </select>
+      <button type="button" disabled={!v} onClick={() => { const x = v === '__ninguno__' ? '' : v; onOk(x); setHecho(x); setEditando(false); }}
+        className="text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 rounded-md px-2.5 py-1">OK</button>
+    </span>
+  );
+}
+
 const PROPOSITOS = [
   { id: 'remuneraciones', titulo: 'Libro de remuneraciones', desc: 'Planilla mensual (Talana u otro) → comprobante de sueldos', activo: true },
   { id: 'otro', titulo: 'Otro tipo de planilla', desc: 'Próximamente: facturas, liquidaciones, cartolas y más', activo: false },
 ];
 
-export default function ImportacionInteligenteView({ studyId, company, accounts, employees = [], payrollSlips = [], onGuardarLiquidaciones }: Props) {
+export default function ImportacionInteligenteView({ studyId, company, accounts, centrosCosto = [], itemsGasto = [], employees = [], payrollSlips = [], onGuardarLiquidaciones }: Props) {
   const reglasGuardadas: ReglasImportacion = (company as any).importReglas || REGLAS_VACIAS;
   const [reglas, setReglas] = useState<ReglasImportacion>(reglasGuardadas);
   const [proposito, setProposito] = useState<string>('');
@@ -257,13 +291,13 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                   <div className="text-sm font-medium text-slate-700 mb-2">Centros de costo sin código propio ({centrosSinResolver.length})</div>
                   <div className="max-h-64 overflow-auto border border-slate-200 rounded-md">
                     <table className="w-full text-sm">
-                      <thead className="bg-slate-50 text-slate-500 text-xs"><tr><th className="text-left p-2">Centro en el archivo</th><th className="p-2">Trab.</th><th className="text-left p-2">Código propio (ej: A101)</th></tr></thead>
+                      <thead className="bg-slate-50 text-slate-500 text-xs"><tr><th className="text-left p-2">Centro en el archivo</th><th className="p-2">Trab.</th><th className="text-left p-2">Centro de costo de Gest_OK</th></tr></thead>
                       <tbody>
                         {centrosSinResolver.map(c => (
                           <tr key={c.clave} className="border-t border-slate-100">
                             <td className="p-2">{c.clave.replace('|', ' — ')}</td>
                             <td className="p-2 text-center">{c.trabajadores}</td>
-                            <td className="p-2"><input className={input + ' w-28'} defaultValue="" onBlur={e => e.target.value && setCentro(c.clave, e.target.value)} /></td>
+                            <td className="p-2"><ElegirConOk opciones={centrosCosto} sugerido={c.sugerido} onOk={v => setCentro(c.clave, v)} vacio="No hay centros de costo creados: créalos en Tablas de Análisis → Centros de Costo." /></td>
                           </tr>
                         ))}
                       </tbody>
@@ -278,11 +312,9 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                   {faltanPrefijos.map(pf => (
                     <div key={pf} className="flex items-center gap-3 mb-2 text-sm">
                       <span className="w-40">Centros que parten con <b>{pf || '(sin letra)'}</b></span>
-                      <input list="cuentas-imp" className={input + ' w-40'} placeholder="Código cuenta" onBlur={e => e.target.value && setCuenta(pf, e.target.value.trim())} />
-                      <span className="text-slate-500">{nombreCuenta(reglas.cuentaPorPrefijo[pf]?.codigo || '')}</span>
+                      <ElegirConOk opciones={cuentasImputables.map(a => ({ code: a.code, name: a.name }))} onOk={v => setCuenta(pf, v)} vacio="No hay cuentas imputables en el plan." ancho="w-80" />
                     </div>
                   ))}
-                  <datalist id="cuentas-imp">{cuentasImputables.map(a => <option key={a.code} value={a.code}>{a.name}</option>)}</datalist>
                 </div>
               )}
 
@@ -305,15 +337,13 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                             <td className="p-2 text-center text-xs">{c.lado}</td>
                             <td className="p-2 text-right font-mono">{fmt(c.total)}</td>
                             <td className="p-2">
-                              <input list="cuentas-imp" className={input + ' w-32'} placeholder={c.sugerido || 'Código cuenta'} defaultValue="" onBlur={e => e.target.value.trim() && setCuentaConcepto(c.clave, e.target.value.trim())} />
-                              <span className="ml-2 text-xs text-slate-400">{c.sugerido ? `${c.sugerido} ${nombreCuenta(c.sugerido)}` : ''}</span>
+                              <ElegirConOk opciones={cuentasImputables.map(a => ({ code: a.code, name: a.name }))} sugerido={c.sugerido} onOk={v => setCuentaConcepto(c.clave, v)} vacio="No hay cuentas imputables en el plan." ancho="w-80" />
                             </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
-                  {faltanPrefijos.length === 0 && <datalist id="cuentas-imp">{cuentasImputables.map(a => <option key={a.code} value={a.code}>{a.name}</option>)}</datalist>}
                 </div>
               )}
 
@@ -360,7 +390,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                           return (
                             <tr key={k} className="border-t border-slate-100">
                               <td className="p-2">{i.concepto}</td>
-                              <td className="p-2"><input className={input + ' w-24'} defaultValue={i.sugerido} onBlur={e => setItem(k, e.target.value)} />
+                              <td className="p-2"><ElegirConOk opciones={itemsGasto} sugerido={i.sugerido} onOk={v => setItem(k, v)} vacio="No hay ítems de gasto creados: créalos en Tablas de Análisis → Ítems de Gasto." permitirNinguno="Sin ítem" />
                                 <button type="button" onClick={() => setSeccion(k, 'descTrabajador')} className="ml-2 text-[11px] text-sky-700 underline" title="No es gasto: es un descuento al trabajador, va a una cuenta sin ítem">Es un descuento (sin ítem)</button>
                               </td>
                             </tr>
@@ -436,10 +466,10 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                               </>
                             )}
                             {p.falta.includes('centroCosto') && (
-                              <label className="text-[11px] text-slate-600">Centro de costo<input className={input + ' block w-24'} value={rq.centroCosto || ''} onChange={e => editarReq(p.cuenta, p.falta, { centroCosto: e.target.value.trim() })} /></label>
+                              <label className="text-[11px] text-slate-600">Centro de costo<select className={input + ' block w-56'} value={rq.centroCosto || ''} onChange={e => editarReq(p.cuenta, p.falta, { centroCosto: e.target.value })}><option value="">— Elige —</option>{centrosCosto.map(o => <option key={o.code} value={o.code}>{o.code} · {o.name}</option>)}</select></label>
                             )}
                             {p.falta.includes('item') && (
-                              <label className="text-[11px] text-slate-600">Ítem<input className={input + ' block w-24'} value={rq.item || ''} onChange={e => editarReq(p.cuenta, p.falta, { item: e.target.value.trim() })} /></label>
+                              <label className="text-[11px] text-slate-600">Ítem<select className={input + ' block w-56'} value={rq.item || ''} onChange={e => editarReq(p.cuenta, p.falta, { item: e.target.value })}><option value="">— Elige —</option>{itemsGasto.map(o => <option key={o.code} value={o.code}>{o.code} · {o.name}</option>)}</select></label>
                             )}
                             <button type="button" disabled={!reqCompleto(rq, p.falta)} onClick={() => aplicarReq(p.cuenta, p.falta)} className="font-semibold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-40 rounded-md px-3 py-1.5">Aplicar</button>
                           </div>

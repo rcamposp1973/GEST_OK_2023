@@ -324,6 +324,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ## 1.71.5 — Compras: el IVA no recuperable lo decide el RCV (el contador), no el sistema
 - Al cuadrar contra el total una compra con montos repetidos, el faltante solo se toma como IVA no recuperable si el propio RCV marcó IVA no recuperable. Si el RCV no lo dice, el sistema no asume nada: no graba y avisa.
+
+## 1.72.0 — Importación inteligente: elegir de la lista y confirmar con OK
+- Centros de costo, cuentas (por tipo de centro y por concepto) e ítems de gasto ya no se escriben: se eligen de los maestros de la empresa (centros de costo e ítems de Tablas de Análisis, cuentas imputables del plan) y se confirman con OK. Nada se aprende hasta presionar OK; con "Cambiar" se corrige.
+- Si la empresa no tiene centros de costo o ítems creados, lo dice y explica dónde crearlos.
+- En las preguntas de requisitos (centro de costo / ítem que exige una cuenta) también se elige de la lista.
 ---
 
 ## 1.42.2 — 2026-12-05

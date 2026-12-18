@@ -10662,7 +10662,7 @@ export default function CompanyAccountingDashboard({
       )}</PestanaViva>}
 
       {pestanaViva('importacionInteligente') && <PestanaViva visible={activeTab === 'importacionInteligente'}>{(
-        <ImportacionInteligenteView studyId={studyId} company={company} accounts={accounts} employees={employees} payrollSlips={payrollSlips} onGuardarLiquidaciones={handleSavePayrollSlips} />
+        <ImportacionInteligenteView studyId={studyId} company={company} accounts={accounts} centrosCosto={costCenters.map((c: any) => ({ code: c.code, name: c.name }))} itemsGasto={expenseItems.map((c: any) => ({ code: c.code, name: c.name }))} employees={employees} payrollSlips={payrollSlips} onGuardarLiquidaciones={handleSavePayrollSlips} />
       )}</PestanaViva>}
 
       {/* TAB: EMISIÓN DIRECTA DTE (FACTURADOR SII) */}

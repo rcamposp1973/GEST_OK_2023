@@ -353,6 +353,12 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Si el buscador no encuentra nada (porque ya se quitó o nunca se aprendió), botón "Preguntarme por todo lo que contenga «…» al subir el libro": borra lo aprendido de esos conceptos y los deja pendientes.
 - El recuadro aparece siempre al elegir "Libro de remuneraciones", aunque no haya nada aprendido.
 - Probado con el libro real: buscar "sobreg" sin nada aprendido → pendiente → al subir, pregunta qué es y la cuenta de Sobregiro, Descuento Sobregiro Mes Anterior y las asignaciones familiares.
+
+## 1.74.0 — Importación inteligente: manda el plan de cuentas en el análisis
+- Cada línea lleva solo el análisis que su cuenta exige (RUT, centro de costo, ítem, documento, vencimiento). Lo que la cuenta no pide se quita y las líneas iguales se juntan: AFP, Isapre/Fonasa, CCAF, cuotas sindicales y demás cuentas por pagar van en una línea, sin RUT de trabajadores. Excepción: la retención judicial conserva el RUT.
+- El ítem de gasto solo se pregunta si alguna cuenta de gasto elegida lo exige.
+- Tipo de documento en MAYÚSCULA y sin acentos (ANTICIPO, PRESTAMO, SOBREGIRO, CREDITO, RETENCION JUDICIAL, OTRO).
+- El contador de líneas muestra las líneas reales del Excel.
 ---
 
 ## 1.42.2 — 2026-12-05

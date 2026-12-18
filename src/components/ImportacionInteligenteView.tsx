@@ -10,7 +10,7 @@ import {
   ReglasImportacion, REGLAS_VACIAS, Libro, leerLibroRemuneraciones, chequearLibro, revisarContraPlan,
   generarComprobante, datosComprobante, filasPlantilla, ENCABEZADOS_PLANTILLA, aprender, norm, prefijo,
   completarRequisitos, preguntasRequisitos, ReglaRequisitos, TIPO_SEGUN_CONCEPTO,
-  seccionDe, seccionesDudosas, NOMBRE_SECCION, Seccion, explicarDescuadre, usarNombreEn, ayudaConcepto, CLAVE_LIQUIDO,
+  seccionDe, seccionesDudosas, NOMBRE_SECCION, Seccion, explicarDescuadre, usarNombreEn, ayudaConcepto, CLAVE_LIQUIDO, aplicarAnalisisDelPlan,
 } from '../utils/importacionInteligente';
 
 interface Props {
@@ -144,7 +144,9 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
   const pend = resultado?.pendientes;
   const centrosSinResolver = pend?.centros.filter(c => !reglas.centros[c.clave]) ?? [];
   const faltanPrefijos = pend?.prefijos ?? [];
-  const itemsPorConfirmar = pend?.items ?? [];
+  // El ítem se pregunta solo si alguna cuenta de gasto elegida lo exige (no se pide un análisis que el plan no pide)
+  const algunaCuentaPideItem = Object.values(reglas.cuentaPorPrefijo || {}).some(v => accounts.find(a => a.code === v.codigo)?.requiereItemGasto);
+  const itemsPorConfirmar = algunaCuentaPideItem ? (pend?.items ?? []) : [];
   // ¿Qué es cada concepto? Se pregunta siempre la primera vez, y cuando el nombre contradice la posición en el libro
   const dudosas = useMemo(() => (libro ? seccionesDudosas(libro, reglas) : []), [libro, reglas]);
   const primeraVez = !reglas.secciones || Object.keys(reglas.secciones).length === 0;
@@ -156,7 +158,8 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
   const usarSugeridas = () => cuentasPorConfirmar.forEach(c => { if (c.sugerido) setCuentaConcepto(c.clave, c.sugerido); });
   // Revisión contra la configuración del plan de cuentas (cuenta existe, imputable, exige CC / ítem / RUT…)
   // Lo que cada cuenta exige (N° documento, vencimiento, CC, ítem) se completa con lo aprendido; lo que falta se pregunta
-  const lineasFinal = useMemo(() => (resultado ? completarRequisitos(resultado.lineas, accounts as any, reglas.requisitos, anio, mes) : []), [resultado, accounts, reglas.requisitos, anio, mes]);
+  // Manda el plan de cuentas: solo el análisis que cada cuenta exige; lo demás se quita y se junta en una línea
+  const lineasFinal = useMemo(() => (resultado ? aplicarAnalisisDelPlan(completarRequisitos(resultado.lineas, accounts as any, reglas.requisitos, anio, mes), accounts as any) : []), [resultado, accounts, reglas.requisitos, anio, mes]);
   const preguntasReq = useMemo(() => preguntasRequisitos(lineasFinal, accounts as any), [lineasFinal, accounts]);
   const [borradorReq, setBorradorReq] = useState<Record<string, ReglaRequisitos>>({});
   const propuesta = (cuenta: string, falta: string[]): ReglaRequisitos => ({
@@ -542,7 +545,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                 <span className={cuadra ? 'text-emerald-700 font-semibold' : 'text-red-700 font-semibold'}>
                   {cuadra ? 'Cuadrado ✓' : `Diferencia: ${fmt(resultado.debe - resultado.haber)}`}
                 </span>
-                <span className="text-slate-500">{resultado.lineas.length} líneas</span>
+                <span className="text-slate-500">{lineasFinal.length} líneas</span>
                 <label className="text-xs text-slate-500">N° comprobante <InputNumeroEvento className={input + ' w-20 ml-1'} value={numero} onChange={e => setNumero(+e.target.value || 1)} decimales={4} /></label>
               </div>
               {preguntasReq.length > 0 && (
@@ -649,7 +652,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                   </tbody>
                 </table>
               </div>
-              {resultado.lineas.length > 200 && <p className="text-xs text-slate-400 mt-1">Mostrando las primeras 200 líneas; el Excel trae todas.</p>}
+              {lineasFinal.length > 200 && <p className="text-xs text-slate-400 mt-1">Mostrando las primeras 200 líneas; el Excel trae todas.</p>}
               <div className="flex flex-wrap gap-3 mt-4">
                 <button onClick={() => descargar(false)} disabled={!cuadra || !sinProblemas} title={!sinProblemas ? 'Primero responde las cuentas pendientes y corrige lo que no cumple el plan de cuentas' : undefined} className="inline-flex items-center gap-2 bg-amber-500 hover:bg-amber-600 disabled:opacity-40 text-white rounded-lg px-4 py-2 text-sm font-medium">
                   <Download size={16} /> Descargar comprobante (Excel)

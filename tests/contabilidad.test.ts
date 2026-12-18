@@ -1749,7 +1749,7 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const L3 = II.completarRequisitos([{ cuenta: '1104003', debe: 0, haber: 1, glosa: 'Descuento Anticipo', rut: '1-9' }, { cuenta: '1104003', debe: 0, haber: 1, glosa: 'Descuento préstamo N°1', rut: '1-9' }, { cuenta: '1104003', debe: 0, haber: 1, glosa: 'Otros Descuentos', rut: '1-9' }] as any, plan,
       { '1104003': { documento: { tipo: II.TIPO_SEGUN_CONCEPTO, folio: 'periodo' as const }, vencimiento: { modo: 'finMes' as const } } }, 2026, 6);
     ok('Importación inteligente: el tipo de documento sale del descuento (Anticipo, Préstamo, Otro) y el RUT sigue de auxiliar',
-      L3.map(x => x.tipoDoc).join() === 'Anticipo,Préstamo,Otro' && L3[0].folioDoc === '202606' && L3[0].vencimiento === '2026-06-30' && L3[0].rut === '1-9');
+      L3.map(x => x.tipoDoc).join() === 'ANTICIPO,PRESTAMO,OTRO' && L3[0].folioDoc === '202606' && L3[0].vencimiento === '2026-06-30' && L3[0].rut === '1-9');
     ok('Importación inteligente: lo respondido queda en las reglas al guardar', !!II.aprender({ centros: {}, cuentaPorPrefijo: {}, items: {}, requisitos: req } as any, { conceptos: [], trabajadores: [] } as any, {}).requisitos?.['1104003']); }
   { const II = await import('../src/utils/importacionInteligente');
     const C = (nombre: string, seccion: any, total = 100): any => ({ col: 0, nombre, clave: II.norm(nombre), seccion, total });
@@ -1795,6 +1795,22 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('RCV: un documento que ya cuadra no se toca', RI.cuadrarCompraContraTotal(bien) === bien);
     const raro: any = { tipoRegistro: 'Compra', montoNeto: 100, montoIva: 0, montoExento: 50, montoTotal: 999, otrosImpuestos: [] };
     ok('RCV: si no se puede explicar con el total, no se inventa nada', RI.cuadrarCompraContraTotal(raro) === raro); }
+  { const II = await import('../src/utils/importacionInteligente');
+    const plan = [{ code: '2102005', requiereAuxiliarRUT: false }, { code: '2105007' }, { code: '2105005' }, { code: '1104003', requiereAuxiliarRUT: true, requiereDocumento: true }];
+    const L: any[] = [
+      { cuenta: '2102005', debe: 0, haber: 10000, glosa: 'Descuento Cuenta Dos AFP', rut: '1-9', razonSocial: 'A', centroCosto: 'A101', item: 'X' },
+      { cuenta: '2102005', debe: 0, haber: 20000, glosa: 'Descuento Cuenta Dos AFP', rut: '2-7', razonSocial: 'B' },
+      { cuenta: '2105007', debe: 0, haber: 5000, glosa: 'Cuota Sindical', rut: '1-9' }, { cuenta: '2105007', debe: 0, haber: 5000, glosa: 'Cuota Sindical', rut: '2-7' },
+      { cuenta: '2105005', debe: 0, haber: 70000, glosa: 'Retencion Judicial 1', rut: '1-9', razonSocial: 'A' },
+      { cuenta: '1104003', debe: 0, haber: 1000, glosa: 'Descuento Anticipo', rut: '1-9', tipoDoc: 'Préstamo', folioDoc: '202610' },
+    ];
+    const F = II.aplicarAnalisisDelPlan(L, plan);
+    const afp = F.filter(x => x.cuenta === '2102005'), sind = F.filter(x => x.cuenta === '2105007');
+    ok('Importación inteligente: manda el plan — cuentas sin análisis van en una línea, sin RUT ni centro de costo (AFP, cuotas sindicales)',
+      afp.length === 1 && afp[0].haber === 30000 && !afp[0].rut && !afp[0].centroCosto && !afp[0].item && sind.length === 1 && sind[0].haber === 10000 && !sind[0].rut);
+    ok('Importación inteligente: la retención judicial conserva el RUT; la cuenta que exige RUT lo conserva; tipo de documento en MAYÚSCULA sin acentos',
+      F.find(x => x.cuenta === '2105005')!.rut === '1-9' && F.find(x => x.cuenta === '1104003')!.rut === '1-9' && F.find(x => x.cuenta === '1104003')!.tipoDoc === 'PRESTAMO'
+      && F.reduce((t, x) => t + x.haber, 0) === L.reduce((t, x) => t + x.haber, 0)); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

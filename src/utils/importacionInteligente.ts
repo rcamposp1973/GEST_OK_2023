@@ -572,13 +572,49 @@ export function aprender(reglas: ReglasImportacion, l: Libro, confirmadas: {
 export const TIPO_SEGUN_CONCEPTO = '__concepto__';
 export function tipoDocSegunConcepto(glosa: string): string {
   const g = norm(glosa);
-  if (/anticipo/.test(g)) return 'Anticipo';
-  if (/prestamo/.test(g)) return 'Préstamo';
-  if (/sobregiro/.test(g)) return 'Sobregiro';
-  if (/ccaf|caja|credito/.test(g)) return 'Crédito';
-  if (/judicial/.test(g)) return 'Retención judicial';
-  return 'Otro';
+  if (/anticipo/.test(g)) return 'ANTICIPO';
+  if (/prestamo/.test(g)) return 'PRESTAMO';
+  if (/sobregiro/.test(g)) return 'SOBREGIRO';
+  if (/ccaf|caja|credito/.test(g)) return 'CREDITO';
+  if (/judicial/.test(g)) return 'RETENCION JUDICIAL';
+  return 'OTRO';
 }
+
+/** En contabilidad, los textos de análisis van en mayúscula y sin acentos. */
+export const textoAnalisis = (t: string) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+
+type CuentaAnalisis = { code: string; requiereAuxiliarRUT?: boolean; requiereCentroCosto?: boolean; requiereItemGasto?: boolean; requiereDocumento?: boolean; requiereVencimiento?: boolean };
+
+/**
+ * Manda el plan de cuentas: cada línea lleva solo el análisis que su cuenta exige (RUT, centro de costo, ítem,
+ * documento, vencimiento). Lo que la cuenta no pide se quita y las líneas iguales se juntan en una sola
+ * (ej. AFP por pagar o cuotas sindicales: una línea, sin RUT de trabajadores).
+ * Excepción pedida por el contador: la retención judicial conserva el RUT del trabajador.
+ */
+export function aplicarAnalisisDelPlan(lineas: LineaComprobante[], plan: CuentaAnalisis[]): LineaComprobante[] {
+  const out: LineaComprobante[] = [];
+  const idx = new Map<string, number>();
+  for (const l0 of lineas) {
+    const a = l0.cuenta ? plan.find(x => x.code === l0.cuenta) : undefined;
+    const l: LineaComprobante = { ...l0 };
+    if (a) {
+      const judicial = /judicial/.test(norm(l.glosa));
+      if (!a.requiereAuxiliarRUT && !judicial) { delete l.rut; delete l.razonSocial; }
+      if (!a.requiereCentroCosto) delete l.centroCosto;
+      if (!a.requiereItemGasto) delete l.item;
+      if (!a.requiereDocumento) { delete l.tipoDoc; delete l.folioDoc; }
+      if (!a.requiereVencimiento) delete l.vencimiento;
+    }
+    if (l.tipoDoc) l.tipoDoc = textoAnalisis(l.tipoDoc);
+    const lado = l.debe ? 'D' : 'H';
+    const k = [l.cuenta, l.glosa, lado, l.rut, l.centroCosto, l.item, l.tipoDoc, l.folioDoc, l.vencimiento].join('|');
+    const i = idx.get(k);
+    if (i === undefined) { idx.set(k, out.length); out.push(l); }
+    else { out[i] = { ...out[i], debe: out[i].debe + l.debe, haber: out[i].haber + l.haber }; }
+  }
+  return out;
+}
+
 
 type CuentaPlan = { code: string; name: string; requiereDocumento?: boolean; requiereVencimiento?: boolean; requiereCentroCosto?: boolean; requiereItemGasto?: boolean };
 
@@ -592,7 +628,7 @@ export function completarRequisitos(lineas: LineaComprobante[], plan: CuentaPlan
     if (!a || !rq) return l;
     const x = { ...l };
     if (a.requiereDocumento && !x.folioDoc && rq.documento) {
-      x.tipoDoc = rq.documento.tipo === TIPO_SEGUN_CONCEPTO ? tipoDocSegunConcepto(l.glosa) : rq.documento.tipo;
+      x.tipoDoc = textoAnalisis(rq.documento.tipo === TIPO_SEGUN_CONCEPTO ? tipoDocSegunConcepto(l.glosa) : rq.documento.tipo);
       x.folioDoc = rq.documento.folio === 'periodo' ? `${anio}${mm}`
         : rq.documento.folio === 'rut' ? (String(l.rut || '').replace(/[^0-9kK]/g, '').slice(0, -1) || `${anio}${mm}`)
         : (rq.documento.fijo || '');

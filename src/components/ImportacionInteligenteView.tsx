@@ -10,7 +10,7 @@ import {
   ReglasImportacion, REGLAS_VACIAS, Libro, leerLibroRemuneraciones, chequearLibro, revisarContraPlan,
   generarComprobante, datosComprobante, filasPlantilla, ENCABEZADOS_PLANTILLA, aprender, norm, prefijo,
   completarRequisitos, preguntasRequisitos, ReglaRequisitos, TIPO_SEGUN_CONCEPTO,
-  seccionDe, seccionesDudosas, NOMBRE_SECCION, Seccion,
+  seccionDe, seccionesDudosas, NOMBRE_SECCION, Seccion, explicarDescuadre, usarNombreEn,
 } from '../utils/importacionInteligente';
 
 interface Props {
@@ -148,7 +148,8 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
   const dudosas = useMemo(() => (libro ? seccionesDudosas(libro, reglas) : []), [libro, reglas]);
   const primeraVez = !reglas.secciones || Object.keys(reglas.secciones).length === 0;
   const [verClasificacion, setVerClasificacion] = useState(false);
-  const confirmarClasificacion = () => libro && setReglas(r => ({ ...r, secciones: { ...Object.fromEntries(libro.conceptos.map(c => [c.clave, seccionDe(c, r)])), ...(r.secciones || {}) } }));
+  const usarNombre = useMemo(() => (libro ? usarNombreEn(libro) : false), [libro]);
+  const confirmarClasificacion = () => libro && setReglas(r => ({ ...r, secciones: { ...Object.fromEntries(libro.conceptos.map(c => [c.clave, seccionDe(c, r, usarNombre)])), ...(r.secciones || {}) } }));
   const cuentasPorConfirmar = pend?.cuentas ?? [];
   const cuentasSinSugerencia = cuentasPorConfirmar.filter(c => !c.sugerido);
   const usarSugeridas = () => cuentasPorConfirmar.forEach(c => { if (c.sugerido) setCuentaConcepto(c.clave, c.sugerido); });
@@ -190,13 +191,28 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
 
   const claveDe = (nombre: string) => libro?.conceptos.find(c => c.nombre === nombre)?.clave || norm(nombre);
 
-  const descargar = () => {
+  // Por qué no cuadra: conceptos clasificados distinto a como los trae el libro (el libro cuadra solo)
+  const descuadre = useMemo(() => (libro && resultado && !cuadra ? explicarDescuadre(libro, reglas, resultado.debe - resultado.haber) : null), [libro, resultado, cuadra, reglas]);
+
+  const descargar = (borrador = false) => {
     if (!resultado) return;
     const filas = filasPlantilla(lineasFinal, meta);
     const ws = XLSX.utils.aoa_to_sheet([ENCABEZADOS_PLANTILLA as any, ...filas]); // un solo encabezado
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Comprobantes');
-    XLSX.writeFile(wb, `Comprobante_Remuneraciones_${meta.periodo}.xlsx`);
+    if (borrador) {
+      // Hoja de revisión: totales por cuenta y explicación del descuadre (este archivo NO es para cargar)
+      const porCuenta = new Map<string, { debe: number; haber: number; lineas: number }>();
+      lineasFinal.forEach(l => { const k = `${l.cuenta || '(sin cuenta)'} ${l.nombreCuenta || ''}`.trim(); const x = porCuenta.get(k) || { debe: 0, haber: 0, lineas: 0 }; x.debe += l.debe; x.haber += l.haber; x.lineas++; porCuenta.set(k, x); });
+      const aoa: any[][] = [['BORRADOR PARA REVISAR — no cargar: el comprobante no cuadra'], [], ['Debe', resultado.debe], ['Haber', resultado.haber], ['Diferencia (Debe − Haber)', resultado.debe - resultado.haber], [],
+        ['Totales por cuenta'], ['Cuenta', 'Debe', 'Haber', 'Líneas'], ...[...porCuenta.entries()].map(([k, v]) => [k, v.debe, v.haber, v.lineas])];
+      if (descuadre?.cambios.length) {
+        aoa.push([], ['Conceptos clasificados distinto al libro'], ['Concepto', 'Total', 'En el libro', 'Ahora', 'Efecto en la diferencia']);
+        descuadre.cambios.forEach(c => aoa.push([c.nombre, c.total, NOMBRE_SECCION[c.enLibro], NOMBRE_SECCION[c.ahora], c.efecto]));
+      }
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Cuadratura');
+    }
+    XLSX.writeFile(wb, borrador ? `BORRADOR_Revisar_Remuneraciones_${meta.periodo}.xlsx` : `Comprobante_Remuneraciones_${meta.periodo}.xlsx`);
   };
 
   const guardarReglas = async () => {
@@ -363,7 +379,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                             <td className="p-2">{c.nombre}{dudosas.includes(c.clave) && <span className="ml-1 text-[10px] font-bold text-amber-700">(cambiado por el nombre)</span>}</td>
                             <td className="p-2 text-right font-mono">{fmt(c.total)}</td>
                             <td className="p-2">
-                              <select className={input + ' text-xs'} value={seccionDe(c, reglas)} onChange={e => setSeccion(c.clave, e.target.value as Seccion)}>
+                              <select className={input + ' text-xs'} value={seccionDe(c, reglas, usarNombre)} onChange={e => setSeccion(c.clave, e.target.value as Seccion)}>
                                 {(Object.keys(NOMBRE_SECCION) as Seccion[]).map(k => <option key={k} value={k}>{NOMBRE_SECCION[k]}</option>)}
                               </select>
                             </td>
@@ -479,6 +495,22 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                   </div>
                 </div>
               )}
+              {descuadre && (
+                <div className="mb-3 border border-red-300 bg-red-50 rounded-md p-3 text-xs text-red-900">
+                  <div className="font-semibold mb-1">No cuadra por {fmt(Math.abs(resultado!.debe - resultado!.haber))} ({resultado!.debe > resultado!.haber ? 'sobra en el Debe' : 'sobra en el Haber'}).</div>
+                  {descuadre.cambios.length > 0 ? (
+                    <>
+                      <p className="mb-1">El libro cuadra por sí solo. La diferencia viene de conceptos que clasificaste distinto a como los trae el libro, en "¿Qué es cada concepto?":</p>
+                      <ul className="list-disc pl-4 space-y-0.5">
+                        {descuadre.cambios.map((c, i) => <li key={i}><b>{c.nombre}</b> ({fmt(c.total)}): en el libro es "{NOMBRE_SECCION[c.enLibro]}", ahora "{NOMBRE_SECCION[c.ahora]}" → mueve {fmt(Math.abs(c.efecto))}.</li>)}
+                      </ul>
+                      {descuadre.resto !== 0 && <p className="mt-1">Quedan {fmt(Math.abs(descuadre.resto))} sin explicar por esto: descarga el borrador y revisa la hoja "Cuadratura".</p>}
+                      <p className="mt-1">Si el concepto de verdad es otra cosa (ej. un descuento que el libro trae como haber), el libro también tendría que tratarlo así: revisa con el archivo de Talana.</p>
+                    </>
+                  ) : <p>No viene de la clasificación de conceptos. Descarga el borrador y revisa la hoja "Cuadratura" (totales por cuenta).</p>}
+                  <button type="button" onClick={() => descargar(true)} className="mt-2 font-semibold border border-red-400 bg-white hover:bg-red-100 rounded-md px-3 py-1">Descargar borrador para revisar (no para cargar)</button>
+                </div>
+              )}
               {problemasPlan.length > 0 ? (
                 <div className="mb-3 border border-red-200 bg-red-50 rounded-md p-3 text-xs text-red-800">
                   <div className="font-semibold mb-1">Revisión contra el plan de cuentas: {problemasPlan.reduce((s2, p) => s2 + p.lineas, 0)} línea(s) no cumplen. Corrígelas antes de descargar.</div>
@@ -507,7 +539,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
               </div>
               {resultado.lineas.length > 200 && <p className="text-xs text-slate-400 mt-1">Mostrando las primeras 200 líneas; el Excel trae todas.</p>}
               <div className="flex flex-wrap gap-3 mt-4">
-                <button onClick={descargar} disabled={!cuadra || !sinProblemas} title={!sinProblemas ? 'Primero responde las cuentas pendientes y corrige lo que no cumple el plan de cuentas' : undefined} className="inline-flex items-center gap-2 bg-amber-500 hover:bg-amber-600 disabled:opacity-40 text-white rounded-lg px-4 py-2 text-sm font-medium">
+                <button onClick={() => descargar(false)} disabled={!cuadra || !sinProblemas} title={!sinProblemas ? 'Primero responde las cuentas pendientes y corrige lo que no cumple el plan de cuentas' : undefined} className="inline-flex items-center gap-2 bg-amber-500 hover:bg-amber-600 disabled:opacity-40 text-white rounded-lg px-4 py-2 text-sm font-medium">
                   <Download size={16} /> Descargar comprobante (Excel)
                 </button>
                 <button onClick={guardarReglas} disabled={guardando} className="inline-flex items-center gap-2 border border-slate-300 hover:bg-slate-50 rounded-lg px-4 py-2 text-sm">

@@ -360,17 +360,33 @@ export function seccionPorNombre(clave: string): Seccion | undefined {
 }
 
 /** Sección que manda: la que dijo el contador; si no, el nombre corrige la posición; si no, la posición en el libro. */
-export function seccionDe(c: Concepto, reglas: ReglasImportacion): Seccion {
+export function seccionDe(c: Concepto, reglas: ReglasImportacion, usarNombre = true): Seccion {
   const dicha = reglas.secciones?.[c.clave];
   if (dicha) return dicha;
+  if (!usarNombre) return c.seccion;
   // (un "descuento" negativo dentro de los haberes es una rebaja del haber, no un descuento al trabajador)
   if ((c.seccion === 'haber' || c.seccion === 'empleador') && !(c.seccion === 'haber' && c.total < 0)) return seccionPorNombre(c.clave) || c.seccion;
   return c.seccion;
 }
 
+/** ¿Cuadra el libro con estas secciones? (haberes = remuneración total; descuentos = legales + otros + impuestos) */
+function libroCuadraCon(l: Libro, sec: (c: Concepto) => Seccion): boolean {
+  const sum = (ss: Seccion[]) => l.conceptos.filter(c => ss.includes(sec(c))).reduce((a, c) => a + c.total, 0);
+  const t = l.totales;
+  return Math.abs(sum(['haber']) - t.remuneracionTotal) < 2 && Math.abs(sum(['legal', 'impuesto', 'descTrabajador']) - (t.descuentosLegales + t.otrosDescuentos + t.impuestos)) < 2;
+}
+
+/** El nombre solo corrige la posición si el libro NO cuadra tal como viene y SÍ cuadra con la corrección.
+ *  Si el libro ya cuadra, manda el libro: sus propios totales dicen qué es haber y qué es descuento. */
+export function usarNombreEn(l: Libro): boolean {
+  if (libroCuadraCon(l, c => c.seccion)) return false;
+  return libroCuadraCon(l, c => seccionDe(c, { centros: {}, cuentaPorPrefijo: {}, items: {} }, true));
+}
+
 /** Conceptos cuya sección por nombre contradice su posición en el libro (se muestran para que el contador confirme). */
 export function seccionesDudosas(l: Libro, reglas: ReglasImportacion): string[] {
-  return l.conceptos.filter(c => !reglas.secciones?.[c.clave] && seccionDe(c, reglas) !== c.seccion).map(c => c.clave);
+  const un = usarNombreEn(l);
+  return l.conceptos.filter(c => !reglas.secciones?.[c.clave] && seccionDe(c, reglas, un) !== c.seccion).map(c => c.clave);
 }
 
 const esSinCentro = (clave: string) => clave.startsWith('sobregiro') || clave.startsWith('asignacion familiar');
@@ -391,7 +407,8 @@ export function generarComprobante(l: Libro, reglas: ReglasImportacion, plan: { 
   const lineas: LineaComprobante[] = [];
   const pend: Pendientes = { centros: [], prefijos: [], items: [], cuentas: [] };
   // La sección de cada concepto la corrige el contador (o el nombre), no solo su posición en el libro
-  l = { ...l, conceptos: l.conceptos.map(c => ({ ...c, seccion: seccionDe(c, reglas) })) };
+  const un = usarNombreEn(l);
+  l = { ...l, conceptos: l.conceptos.map(c => ({ ...c, seccion: seccionDe(c, reglas, un) })) };
   // Cuenta de un concepto que no va por centro: la confirmada o, si no hay, la sugerida del plan (se pregunta igual)
   const yaPreguntado = new Set<string>();
   const cuentaConcepto = (clave: string, nombre: string, lado: 'Debe' | 'Haber', total: number) => {
@@ -609,4 +626,28 @@ export function preguntasRequisitos(lineas: LineaComprobante[], plan: CuentaPlan
     m.set(a.code, p);
   }
   return [...m.values()];
+}
+
+/** Efecto de un concepto sobre (Debe − Haber) según su sección: haber suma al Debe; descuentos e impuesto al Haber;
+ *  el aporte del empleador va a ambos lados (costo y por pagar), no descuadra. */
+const EFECTO: Record<Seccion, number> = { haber: 1, legal: -1, impuesto: -1, descTrabajador: -1, empleador: 0 };
+
+export interface CambioSeccion { nombre: string; total: number; enLibro: Seccion; ahora: Seccion; efecto: number }
+
+/**
+ * Explica una diferencia Debe − Haber: el libro de remuneraciones cuadra por sí solo (lo revisa chequearLibro),
+ * así que un descuadre viene de conceptos clasificados distinto a como los trae el libro.
+ */
+export function explicarDescuadre(l: Libro, reglas: ReglasImportacion, diferencia: number): { cambios: CambioSeccion[]; explicado: number; resto: number } {
+  const cambios: CambioSeccion[] = [];
+  const un = usarNombreEn(l);
+  for (const c of l.conceptos) {
+    if (!c.total) continue;
+    const ahora = seccionDe(c, reglas, un);
+    if (ahora === c.seccion) continue;
+    const efecto = Math.round((EFECTO[ahora] - EFECTO[c.seccion]) * c.total);
+    if (efecto) cambios.push({ nombre: c.nombre, total: c.total, enLibro: c.seccion, ahora, efecto });
+  }
+  const explicado = cambios.reduce((t, x) => t + x.efecto, 0);
+  return { cambios, explicado, resto: Math.round(diferencia - explicado) };
 }

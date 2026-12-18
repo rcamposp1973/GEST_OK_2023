@@ -329,6 +329,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Centros de costo, cuentas (por tipo de centro y por concepto) e ítems de gasto ya no se escriben: se eligen de los maestros de la empresa (centros de costo e ítems de Tablas de Análisis, cuentas imputables del plan) y se confirman con OK. Nada se aprende hasta presionar OK; con "Cambiar" se corrige.
 - Si la empresa no tiene centros de costo o ítems creados, lo dice y explica dónde crearlos.
 - En las preguntas de requisitos (centro de costo / ítem que exige una cuenta) también se elige de la lista.
+
+## 1.72.1 — Importación inteligente: explica el descuadre y deja bajar un borrador
+- Si el comprobante no cuadra, un recuadro rojo dice cuánto, hacia qué lado y por qué: lista cada concepto clasificado distinto a como lo trae el libro y cuánto mueve (un haber pasado a descuento mueve el doble).
+- Botón "Descargar borrador para revisar (no para cargar)": el Excel con todas las líneas y una hoja "Cuadratura" con totales por cuenta y la explicación.
+- Si el libro cuadra tal como viene, manda el libro: el nombre del concepto ya no cambia su clasificación. Solo la corrige cuando el libro no cuadra y con la corrección sí cuadra.
 ---
 
 ## 1.42.2 — 2026-12-05

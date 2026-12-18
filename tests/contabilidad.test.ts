@@ -1759,6 +1759,13 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
       && II.seccionDe(C('Otros Descuentos', 'haber'), R0) === 'descTrabajador' && II.seccionDe(C('Cuota Sindical', 'haber'), R0) === 'descTrabajador');
     ok('Importación inteligente: no confunde aportes del empleador ni rebajas de haberes con descuentos',
       II.seccionDe(C('Seguro Cesantia Empleador', 'empleador'), R0) === 'empleador' && II.seccionDe(C('Descuento Horas Sindicales', 'haber', -81), R0) === 'haber' && II.seccionDe(C('Sueldo Base', 'haber'), R0) === 'haber');
+    const LB = (anticipoEnHaber: boolean): any => ({ anio: 2026, mes: 10, trabajadores: [], conceptos: [C('Sueldo Base', 'haber', 1000), C('Descuento Anticipo', 'haber', 100), C('AFP', 'legal', 100)],
+      totales: { remuneracionTotal: anticipoEnHaber ? 1100 : 1000, descuentosLegales: 100, otrosDescuentos: anticipoEnHaber ? 0 : 100, impuestos: 0, liquidoMasAnticipo: 0, liquidoAPago: 0, anticipos: 0 } });
+    ok('Importación inteligente: si el libro cuadra tal como viene, manda el libro (el nombre no lo cambia)', II.usarNombreEn(LB(true)) === false && II.seccionesDudosas(LB(true), R0).length === 0);
+    ok('Importación inteligente: el nombre corrige la posición solo si así el libro cuadra', II.usarNombreEn(LB(false)) === true && II.seccionesDudosas(LB(false), R0).join() === 'descuento anticipo');
+    const R1: any = { ...R0, secciones: { 'descuento anticipo': 'descTrabajador' } };
+    const ex = II.explicarDescuadre(LB(true), R1, -200);
+    ok('Importación inteligente: explica el descuadre por el concepto reclasificado (mueve el doble: sale del Debe y entra al Haber)', ex.cambios.length === 1 && ex.explicado === -200 && ex.resto === 0);
     ok('Importación inteligente: lo que dice el contador manda sobre la posición y el nombre',
       II.seccionDe(C('Descuento Anticipo', 'haber'), { ...R0, secciones: { 'descuento anticipo': 'haber' } }) === 'haber' && II.seccionDe(C('Bono X', 'haber'), { ...R0, secciones: { 'bono x': 'descTrabajador' } }) === 'descTrabajador'); }
   { const PV = await import('../src/servicios/previred');

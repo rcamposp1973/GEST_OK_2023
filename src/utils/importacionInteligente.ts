@@ -102,7 +102,7 @@ export function sugerirCuentaConcepto(concepto: string, lado: 'Debe' | 'Haber', 
     [/sobregiro/, /cuenta ?(cte|corriente)\.? ?(de )?trabajador|anticipo/],
     [/prestamo/, /prestamo.*trabajador|cuenta ?(cte|corriente)\.? ?(de )?trabajador/],
     [/ccaf|araucana|caja|credito personal|leasing/, /ccaf|caja de compensacion|araucana/],
-    [/asignacion familiar/, /asignacion familiar|ccaf|caja de compensacion/],
+    [/asignacion familiar/, /ccaf|caja de compensacion|fonasa|asignacion familiar/],
     [/sindic/, /sindic/],
     [/judicial/, /judicial/],
     [/gimnasio/, /gimnasio/],
@@ -650,4 +650,15 @@ export function explicarDescuadre(l: Libro, reglas: ReglasImportacion, diferenci
   }
   const explicado = cambios.reduce((t, x) => t + x.efecto, 0);
   return { cambios, explicado, resto: Math.round(diferencia - explicado) };
+}
+
+/** Qué significa el concepto para la cuenta que se pregunta (para responder bien la primera vez). */
+export function ayudaConcepto(clave: string, lado: 'Debe' | 'Haber'): string {
+  const c = norm(clave);
+  if (/^descuento sobregiro|sobregiro.*anterior/.test(c)) return 'Descuento al trabajador: rebaja lo que el trabajador debe (Haber de la cuenta por cobrar al trabajador).';
+  if (/^sobregiro/.test(c)) return 'Lo que el trabajador queda debiendo: cuenta por cobrar al trabajador (Debe), por RUT.';
+  if (/^asignacion familiar/.test(c)) return 'La paga el empleador y la rebaja de lo que debe a la institución (Fonasa o Caja de Compensación): Debe de esa cuenta por pagar.';
+  if (/^porpagar\|/.test(c)) return 'Aporte del empleador: lo que se le debe a la institución (cuenta por pagar).';
+  if (c === CLAVE_LIQUIDO) return 'Lo que se le paga a los trabajadores: remuneraciones por pagar.';
+  return lado === 'Debe' ? 'Va al Debe.' : 'Va al Haber: lo que se debe pagar o se le descuenta al trabajador.';
 }

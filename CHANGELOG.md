@@ -334,6 +334,10 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Si el comprobante no cuadra, un recuadro rojo dice cuánto, hacia qué lado y por qué: lista cada concepto clasificado distinto a como lo trae el libro y cuánto mueve (un haber pasado a descuento mueve el doble).
 - Botón "Descargar borrador para revisar (no para cargar)": el Excel con todas las líneas y una hoja "Cuadratura" con totales por cuenta y la explicación.
 - Si el libro cuadra tal como viene, manda el libro: el nombre del concepto ya no cambia su clasificación. Solo la corrige cuando el libro no cuadra y con la corrección sí cuadra.
+
+## 1.73.0 — Importación inteligente: "Lo que ya aprendí" con "Preguntar de nuevo"
+- Nuevo recuadro "Lo que ya aprendí para esta empresa": muestra cada respuesta guardada (cuenta por concepto, qué es cada concepto, ítems y datos que exigen las cuentas), con buscador y botón "Preguntar de nuevo" por fila. La pregunta vuelve a aparecer y el cambio queda al guardar reglas.
+- Al preguntar la cuenta de un concepto se explica qué es: sobregiro = cuenta por cobrar al trabajador (Debe, por RUT); descuento de sobregiro = rebaja esa cuenta (Haber); asignación familiar = la paga el empleador y se rebaja de la cuenta por pagar a Fonasa o la Caja de Compensación (Debe). La sugerencia para asignación familiar busca esas cuentas.
 ---
 
 ## 1.42.2 — 2026-12-05

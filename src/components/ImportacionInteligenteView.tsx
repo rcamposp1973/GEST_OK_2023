@@ -10,7 +10,7 @@ import {
   ReglasImportacion, REGLAS_VACIAS, Libro, leerLibroRemuneraciones, chequearLibro, revisarContraPlan,
   generarComprobante, datosComprobante, filasPlantilla, ENCABEZADOS_PLANTILLA, aprender, norm, prefijo,
   completarRequisitos, preguntasRequisitos, ReglaRequisitos, TIPO_SEGUN_CONCEPTO,
-  seccionDe, seccionesDudosas, NOMBRE_SECCION, Seccion, explicarDescuadre, usarNombreEn,
+  seccionDe, seccionesDudosas, NOMBRE_SECCION, Seccion, explicarDescuadre, usarNombreEn, ayudaConcepto, CLAVE_LIQUIDO,
 } from '../utils/importacionInteligente';
 
 interface Props {
@@ -189,6 +189,18 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
   const sinProblemas = problemasPlan.length === 0 && cuentasPorConfirmar.length === 0 && preguntasReq.length === 0 && !primeraVez && dudosas.length === 0;
   const cuadra = !!resultado && Math.round(resultado.debe) === Math.round(resultado.haber);
 
+  // Lo ya aprendido para la empresa, con opción de volver a preguntar (se borra la respuesta; queda al guardar reglas)
+  const [verAprendido, setVerAprendido] = useState(false);
+  const nombreConcepto = (k: string) => libro?.conceptos.find(c => c.clave === k.replace(/^porpagar\|/, ''))?.nombre
+    ? `${libro!.conceptos.find(c => c.clave === k.replace(/^porpagar\|/, ''))!.nombre}${k.startsWith('porpagar|') ? ' (por pagar)' : ''}` : (k === CLAVE_LIQUIDO ? 'Sueldo líquido a pago' : k);
+  const aprendido = [
+    ...Object.entries(reglas.cuentaPorConcepto || {}).map(([k, v]) => ({ tipo: 'Cuenta', k, txt: nombreConcepto(k), val: `${v.codigo} ${v.nombre || ''}`, quitar: () => setReglas(r => { const x = { ...(r.cuentaPorConcepto || {}) }; delete x[k]; return { ...r, cuentaPorConcepto: x }; }) })),
+    ...Object.entries(reglas.secciones || {}).map(([k, v]) => ({ tipo: 'Es…', k, txt: nombreConcepto(k), val: NOMBRE_SECCION[v as Seccion] || String(v), quitar: () => setReglas(r => { const x = { ...(r.secciones || {}) }; delete x[k]; return { ...r, secciones: x }; }) })),
+    ...Object.entries(reglas.items || {}).map(([k, v]) => ({ tipo: 'Ítem', k, txt: nombreConcepto(k), val: v || 'Sin ítem', quitar: () => setReglas(r => { const x = { ...(r.items || {}) }; delete x[k]; return { ...r, items: x }; }) })),
+    ...Object.entries(reglas.requisitos || {}).map(([k, v]) => ({ tipo: 'Datos que exige', k, txt: `Cuenta ${k} ${nombreCuenta(k)}`, val: [v.documento ? 'N° documento' : '', v.vencimiento ? 'vencimiento' : '', v.centroCosto ? `CC ${v.centroCosto}` : '', v.item ? `ítem ${v.item}` : ''].filter(Boolean).join(', '), quitar: () => setReglas(r => { const x = { ...(r.requisitos || {}) }; delete x[k]; return { ...r, requisitos: x }; }) })),
+  ];
+  const [filtroAprendido, setFiltroAprendido] = useState('');
+
   const claveDe = (nombre: string) => libro?.conceptos.find(c => c.nombre === nombre)?.clave || norm(nombre);
 
   // Por qué no cuadra: conceptos clasificados distinto a como los trae el libro (el libro cuadra solo)
@@ -349,7 +361,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                       <tbody>
                         {cuentasPorConfirmar.map(c => (
                           <tr key={c.clave} className={`border-t border-slate-100 ${!c.sugerido ? 'bg-red-50' : ''}`}>
-                            <td className="p-2">{c.concepto}</td>
+                            <td className="p-2">{c.concepto}<div className="text-[11px] text-slate-500">{ayudaConcepto(c.clave, c.lado)}</div></td>
                             <td className="p-2 text-center text-xs">{c.lado}</td>
                             <td className="p-2 text-right font-mono">{fmt(c.total)}</td>
                             <td className="p-2">
@@ -415,6 +427,32 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                       </tbody>
                     </table>
                   </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Lo aprendido: revisar y volver a preguntar */}
+          {libro && aprendido.length > 0 && (
+            <div className={card}>
+              <button type="button" onClick={() => setVerAprendido(v => !v)} className="text-sm font-semibold text-slate-800">{verAprendido ? '▾' : '▸'} Lo que ya aprendí para esta empresa ({aprendido.length}) — revisar o volver a preguntar</button>
+              {verAprendido && (
+                <div className="mt-2">
+                  <input type="search" value={filtroAprendido} onChange={e => setFiltroAprendido(e.target.value)} placeholder="Buscar concepto (ej. sobregiro, asignación)" className={input + ' w-full mb-2'} />
+                  <div className="max-h-72 overflow-auto border border-slate-200 rounded-md">
+                    <table className="w-full text-sm">
+                      <thead className="bg-slate-50 text-slate-500 text-xs"><tr><th className="text-left p-2">Concepto</th><th className="text-left p-2">Qué aprendí</th><th className="text-left p-2">Respuesta</th><th /></tr></thead>
+                      <tbody>
+                        {aprendido.filter(a => !filtroAprendido || norm(a.txt).includes(norm(filtroAprendido))).map(a => (
+                          <tr key={a.tipo + a.k} className="border-t border-slate-100">
+                            <td className="p-2">{a.txt}</td><td className="p-2 text-xs text-slate-500">{a.tipo}</td><td className="p-2 text-xs">{a.val}</td>
+                            <td className="p-2 text-right"><button type="button" onClick={a.quitar} className="text-xs font-semibold text-sky-700 underline">Preguntar de nuevo</button></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1">Al presionar "Preguntar de nuevo", la pregunta vuelve a aparecer arriba. El cambio queda para los próximos meses cuando presionas "Guardar reglas de esta empresa".</p>
                 </div>
               )}
             </div>

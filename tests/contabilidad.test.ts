@@ -1766,6 +1766,9 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const R1: any = { ...R0, secciones: { 'descuento anticipo': 'descTrabajador' } };
     const ex = II.explicarDescuadre(LB(true), R1, -200);
     ok('Importación inteligente: explica el descuadre por el concepto reclasificado (mueve el doble: sale del Debe y entra al Haber)', ex.cambios.length === 1 && ex.explicado === -200 && ex.resto === 0);
+    ok('Importación inteligente: explica cada concepto al preguntar (sobregiro por cobrar, descuento de sobregiro, asignación familiar)',
+      /cobrar/.test(II.ayudaConcepto('sobregiro', 'Debe')) && /rebaja/.test(II.ayudaConcepto('descuento sobregiro mes anterior', 'Haber')) && /Fonasa|Caja/.test(II.ayudaConcepto('asignacion familiar retroactiva', 'Debe'))
+      && II.sugerirCuentaConcepto('Asignación Familiar', 'Debe', [{ code: '2104002', name: 'Fonasa por pagar', isImputable: true }]) === '2104002');
     ok('Importación inteligente: lo que dice el contador manda sobre la posición y el nombre',
       II.seccionDe(C('Descuento Anticipo', 'haber'), { ...R0, secciones: { 'descuento anticipo': 'haber' } }) === 'haber' && II.seccionDe(C('Bono X', 'haber'), { ...R0, secciones: { 'bono x': 'descTrabajador' } }) === 'descTrabajador'); }
   { const PV = await import('../src/servicios/previred');

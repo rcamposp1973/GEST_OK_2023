@@ -338,6 +338,10 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 ## 1.73.0 — Importación inteligente: "Lo que ya aprendí" con "Preguntar de nuevo"
 - Nuevo recuadro "Lo que ya aprendí para esta empresa": muestra cada respuesta guardada (cuenta por concepto, qué es cada concepto, ítems y datos que exigen las cuentas), con buscador y botón "Preguntar de nuevo" por fila. La pregunta vuelve a aparecer y el cambio queda al guardar reglas.
 - Al preguntar la cuenta de un concepto se explica qué es: sobregiro = cuenta por cobrar al trabajador (Debe, por RUT); descuento de sobregiro = rebaja esa cuenta (Haber); asignación familiar = la paga el empleador y se rebaja de la cuenta por pagar a Fonasa o la Caja de Compensación (Debe). La sugerencia para asignación familiar busca esas cuentas.
+
+## 1.73.1 — "Lo que ya aprendí" visible sin subir el libro
+- El recuadro aparece apenas eliges "Libro de remuneraciones", antes de subir el archivo, con botón "Guardar cambios" propio.
+- Solo se aprende lo confirmado con OK: los ítems sugeridos que no se confirmaron ya no se guardan al presionar "Guardar reglas".
 ---
 
 ## 1.42.2 — 2026-12-05

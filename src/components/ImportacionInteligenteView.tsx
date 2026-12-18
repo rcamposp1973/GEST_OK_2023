@@ -227,13 +227,22 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
     XLSX.writeFile(wb, borrador ? `BORRADOR_Revisar_Remuneraciones_${meta.periodo}.xlsx` : `Comprobante_Remuneraciones_${meta.periodo}.xlsx`);
   };
 
+  const [msgAprendido, setMsgAprendido] = useState('');
+  // Guarda lo aprendido tal como está (sirve para "Preguntar de nuevo" sin tener que subir un libro)
+  const guardarSoloReglas = async () => {
+    setGuardando(true); setMsgAprendido('');
+    try {
+      await updateDoc(doc(db, 'studies', studyId, 'companies', company.id), { importReglas: reglas });
+      setMsgAprendido('Cambios guardados. Lo que quitaste te lo preguntaré la próxima vez que subas el libro.');
+    } catch (e: any) { setMsgAprendido('No pude guardar: ' + (e?.message || 'error')); } finally { setGuardando(false); }
+  };
+
   const guardarReglas = async () => {
     if (!libro) return;
     setGuardando(true); setMsg('');
     try {
       const confirmadas = { centros: reglas.centros, cuentas: reglas.cuentaPorPrefijo, items: { ...reglas.items }, cuentaPorConcepto: { ...(reglas.cuentaPorConcepto || {}) } };
-      // los ítems sugeridos que el contador dejó tal cual también quedan confirmados
-      itemsPorConfirmar.forEach(i => { confirmadas.items[claveDe(i.concepto)] = reglas.items[claveDe(i.concepto)] ?? i.sugerido; });
+      // solo se aprende lo confirmado con OK (lo sugerido y no confirmado no se guarda)
       const nuevas = aprender(reglas, libro, confirmadas);
       await updateDoc(doc(db, 'studies', studyId, 'companies', company.id), { importReglas: nuevas });
       setReglas(nuevas);
@@ -269,6 +278,34 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
           ))}
         </div>
       </div>
+
+          {/* Lo aprendido: revisar y volver a preguntar */}
+      {proposito === 'remuneraciones' && aprendido.length > 0 && (
+        <div className={card}>
+          <button type="button" onClick={() => setVerAprendido(v => !v)} className="text-sm font-semibold text-slate-800">{verAprendido ? '▾' : '▸'} Lo que ya aprendí para esta empresa ({aprendido.length}) — revisar o volver a preguntar</button>
+          {verAprendido && (
+            <div className="mt-2">
+              <input type="search" value={filtroAprendido} onChange={e => setFiltroAprendido(e.target.value)} placeholder="Buscar concepto (ej. sobregiro, asignación)" className={input + ' w-full mb-2'} />
+              <div className="max-h-72 overflow-auto border border-slate-200 rounded-md">
+                <table className="w-full text-sm">
+                  <thead className="bg-slate-50 text-slate-500 text-xs"><tr><th className="text-left p-2">Concepto</th><th className="text-left p-2">Qué aprendí</th><th className="text-left p-2">Respuesta</th><th /></tr></thead>
+                  <tbody>
+                    {aprendido.filter(a => !filtroAprendido || norm(a.txt).includes(norm(filtroAprendido))).map(a => (
+                      <tr key={a.tipo + a.k} className="border-t border-slate-100">
+                        <td className="p-2">{a.txt}</td><td className="p-2 text-xs text-slate-500">{a.tipo}</td><td className="p-2 text-xs">{a.val}</td>
+                        <td className="p-2 text-right"><button type="button" onClick={a.quitar} className="text-xs font-semibold text-sky-700 underline">Preguntar de nuevo</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-1">Al presionar "Preguntar de nuevo", la pregunta vuelve a aparecer arriba. Para que quede grabado presiona "Guardar cambios" (o "Guardar reglas de esta empresa" al final).</p>
+              <button type="button" onClick={guardarSoloReglas} disabled={guardando} className="mt-2 inline-flex items-center gap-2 border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-semibold hover:bg-slate-50 disabled:opacity-40"><Save size={14} /> Guardar cambios</button>
+              {msgAprendido && <span className="ml-2 text-xs text-emerald-700">{msgAprendido}</span>}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Paso 2 */}
       {proposito === 'remuneraciones' && (
@@ -427,32 +464,6 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                       </tbody>
                     </table>
                   </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Lo aprendido: revisar y volver a preguntar */}
-          {libro && aprendido.length > 0 && (
-            <div className={card}>
-              <button type="button" onClick={() => setVerAprendido(v => !v)} className="text-sm font-semibold text-slate-800">{verAprendido ? '▾' : '▸'} Lo que ya aprendí para esta empresa ({aprendido.length}) — revisar o volver a preguntar</button>
-              {verAprendido && (
-                <div className="mt-2">
-                  <input type="search" value={filtroAprendido} onChange={e => setFiltroAprendido(e.target.value)} placeholder="Buscar concepto (ej. sobregiro, asignación)" className={input + ' w-full mb-2'} />
-                  <div className="max-h-72 overflow-auto border border-slate-200 rounded-md">
-                    <table className="w-full text-sm">
-                      <thead className="bg-slate-50 text-slate-500 text-xs"><tr><th className="text-left p-2">Concepto</th><th className="text-left p-2">Qué aprendí</th><th className="text-left p-2">Respuesta</th><th /></tr></thead>
-                      <tbody>
-                        {aprendido.filter(a => !filtroAprendido || norm(a.txt).includes(norm(filtroAprendido))).map(a => (
-                          <tr key={a.tipo + a.k} className="border-t border-slate-100">
-                            <td className="p-2">{a.txt}</td><td className="p-2 text-xs text-slate-500">{a.tipo}</td><td className="p-2 text-xs">{a.val}</td>
-                            <td className="p-2 text-right"><button type="button" onClick={a.quitar} className="text-xs font-semibold text-sky-700 underline">Preguntar de nuevo</button></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <p className="text-[11px] text-slate-500 mt-1">Al presionar "Preguntar de nuevo", la pregunta vuelve a aparecer arriba. El cambio queda para los próximos meses cuando presionas "Guardar reglas de esta empresa".</p>
                 </div>
               )}
             </div>

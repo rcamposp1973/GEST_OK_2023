@@ -366,6 +366,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 ## 1.74.2 — Importación inteligente: corregir un descuadre con un clic
 - En el cuadro rojo de descuadre, cada concepto clasificado distinto al libro tiene el botón "Dejarlo como viene en el libro" (se guarda al instante).
 - Botón "Ver y cambiar qué es cada concepto": abre la tabla aunque no quede nada pendiente por preguntar.
+
+## 1.74.3 — F29: las notas de crédito exentas rebajan las ventas exentas
+- La parte exenta de las NC emitidas (ej. NC sobre factura exenta 34) ahora rebaja el cód. 142 (y la ND lo aumenta), como en el RCV y la propuesta del SII. Antes la NC se contaba en el cód. 509 pero no rebajaba nada. También corrige la base del PPM (cód. 563).
 ---
 
 ## 1.42.2 — 2026-12-05

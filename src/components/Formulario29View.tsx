@@ -414,10 +414,12 @@ export default function Formulario29View({
           debitoBoletasEmitidas += iva;
           cantBoletas++;
         } else if (isND) {
+          ventasExentasTotal += exento; // parte exenta de la ND (ej. ND sobre factura exenta) suma a ventas exentas (cód. 142)
           debitoNotasDebito += iva;
           ventasAfectasNeto += net;
           cantNDEmitidas++;
         } else if (isNC) {
+          ventasExentasTotal -= exento; // parte exenta de la NC (ej. NC sobre factura exenta) rebaja ventas exentas (cód. 142)
           creditoNotasCreditoEmitidas += iva;
           cantNCEmitidas++;
           ventasAfectasNeto -= net;

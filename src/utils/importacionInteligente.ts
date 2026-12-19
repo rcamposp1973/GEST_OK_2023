@@ -671,7 +671,7 @@ export function preguntasRequisitos(lineas: LineaComprobante[], plan: CuentaPlan
  *  el aporte del empleador va a ambos lados (costo y por pagar), no descuadra. */
 const EFECTO: Record<Seccion, number> = { haber: 1, legal: -1, impuesto: -1, descTrabajador: -1, empleador: 0 };
 
-export interface CambioSeccion { nombre: string; total: number; enLibro: Seccion; ahora: Seccion; efecto: number }
+export interface CambioSeccion { clave: string; nombre: string; total: number; enLibro: Seccion; ahora: Seccion; efecto: number }
 
 /**
  * Explica una diferencia Debe − Haber: el libro de remuneraciones cuadra por sí solo (lo revisa chequearLibro),
@@ -685,7 +685,7 @@ export function explicarDescuadre(l: Libro, reglas: ReglasImportacion, diferenci
     const ahora = seccionDe(c, reglas, un);
     if (ahora === c.seccion) continue;
     const efecto = Math.round((EFECTO[ahora] - EFECTO[c.seccion]) * c.total);
-    if (efecto) cambios.push({ nombre: c.nombre, total: c.total, enLibro: c.seccion, ahora, efecto });
+    if (efecto) cambios.push({ clave: c.clave, nombre: c.nombre, total: c.total, enLibro: c.seccion, ahora, efecto });
   }
   const explicado = cambios.reduce((t, x) => t + x.efecto, 0);
   return { cambios, explicado, resto: Math.round(diferencia - explicado) };

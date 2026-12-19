@@ -410,8 +410,8 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
           </div>
 
           {/* Preguntas */}
-          {(centrosSinResolver.length > 0 || faltanPrefijos.length > 0 || itemsPorConfirmar.length > 0 || cuentasPorConfirmar.length > 0 || primeraVez || dudosas.length > 0 || preguntarPend.length > 0) && (
-            <div className={card}>
+          {(centrosSinResolver.length > 0 || faltanPrefijos.length > 0 || itemsPorConfirmar.length > 0 || cuentasPorConfirmar.length > 0 || primeraVez || dudosas.length > 0 || preguntarPend.length > 0 || verClasificacion) && (
+            <div className={card} id="ii-preguntas">
               <h3 className="font-semibold text-slate-800 mb-1">4. Necesito que me ayudes con esto</h3>
               <p className="text-xs text-slate-500 mb-4">Cada respuesta con OK queda guardada al instante para esta empresa. {autoGuardado === 'guardando' && <span className="text-slate-400">Guardando…</span>}{autoGuardado === 'ok' && <span className="text-emerald-600 font-medium">✓ Guardado</span>}{autoGuardado === 'error' && <span className="text-red-600 font-medium">No pude guardar: revisa tu conexión y vuelve a dar OK.</span>}</p>
 
@@ -632,12 +632,13 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
                     <>
                       <p className="mb-1">El libro cuadra por sí solo. La diferencia viene de conceptos que clasificaste distinto a como los trae el libro, en "¿Qué es cada concepto?":</p>
                       <ul className="list-disc pl-4 space-y-0.5">
-                        {descuadre.cambios.map((c, i) => <li key={i}><b>{c.nombre}</b> ({fmt(c.total)}): en el libro es "{NOMBRE_SECCION[c.enLibro]}", ahora "{NOMBRE_SECCION[c.ahora]}" → mueve {fmt(Math.abs(c.efecto))}.</li>)}
+                        {descuadre.cambios.map((c, i) => <li key={i}><b>{c.nombre}</b> ({fmt(c.total)}): en el libro es "{NOMBRE_SECCION[c.enLibro]}", ahora "{NOMBRE_SECCION[c.ahora]}" → mueve {fmt(Math.abs(c.efecto))}. <button type="button" onClick={() => setSeccion(c.clave, c.enLibro)} className="ml-1 font-semibold text-white bg-red-600 hover:bg-red-700 rounded px-2 py-0.5">Dejarlo como viene en el libro</button></li>)}
                       </ul>
                       {descuadre.resto !== 0 && <p className="mt-1">Quedan {fmt(Math.abs(descuadre.resto))} sin explicar por esto: descarga el borrador y revisa la hoja "Cuadratura".</p>}
                       <p className="mt-1">Si el concepto de verdad es otra cosa (ej. un descuento que el libro trae como haber), el libro también tendría que tratarlo así: revisa con el archivo de Talana.</p>
                     </>
                   ) : <p>No viene de la clasificación de conceptos. Descarga el borrador y revisa la hoja "Cuadratura" (totales por cuenta).</p>}
+                  <button type="button" onClick={() => { setVerClasificacion(true); setTimeout(() => document.getElementById('ii-preguntas')?.scrollIntoView({ behavior: 'smooth' }), 50); }} className="mt-2 mr-2 font-semibold border border-red-400 bg-white hover:bg-red-100 rounded-md px-3 py-1">Ver y cambiar qué es cada concepto</button>
                   <button type="button" onClick={() => descargar(true)} className="mt-2 font-semibold border border-red-400 bg-white hover:bg-red-100 rounded-md px-3 py-1">Descargar borrador para revisar (no para cargar)</button>
                 </div>
               )}

@@ -362,6 +362,10 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ## 1.74.1 — Importación inteligente: cada OK se guarda al instante
 - Antes lo respondido (centros de costo, cuentas, ítems, secciones, requisitos) solo quedaba guardado al apretar "Guardar reglas de esta empresa" al final; si no se apretaba, el mes siguiente volvía a preguntar. Ahora cada OK, cambio o "Preguntar de nuevo" se guarda al momento, con aviso "✓ Guardado".
+
+## 1.74.2 — Importación inteligente: corregir un descuadre con un clic
+- En el cuadro rojo de descuadre, cada concepto clasificado distinto al libro tiene el botón "Dejarlo como viene en el libro" (se guarda al instante).
+- Botón "Ver y cambiar qué es cada concepto": abre la tabla aunque no quede nada pendiente por preguntar.
 ---
 
 ## 1.42.2 — 2026-12-05

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { InputNumeroEvento } from './ui/NumeroCL';
 import * as XLSX from 'xlsx';
 import { doc, updateDoc } from 'firebase/firestore';
@@ -67,6 +67,21 @@ const PROPOSITOS = [
 export default function ImportacionInteligenteView({ studyId, company, accounts, centrosCosto = [], itemsGasto = [], employees = [], payrollSlips = [], onGuardarLiquidaciones }: Props) {
   const reglasGuardadas: ReglasImportacion = (company as any).importReglas || REGLAS_VACIAS;
   const [reglas, setReglas] = useState<ReglasImportacion>(reglasGuardadas);
+  // Cada OK, cambio o "Preguntar de nuevo" queda guardado al instante para esta empresa (no depende de un botón al final)
+  const reglasIniciales = useRef(reglas);
+  const [autoGuardado, setAutoGuardado] = useState<'' | 'guardando' | 'ok' | 'error'>('');
+  useEffect(() => {
+    if (reglas === reglasIniciales.current) return;
+    setAutoGuardado('guardando');
+    const t = setTimeout(async () => {
+      try {
+        await updateDoc(doc(db, 'studies', studyId, 'companies', company.id), { importReglas: JSON.parse(JSON.stringify(reglas)) });
+        reglasIniciales.current = reglas;
+        setAutoGuardado('ok');
+      } catch { setAutoGuardado('error'); }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [reglas, studyId, company.id]);
   const [proposito, setProposito] = useState<string>('');
   const [nombreArchivo, setNombreArchivo] = useState('');
   const [libro, setLibro] = useState<Libro | null>(null);
@@ -398,7 +413,7 @@ export default function ImportacionInteligenteView({ studyId, company, accounts,
           {(centrosSinResolver.length > 0 || faltanPrefijos.length > 0 || itemsPorConfirmar.length > 0 || cuentasPorConfirmar.length > 0 || primeraVez || dudosas.length > 0 || preguntarPend.length > 0) && (
             <div className={card}>
               <h3 className="font-semibold text-slate-800 mb-1">4. Necesito que me ayudes con esto</h3>
-              <p className="text-xs text-slate-500 mb-4">Lo que respondas queda guardado para esta empresa.</p>
+              <p className="text-xs text-slate-500 mb-4">Cada respuesta con OK queda guardada al instante para esta empresa. {autoGuardado === 'guardando' && <span className="text-slate-400">Guardando…</span>}{autoGuardado === 'ok' && <span className="text-emerald-600 font-medium">✓ Guardado</span>}{autoGuardado === 'error' && <span className="text-red-600 font-medium">No pude guardar: revisa tu conexión y vuelve a dar OK.</span>}</p>
 
               {centrosSinResolver.length > 0 && (
                 <div className="mb-5">

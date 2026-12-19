@@ -359,6 +359,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - El ítem de gasto solo se pregunta si alguna cuenta de gasto elegida lo exige.
 - Tipo de documento en MAYÚSCULA y sin acentos (ANTICIPO, PRESTAMO, SOBREGIRO, CREDITO, RETENCION JUDICIAL, OTRO).
 - El contador de líneas muestra las líneas reales del Excel.
+
+## 1.74.1 — Importación inteligente: cada OK se guarda al instante
+- Antes lo respondido (centros de costo, cuentas, ítems, secciones, requisitos) solo quedaba guardado al apretar "Guardar reglas de esta empresa" al final; si no se apretaba, el mes siguiente volvía a preguntar. Ahora cada OK, cambio o "Preguntar de nuevo" se guarda al momento, con aviso "✓ Guardado".
 ---
 
 ## 1.42.2 — 2026-12-05

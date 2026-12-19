@@ -5,7 +5,7 @@ import {
   Employee, PayrollParameters, PayrollSlip, PensionSystem, HealthSystem, 
   HealthPlanType, ContractType, PayrollConcept, AnnualReliquidation, ReliquidationMonthDetail 
 } from '../types';
-import { OFFICIAL_UF_MONTHLY_START, OFFICIAL_UF_MONTH_END_PREVIRED, OFFICIAL_MONTHLY_UTM, OFFICIAL_MONTHLY_IMM, getOfficialIMM, getOfficialUF } from './chileanEconomicIndicators';
+import { OFFICIAL_UF_MONTH_END_PREVIRED, OFFICIAL_MONTHLY_UTM, getOfficialIMM, getOfficialUF, getOfficialUTM } from './chileanEconomicIndicators';
 
 export const DEFAULT_AFP_COMMISSIONS: Record<PensionSystem, number> = {
   CAPITAL: 11.44, // 10% Fondo + 1.44% Comisión
@@ -101,47 +101,31 @@ export function getPrevisionalParametersForPeriod(periodStr: string): PayrollPar
   const year = parseInt(parts[0], 10) || 2026;
   const month = parseInt(parts[1], 10) || 1;
 
-  // UF y UTM oficiales del período. Si el mes aún no está publicado/cargado se usa el último valor oficial
-  // conocido anterior (nunca un valor inventado). Si no hay ninguno, queda en 0 y el cálculo lo avisa.
-  const ultimoConocido = (tabla: { [p: string]: number }): number => {
-    if (tabla[periodStr]) return tabla[periodStr];
-    const previos = Object.keys(tabla).filter(k => k < periodStr && tabla[k] > 0).sort();
-    return previos.length ? tabla[previos[previos.length - 1]] : 0;
-  };
+  // Cada mes es independiente: UF, UTM e IMM son los oficiales DE ESE MES (SII / Banco Central / Previred).
+  // Si aún no están publicados valen 0 (no se arrastra el mes anterior ni se inventa); el cálculo lo avisa.
   // Remuneraciones: UF del ÚLTIMO DÍA del mes (la que publica Previred para los topes imponibles).
-  // Primero el valor oficial sincronizado del Banco Central/SII para esa fecha exacta; si aún no está publicado,
-  // la tabla de Previred; y sólo si tampoco existe, el último valor conocido (nunca uno inventado).
   const finMes = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
-  const ufOficialFinMes = getOfficialUF(finMes);
-  const uf = ufOficialFinMes > 0
-    ? ufOficialFinMes
-    : ((OFFICIAL_UF_MONTH_END_PREVIRED as Record<string, number>)[periodStr]
-      || (periodStr >= '2025-12' ? ultimoConocido(OFFICIAL_UF_MONTH_END_PREVIRED as Record<string, number>) : ultimoConocido(OFFICIAL_UF_MONTHLY_START as Record<string, number>)));
-  const utm = ultimoConocido(OFFICIAL_MONTHLY_UTM as Record<string, number>);
+  const uf = getOfficialUF(finMes) || (OFFICIAL_UF_MONTH_END_PREVIRED as Record<string, number>)[periodStr] || 0;
+  const utm = getOfficialUTM(periodStr) || (OFFICIAL_MONTHLY_UTM as Record<string, number>)[periodStr] || 0;
+  const imm = getOfficialIMM(periodStr);
 
-  // Ingreso Mínimo Mensual (IMM) según fecha y ley de reajuste vigente (Leyes N° 21.456, 21.578, etc.)
-  const imm = (OFFICIAL_MONTHLY_IMM as Record<string, number>)[periodStr] || getOfficialIMM(periodStr);
-
-  // Topes Imponibles Previsionales (UF) oficiales según Previred y Superintendencia de Pensiones
-  let topeImponibleAfpUf = 90.0; // Vigente 2026 según Previred
-  let topeImponibleAfcUf = 135.2; // Vigente 2026 según Previred
-  if (periodStr === '2026-01') {
-    topeImponibleAfpUf = 89.9; // Previred enero 2026
-    topeImponibleAfcUf = 135.1;
-  } else if (year <= 2023) {
-    topeImponibleAfpUf = 81.6;
-    topeImponibleAfcUf = 122.6;
-  } else if (year <= 2025) {
-    topeImponibleAfpUf = 84.3;
-    topeImponibleAfcUf = 126.6;
-  }
+  // Topes imponibles (UF) fijados por la Superintendencia de Pensiones, por mes. Un año aún no fijado vale 0
+  // hasta que Previred lo publique (Previred manda sobre esta base).
+  let topeImponibleAfpUf = 0, topeImponibleAfcUf = 0;
+  if (year <= 2023) { topeImponibleAfpUf = 81.6; topeImponibleAfcUf = 122.6; }
+  else if (year === 2024) { topeImponibleAfpUf = 84.3; topeImponibleAfcUf = 126.6; }
+  else if (year === 2025) { topeImponibleAfpUf = 87.8; topeImponibleAfcUf = periodStr === '2025-01' ? 131.8 : 131.9; } // Res. Ex. SP 47/48 y 253/254 de 2025
+  else if (year === 2026) { topeImponibleAfpUf = periodStr === '2026-01' ? 89.9 : 90.0; topeImponibleAfcUf = periodStr === '2026-01' ? 135.1 : 135.2; } // Res. Ex. SP 26/27 de 2026
 
   // Tasa SIS Empleador por período, según los Indicadores Previsionales de Previred:
+  // 2024 a mar-2025: 1,49% | abr-jun 2025: 1,78% | jul-dic 2025: 1,88% |
   // ene-mar 2026: 1,54% | abr-jun 2026: 1,62% | jul 2026: 2,00% |
   // desde ago-2026 (Oficio SP N° 15.295): 1,78%, pero integrada en la cotización del empleador (Ley 21.735).
   let tasaSisPercent = 1.78;
   if (year <= 2023) tasaSisPercent = 1.53;
-  else if (year <= 2025) tasaSisPercent = 1.49;
+  else if (periodStr < '2025-04') tasaSisPercent = 1.49;
+  else if (periodStr < '2025-07') tasaSisPercent = 1.78;
+  else if (year <= 2025) tasaSisPercent = 1.88;
   else if (periodStr < '2026-04') tasaSisPercent = 1.54;
   else if (periodStr < '2026-07') tasaSisPercent = 1.62;
   else if (periodStr < '2026-08') tasaSisPercent = 2.00;
@@ -159,20 +143,21 @@ export function getPrevisionalParametersForPeriod(periodStr: string): PayrollPar
     tasaLeySannaPercent: 0.03,
     tasaMutualAdicionalPercent: 0.00,
     afpCommissions: DEFAULT_AFP_COMMISSIONS,
-    // Asignación familiar: tramos por período. Según Previred, los valores publicados el 22-jun-2026
-    // rigen desde las remuneraciones de MAYO 2026: $22.601 / $13.870 / $4.382, límites $649.039 / $947.990 / $1.478.539.
-    tramosAsignacionFamiliar: periodStr >= '2026-05'
-      ? { tramoA: 22601, tramoB: 13870, tramoC: 4382, tramoD: 0, limiteA: 649039, limiteB: 947990, limiteC: 1478539 }
-      : {
-          tramoA: year >= 2026 ? 22007 : year >= 2024 ? 20328 : 17316,
-          tramoB: year >= 2026 ? 13505 : year >= 2024 ? 12475 : 10627,
-          tramoC: year >= 2026 ? 4267 : year >= 2024 ? 3943 : 3360,
-          tramoD: 0,
-          limiteA: year >= 2026 ? 631976 : year >= 2024 ? 539328 : 429899,
-          limiteB: year >= 2026 ? 923067 : year >= 2024 ? 787746 : 627913,
-          limiteC: year >= 2026 ? 1439668 : year >= 2024 ? 1228614 : 979203
-        }
+    // Asignación familiar: tramos por período, según SUSESO (Ley 21.751 / Ley 21.830). Previred manda sobre esta base.
+    tramosAsignacionFamiliar: tramosAsignacionFamiliarDe(periodStr)
   };
+}
+
+/** Tramos de asignación familiar por período (SUSESO, "Valores de los tramos de la Asignación Familiar"). */
+export function tramosAsignacionFamiliarDe(p: string) {
+  const t = (tramoA: number, tramoB: number, tramoC: number, limiteA: number, limiteB: number, limiteC: number) => ({ tramoA, tramoB, tramoC, tramoD: 0, limiteA, limiteB, limiteC });
+  if (p >= '2026-05') return t(22601, 13870, 4382, 649039, 947990, 1478539);
+  if (p >= '2026-01') return t(22007, 13505, 4267, 631976, 923067, 1439668);
+  if (p >= '2025-05') return t(22007, 13505, 4267, 620251, 905941, 1412957);
+  if (p >= '2025-01') return t(21243, 13036, 4119, 598698, 874460, 1363858);
+  if (p >= '2024-07') return t(21243, 13036, 4119, 586227, 856247, 1335450);
+  if (p >= '2024-01') return t(20328, 12475, 3943, 539328, 787746, 1228614);
+  return t(17316, 10627, 3360, 429899, 627913, 979203);
 }
 
 export interface MonthPayrollInput {

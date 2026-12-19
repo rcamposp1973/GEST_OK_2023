@@ -935,7 +935,7 @@ export interface F29CreditoFiscal {
   creditoSupermercados?: number; // Cód 762 (cantidad 761)
   creditoBienesRaices?: number; // Cód 766 (cantidad 765)
   cantFacturasGiro?: number; cantActivoFijo?: number; cantSupermercados?: number; cantBienesRaices?: number;
-  cantNotasCredito?: number; cantNotasDebito?: number; cantNoRecuperable?: number; netoNoRecuperable?: number;
+  cantNotasCredito?: number; cantNotasDebito?: number; cantNoRecuperable?: number; netoNoRecuperable?: number; cantComprasExentas?: number; montoComprasExentas?: number;
   creditoNotasDebitoRecibidas: number; // Cód 532 (cantidad 531)
   debitoNotasCreditoRecibidas: number; // Cód 528 (cantidad 527)
   ivaNoRecuperable: number; // Informativo: IVA sin derecho a crédito (cód. 564/521 son cantidad y neto)

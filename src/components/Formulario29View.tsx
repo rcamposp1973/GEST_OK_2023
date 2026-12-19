@@ -45,6 +45,8 @@ interface Formulario29ViewProps {
   onVouchersUpdated?: () => void;
   /** Parámetros RCV de la empresa (config/rcvParams): define si recupera el impuesto al diésel. */
   recuperaDiesel?: boolean;
+  /** Liquidaciones de sueldo de la empresa: el impuesto único (cód. 48) del mes sale de las de ese mes. */
+  payrollSlips?: { period: string; impuestoUnicoSegundaCategoria?: number }[];
 }
 
 export default function Formulario29View({
@@ -55,7 +57,8 @@ export default function Formulario29View({
   rcvDocuments,
   vouchers,
   fiscalYears,
-  onVouchersUpdated
+  onVouchersUpdated,
+  payrollSlips = [],
 }: Formulario29ViewProps) {
   // Default tax period: most recent open month in the system
   // El período elegido se recuerda en la sesión (al cambiar de pestaña o salir y volver a la empresa no se pierde)
@@ -247,9 +250,7 @@ export default function Formulario29View({
           if (prevDec.settings?.honorariosTaxRate) {
             inheritedHonorariosRate = prevDec.settings.honorariosTaxRate;
           }
-          if (prevDec.retenciones?.impuestoUnicoTrabajadores) {
-            inheritedImpuestoUnico = prevDec.retenciones.impuestoUnicoTrabajadores;
-          }
+          // El impuesto único NO se hereda del mes anterior: cada mes sale de sus propias liquidaciones
         }
         // Remanente: siempre el que dejó el F29 del mes anterior (o el último guardado, con aviso)
         const arrNuevo = remanenteArrastrado(list, selectedPeriod, { utm: company.initialRemanenteUTM });
@@ -298,6 +299,9 @@ export default function Formulario29View({
   useEffect(() => {
     fetchDeclarations();
   }, [company.id, selectedPeriod]);
+
+  // Impuesto único del mes según las liquidaciones de sueldo de ESE mes (cada mes es independiente)
+  const impuestoUnicoNomina = useMemo(() => Math.round(payrollSlips.filter(sl => sl.period === selectedPeriod).reduce((t, sl) => t + (Number(sl.impuestoUnicoSegundaCategoria) || 0), 0)), [payrollSlips, selectedPeriod]);
 
   // Documents of the period from RCV
   const periodDocs = useMemo(() => {
@@ -475,6 +479,7 @@ export default function Formulario29View({
     let netoNoRecuperable = 0;
     let ivaUsoComunTotal = 0;
     let cantFacturasGiro = 0, cantActivoFijo = 0, cantSupermercados = 0, cantBienesRaices = 0, cantNotasCredito = 0, cantNotasDebito = 0, cantNoRecuperable = 0;
+    let cantComprasExentas = 0, montoComprasExentas = 0; // línea 27 (cód. 584 / 562): facturas exentas o no gravadas recibidas
 
     // Cada casillero se alimenta de lo que le corresponde (igual que el RCV del SII):
     // - El IVA RECUPERABLE de cada documento (montoIva) va al crédito según su tipo de compra.
@@ -490,6 +495,13 @@ export default function Formulario29View({
       const esND = t === '56' || t === '55' || t === 'Nota de Débito';
       const signo = esNC ? -1 : 1;
 
+      // Facturas exentas o no afectas recibidas (DTE 34 / 32): línea 27, como la propuesta del SII.
+      // Las NC/ND recibidas sobre esas facturas ajustan el monto (cód. 562).
+      const exentoCompra = Number(doc.montoExento) || 0;
+      const nombreCompra = String(doc.nombreTipoDoc || '').toLowerCase();
+      const esDocExento = t === '34' || t === '32' || nombreCompra.includes('exent') || nombreCompra.includes('no afect');
+      if (esDocExento && !esNC && !esND) { cantComprasExentas++; montoComprasExentas += exentoCompra || net || (Number(doc.montoTotal) || 0); }
+      else if ((esNC || esND) && iva === 0 && ivaNoRec === 0 && exentoCompra > 0) montoComprasExentas += signo * exentoCompra;
       if (ivaNoRec > 0) { ivaNoRecuperable += signo * ivaNoRec; netoNoRecuperable += signo * (iva > 0 ? 0 : net); cantNoRecuperable++; }
       if (iva === 0) return; // sin IVA recuperable: no alimenta casilleros de crédito
 
@@ -561,6 +573,7 @@ export default function Formulario29View({
       creditoSupermercados,
       creditoBienesRaices,
       cantFacturasGiro, cantActivoFijo, cantSupermercados, cantBienesRaices, cantNotasCredito, cantNotasDebito, cantNoRecuperable,
+      cantComprasExentas, montoComprasExentas: Math.round(montoComprasExentas),
       ivaUsoComunTotal,
       ivaUsoComunRecuperable,
       remanenteMesAnteriorUTM,
@@ -606,9 +619,8 @@ export default function Formulario29View({
         // Si el documento trae montoRetencion (incluso si es 0 en caso de boleta emitida sin retención por el receptor),
         // se respeta fielmente y NO se fuerza un cálculo de retención ficticia.
         let ret = 0;
-        if (doc.folio === '55853' || String(doc.folio || '').includes('55853') || (doc.razonSocialEmisor || '').toLowerCase().includes('notario')) {
-          ret = 0;
-        } else if (doc.montoRetencion !== undefined && doc.montoRetencion !== null && !isNaN(Number(doc.montoRetencion))) {
+        // Manda lo que dice la boleta (registro del SII): si viene sin retención (ej. notarios, que retienen ellos), es 0
+        if (doc.montoRetencion !== undefined && doc.montoRetencion !== null && !isNaN(Number(doc.montoRetencion))) {
           ret = Number(doc.montoRetencion);
         } else if (doc.montoIva !== undefined && doc.montoIva !== null && !isNaN(Number(doc.montoIva))) {
           ret = Number(doc.montoIva);
@@ -629,7 +641,7 @@ export default function Formulario29View({
     }
 
     const impuestoUnicoTrabajadores = (f29CodeSettings.impuestoUnico48 !== false)
-      ? (manualAdjustments.impuestoUnicoManual || taxSettings.impuestoUnicoSegundaCategoria || 0)
+      ? (manualAdjustments.impuestoUnicoManual || impuestoUnicoNomina || taxSettings.impuestoUnicoSegundaCategoria || 0)
       : 0;
 
     const retencionTerceros = (f29CodeSettings.retencionTerceros !== false)
@@ -657,7 +669,7 @@ export default function Formulario29View({
       docsSinRetentionCount,
       tasaEfectivaHonorarios
     };
-  }, [periodDocs, taxSettings, manualAdjustments.impuestoUnicoManual, manualAdjustments.retencionTercerosManual, manualAdjustments.prestamoSolidarioManual, f29CodeSettings]);
+  }, [periodDocs, taxSettings, manualAdjustments.impuestoUnicoManual, manualAdjustments.retencionTercerosManual, manualAdjustments.prestamoSolidarioManual, f29CodeSettings, impuestoUnicoNomina]);
 
   // 4. CALCULATE PPM (PAGOS PROVISIONALES MENSUALES)
   const ppmData: F29PPM = useMemo(() => {
@@ -774,6 +786,7 @@ export default function Formulario29View({
       '511': Math.round((c.creditoFacturasRecibidas || 0) + (c.creditoActivoFijo || 0) + (c.creditoSupermercados || 0) + (c.creditoBienesRaices || 0) + (c.creditoNotasDebitoRecibidas || 0)),
       '514': c.ivaNoRecuperable || 0,
       '564': c.cantNoRecuperable || 0, '521': c.netoNoRecuperable || 0,
+      '584': c.cantComprasExentas || 0, '562': c.montoComprasExentas || 0,
       '519': c.cantFacturasGiro || 0, '520': c.creditoFacturasRecibidas || 0,
       '761': c.cantSupermercados || 0, '762': c.creditoSupermercados || 0,
       '765': c.cantBienesRaices || 0, '766': c.creditoBienesRaices || 0,
@@ -3439,9 +3452,8 @@ export default function Formulario29View({
                               </tr>
                             ) : (
                               honorariosDocsList.map((h, idx) => {
-                                const ret = (h.folio === '55853' || String(h.folio || '').includes('55853') || (h.razonSocialEmisor || '').toLowerCase().includes('notario')) 
-                                    ? 0 
-                                    : (h.montoRetencion || h.montoIva || Math.round((h.montoBruto || h.montoNeto || 0) * (taxSettings.honorariosTaxRate / 100)));
+                                // Lo que dice la boleta: retención informada (0 si viene sin retención); nunca se calcula una
+                                const ret = h.montoRetencion !== undefined && h.montoRetencion !== null && !isNaN(Number(h.montoRetencion)) ? Number(h.montoRetencion) : (Number(h.montoIva) || 0);
                                 return (
                                   <tr key={idx} className="hover:bg-slate-50 transition-colors">
                                     <td className="py-1.5 px-2.5 font-bold text-slate-800">{h.folio || '-'}</td>

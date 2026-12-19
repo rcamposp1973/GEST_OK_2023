@@ -1775,7 +1775,7 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
       II.seccionDe(C('Descuento Anticipo', 'haber'), { ...R0, secciones: { 'descuento anticipo': 'haber' } }) === 'haber' && II.seccionDe(C('Bono X', 'haber'), { ...R0, secciones: { 'bono x': 'descTrabajador' } }) === 'descTrabajador'); }
   { const PV = await import('../src/servicios/previred');
     const m = PV.mezclarConBase('2026-12', { uf: 30, utm: 72802, topeImponibleAfpUf: 90 });
-    ok('Remuneraciones: una UF imposible (ej. 30) nunca se usa; se toma la base legal y el tope AFP queda en pesos reales', m.uf > 20000 && m.utm === 72802 && m.uf * 90 > 3000000);
+    ok('Remuneraciones: una UF imposible (ej. 30) nunca se usa: queda la oficial o 0 (sin publicar, el mes no se procesa)', m.uf !== 30 && (m.uf === 0 || PV.ufValida(m.uf)) && m.utm === 72802);
     ok('Remuneraciones: UF y UTM válidas se respetan', PV.mezclarConBase('2026-12', { uf: 41678.5, utm: 72802 }).uf === 41678.5 && !PV.ufValida(30) && PV.ufValida(41678.5) && !PV.utmValida(30)); }
   { const RD = await import('../src/utils/rcvDuplicados');
     const base: any = { tipoRegistro: 'Honorarios', rutEmisor: '20.679.560-3', folio: '10', period: '2026-09', fechaEmision: '2026-09-30' };
@@ -1811,6 +1811,19 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Importación inteligente: la retención judicial conserva el RUT; la cuenta que exige RUT lo conserva; tipo de documento en MAYÚSCULA sin acentos',
       F.find(x => x.cuenta === '2105005')!.rut === '1-9' && F.find(x => x.cuenta === '1104003')!.rut === '1-9' && F.find(x => x.cuenta === '1104003')!.tipoDoc === 'PRESTAMO'
       && F.reduce((t, x) => t + x.haber, 0) === L.reduce((t, x) => t + x.haber, 0)); }
+  { const PC = await import('../src/utils/payrollCalculator');
+    const CI = await import('../src/utils/chileanEconomicIndicators');
+    const g = (p: string) => PC.getPrevisionalParametersForPeriod(p);
+    ok('Indicadores por mes: sueldo mínimo oficial de cada mes (2024 ene $470.000, 2025 ene-abr $510.000, may $529.000, 2026 may $553.553) y 0 si aún no se publica',
+      g('2024-03').imm === 470000 && g('2024-07').imm === 500000 && g('2025-03').imm === 510000 && g('2025-06').imm === 529000 && g('2026-05').imm === 553553 && g('2027-02').imm === 0);
+    ok('Indicadores por mes: UTM oficial SII (nov-2026 $72.440, dic-2026 $72.802, may-2025 $68.648) y 0 si no está publicada (no se arrastra el mes anterior)',
+      g('2026-11').utm === 72440 && g('2026-12').utm === 72802 && g('2025-05').utm === 68648 && g('2027-02').utm === 0);
+    ok('Topes imponibles por mes según la Superintendencia (2025: 87,8 / 131,9 UF; ene-2026: 89,9 / 135,1; 2027 sin publicar = 0)',
+      g('2025-06').topeImponibleAfpUf === 87.8 && g('2025-06').topeImponibleAfcUf === 131.9 && g('2026-01').topeImponibleAfpUf === 89.9 && g('2026-03').topeImponibleAfcUf === 135.2 && g('2027-03').topeImponibleAfpUf === 0);
+    ok('Asignación familiar por período según SUSESO (ene-abr 2025: $21.243 hasta $598.698; jul-2025: $22.007 hasta $620.251)',
+      g('2025-02').tramosAsignacionFamiliar.tramoA === 21243 && g('2025-02').tramosAsignacionFamiliar.limiteA === 598698 && g('2025-08').tramosAsignacionFamiliar.limiteA === 620251);
+    ok('Retención de honorarios según la Ley 21.133: 15,25% en 2026, 16% en 2027, 17% en 2028',
+      CI.getOfficialHonorariosRate('2026-05') === 15.25 && CI.getOfficialHonorariosRate('2027-01') === 16 && CI.getOfficialHonorariosRate('2028-01') === 17); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

@@ -369,6 +369,14 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ## 1.74.3 — F29: las notas de crédito exentas rebajan las ventas exentas
 - La parte exenta de las NC emitidas (ej. NC sobre factura exenta 34) ahora rebaja el cód. 142 (y la ND lo aumenta), como en el RCV y la propuesta del SII. Antes la NC se contaba en el cód. 509 pero no rebajaba nada. También corrige la base del PPM (cód. 563).
+
+## 1.75.0 — Diagnóstico: valores oficiales por mes, F29 como la propuesta del SII y asistente corregido
+- Remuneraciones: cada mes usa sus propios indicadores oficiales (UF, UTM, sueldo mínimo, topes). Si aún no están publicados valen 0, se muestra aviso y el mes no se procesa (antes se arrastraba el mes anterior). Previred sigue mandando sobre la base.
+- Valores corregidos según fuente oficial: sueldo mínimo 2020-2026 mes a mes (2024 ene $470.000; 2025 $510.000 y $529.000 desde mayo), UTM (mar/abr 2021, oct 2023, may 2025, nov y dic 2026; ene 2027 $73.239), topes 2025 (87,8 / 131,8-131,9 UF), SIS 2025 (1,78% abr-jun, 1,88% jul-dic), tramos de asignación familiar 2024-2026 (SUSESO). Se eliminan tablas de UF inicio de mes e IPC que no eran oficiales.
+- F29: la retención de honorarios es la que indica cada boleta (se quita una regla fija por folio/"notario" y el detalle ya no calcula retenciones). Línea 27 (cód. 584/562): facturas exentas recibidas, como la propuesta del SII. El impuesto único (cód. 48) sale de las liquidaciones del mes y ya no se hereda del mes anterior.
+- Retención de honorarios por año según la Ley 21.133 (16% en 2027, 17% desde 2028) al importar boletas sin retención informada, en certificados y centralizaciones.
+- Asistente Junior: tasa de honorarios del año, resumen de IVA con las mismas reglas del F29 y del último mes del RCV, sin PPM inventado ni códigos de cuenta inventados; las reglas aprendidas con una tasa de honorarios distinta a la legal quedan marcadas y no se usan.
+- Contabilización RCV: se elimina la regla antigua que exigía RUT y documento por el número de cuenta; manda el plan de cuentas.
 ---
 
 ## 1.42.2 — 2026-12-05

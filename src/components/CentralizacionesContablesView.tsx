@@ -1,3 +1,4 @@
+import { getOfficialHonorariosRate } from '../utils/chileanEconomicIndicators';
 import React, { useState, useMemo } from 'react';
 import {
   Layers,
@@ -1215,7 +1216,7 @@ export const CentralizacionesContablesView: React.FC<CentralizacionesContablesVi
                     <span className="font-semibold text-slate-900">{honorariosAnalysis.totalDocs} docs</span>
                   </div>
                   <div className="flex justify-between text-slate-600">
-                    <span>Retención Ley (13.75% / 14.5%):</span>
+                    <span>Retención Ley ({getOfficialHonorariosRate(selectedPeriod).toString().replace('.', ',')}%):</span>
                     <span className="font-semibold text-rose-700">${honorariosAnalysis.totalRetencion.toLocaleString('es-CL')}</span>
                   </div>
                   <div className="flex justify-between text-slate-900 font-bold pt-1 border-t border-slate-100">

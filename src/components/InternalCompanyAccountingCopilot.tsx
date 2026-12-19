@@ -1,4 +1,15 @@
 import { formatearRut } from '../utils/rutFormato';
+import { getOfficialHonorariosRate } from '../utils/chileanEconomicIndicators';
+import { ivaRcvMes } from '../agentes/revisor/ivaRcv';
+
+/** true si la regla trata la retención de honorarios con una tasa distinta a la legal del año en curso. */
+export function reglaHonorariosDesactualizada(k: { title?: string; directiveContent?: string; recommendedEntries?: string }): boolean {
+  const texto = `${k.title || ''} ${k.directiveContent || ''} ${k.recommendedEntries || ''}`;
+  if (!/honorari/i.test(texto)) return false;
+  const vigente = getOfficialHonorariosRate(`${new Date().getFullYear()}-01`);
+  const tasas = Array.from(texto.matchAll(/(\d{1,2}(?:[.,]\d{1,2})?)\s*%/g)).map(m => Number(m[1].replace(',', '.')));
+  return tasas.some(t => t >= 10 && t <= 20 && Math.abs(t - vigente) > 0.001);
+}
 import React, { useState, useEffect, useRef } from 'react';
 import { db } from '../lib/firebase';
 import { collection, getDocs } from 'firebase/firestore';
@@ -142,7 +153,9 @@ export default function InternalCompanyAccountingCopilot({
             list.push({ id: d.id, ...d.data() } as CopilotKnowledgeItem);
           });
         }
-        setTrainedKnowledge(list.filter(k => k.isActive !== false));
+        // Una regla aprendida no puede contradecir la normativa vigente: si habla de la retención de honorarios con
+        // una tasa distinta a la legal del año (Ley 21.133, SII), queda fuera hasta que se corrija en el Centro de Entrenamiento.
+        setTrainedKnowledge(list.filter(k => k.isActive !== false && !reglaHonorariosDesactualizada(k)));
       } catch (e) {
         console.error("Error loading Junior trained knowledge:", e);
       }
@@ -399,8 +412,8 @@ export default function InternalCompanyAccountingCopilot({
       };
     }
 
-    // 4. Simulación o Consulta de Boleta de Honorarios / Retención 14.5%
-    if (q.includes('honorario') || q.includes('bhr') || q.includes('retencion') || q.includes('retención') || q.includes('14.5') || q.includes('boleta de honorario')) {
+    // 4. Simulación o Consulta de Boleta de Honorarios (tasa legal del año)
+    if (q.includes('honorario') || q.includes('bhr') || q.includes('retencion') || q.includes('retención') || q.includes('boleta de honorario')) {
       const matchNum = q.match(/\d+([.,]\d+)?/g);
       let exampleBruto = 1000000;
       if (matchNum && matchNum.length > 0) {
@@ -408,7 +421,10 @@ export default function InternalCompanyAccountingCopilot({
         if (parsed > 1000) exampleBruto = parsed;
       }
 
-      const tasaRet = 0.145; // 14.5% Ley 21.133
+      const anioActual = new Date().getFullYear();
+      const tasaPct = getOfficialHonorariosRate(`${anioActual}-01`); // tasa legal del año (Ley 21.133, SII)
+      const tasaTxt = tasaPct.toLocaleString('es-CL');
+      const tasaRet = tasaPct / 100;
       const retencion = Math.round(exampleBruto * tasaRet);
       const liquido = exampleBruto - retencion;
 
@@ -417,22 +433,23 @@ export default function InternalCompanyAccountingCopilot({
       const retDesdeLiquido = brutoDesdeLiquido - exampleBruto;
 
       return {
-        response: ` **Simulador y Normativa de Boletas de Honorarios (Segunda Categoría - Chile):**\n\n` +
-          `• **Tasa de Retención Vigente:** **14.5%** (Ley N° 21.133 para cobertura de seguridad social).\n` +
-          `• **Código Formulario 29:** Línea 57, Código [151] (Retención Impuesto 2da Categoría).\n\n` +
+        response: ` **Boletas de Honorarios (Segunda Categoría - Chile):**\n\n` +
+          `• **Tasa de retención ${anioActual}:** **${tasaTxt}%** (Ley N° 21.133; sube a 16% en 2027 y 17% en 2028, según el SII).\n` +
+          `• **Formulario 29:** Código [151] (retenciones de rentas del Art. 42 N° 2).\n` +
+          `• La retención es la que indica cada boleta: si viene sin retención (ej. la retiene el emisor), es $ 0.\n\n` +
           ` **Simulación con $ ${exampleBruto.toLocaleString('es-CL')}:**\n` +
           `  - **Si el valor ingresado es BRUTO:**\n` +
           `    • Honorario Bruto: $ ${exampleBruto.toLocaleString('es-CL')}\n` +
-          `    • Retención 14.5% (a pagar en F29): **$ ${retencion.toLocaleString('es-CL')}**\n` +
+          `    • Retención ${tasaTxt}% (a pagar en F29): **$ ${retencion.toLocaleString('es-CL')}**\n` +
           `    • Líquido a Pagar al Prestador: **$ ${liquido.toLocaleString('es-CL')}**\n\n` +
           `  - **Si el valor ingresado es LÍQUIDO (Pacto Líquido):**\n` +
           `    • Honorario Bruto Requerido: **$ ${brutoDesdeLiquido.toLocaleString('es-CL')}**\n` +
-          `    • Retención 14.5%: $ ${retDesdeLiquido.toLocaleString('es-CL')}\n` +
+          `    • Retención ${tasaTxt}%: $ ${retDesdeLiquido.toLocaleString('es-CL')}\n` +
           `    • Líquido Efectivo: $ ${exampleBruto.toLocaleString('es-CL')}\n\n` +
-          ` **Propuesta de Asiento Contable:**\n` +
-          `  - [4201002] Gastos por Honorarios Profesionales (Debe): $ ${exampleBruto.toLocaleString('es-CL')}\n` +
-          `  - [2103003] Retenciones de Impuesto 2da Cat. F29 (Haber): $ ${retencion.toLocaleString('es-CL')}\n` +
-          `  - [2101002] Honorarios por Pagar (Haber): $ ${liquido.toLocaleString('es-CL')}`,
+          ` **Asiento (con las cuentas de su plan de cuentas):**\n` +
+          `  - Gasto por honorarios (Debe): $ ${exampleBruto.toLocaleString('es-CL')}\n` +
+          `  - Retención de honorarios por pagar (Haber): $ ${retencion.toLocaleString('es-CL')}\n` +
+          `  - Honorarios por pagar (Haber): $ ${liquido.toLocaleString('es-CL')}`,
         suggestions: ['Ver Honorarios en RCV', 'Ver Formulario 29', 'Proponer otro asiento contable'],
         actionLink: { tab: 'rcv', label: 'Ver Registro de Honorarios' }
       };
@@ -540,10 +557,10 @@ export default function InternalCompanyAccountingCopilot({
       text += `1️⃣ **Franquicia Crédito Especial Empresas Constructoras (CEEC Art. 21 D.L. 910):**\n`;
       text += `• **¿En qué consiste?:** Las empresas constructoras de inmuebles con destino habitacional tienen derecho a deducir de sus facturas de venta el crédito especial (hasta un 65% del débito fiscal IVA facturado).\n`;
       text += `• **Contabilización y Partida Doble:** En la factura de venta, el total a cobrar al cliente es menor porque se rebaja el crédito CEEC. Para cuadrar la partida doble al centavo sin descuadre, el sistema imputa esta rebaja a la cuenta de activo tributario:\n`;
-      text += `   - **[1104001] Clientes Nacionales (Activo)** ── Debe $ Total Factura (Total Líquido a Cobrar)\n`;
-      text += `   - **[1107001] Crédito Especial Constructora CEEC (Activo Tributario)** ── Debe $ Monto CEEC Rebajado\n`;
-      text += `   - **[5101001] Ingresos por Ventas (Resultado Ganancia)** ── Haber $ Monto Neto Facturado\n`;
-      text += `   - **[2104001] IVA Débito Fiscal (Pasivo)** ────── Haber $ Débito Fiscal IVA (19%)\n`;
+      text += `   - **Clientes Nacionales (Activo)** ── Debe $ Total Factura (Total Líquido a Cobrar)\n`;
+      text += `   - **Crédito Especial Constructora CEEC (Activo Tributario)** ── Debe $ Monto CEEC Rebajado\n`;
+      text += `   - **Ingresos por Ventas (Resultado Ganancia)** ── Haber $ Monto Neto Facturado\n`;
+      text += `   - **IVA Débito Fiscal (Pasivo)** ────── Haber $ Débito Fiscal IVA (19%)\n`;
       text += `• **Estado en esta empresa:** ${isConstructora ? 'Empresa identificada como Constructora' : 'Franquicia disponible y parametrizable en RCV'}. Se detectaron **${docsVentasCeec.length} documentos** con deducción CEEC por un total de **$ ${totalCeecDeducido.toLocaleString('es-CL')}**.\n\n`;
 
       text += `2️⃣ **Trazabilidad y Referencia en Notas de Crédito (Tipo DTE 61):**\n`;
@@ -563,43 +580,26 @@ export default function InternalCompanyAccountingCopilot({
 
     // 4. IVA, F29, Débito, Crédito, Remanente y PPM
     if (q.includes('iva') || q.includes('f29') || q.includes('debito') || q.includes('débito') || q.includes('credito') || q.includes('crédito') || q.includes('ppm') || q.includes('impuesto')) {
-      const totalVentas = rcvDocuments.filter(d => d.tipoRegistro === 'Venta');
-      const totalCompras = rcvDocuments.filter(d => d.tipoRegistro === 'Compra');
-      const totalHonorarios = rcvDocuments.filter(d => d.tipoRegistro === 'Honorarios');
+      // Mismo cálculo que el F29 de Gest_OK, sobre el último mes que tiene documentos en el RCV
+      const periodos = Array.from(new Set(rcvDocuments.map(d => String((d as any).period || '')).filter(Boolean))).sort();
+      const periodo = periodos[periodos.length - 1] || '';
+      const iva = ivaRcvMes(rcvDocuments as any[], periodo);
+      const delMes = rcvDocuments.filter(d => (d as any).period === periodo);
+      const honorariosMes = delMes.filter(d => d.tipoRegistro === 'Honorarios' || d.tipoDoc === 'BHE');
+      const retencionHonorarios = honorariosMes.reduce((acc, curr) => acc + (curr.montoRetencion !== undefined && curr.montoRetencion !== null ? Number(curr.montoRetencion) || 0 : Number(curr.montoIva) || 0), 0);
+      const diffIva = iva.debito - iva.credito;
+      const tasaPpm = Number((company as any).tasaPpm) || 0;
 
-      const sumDebito = totalVentas.reduce((acc, curr) => acc + (Number(curr.montoIva) || 0), 0);
-      const sumCredito = totalCompras.reduce((acc, curr) => acc + (Number(curr.montoIva) || 0), 0);
-      const sumNetoVentas = totalVentas.reduce((acc, curr) => acc + (Number(curr.montoNeto) || 0), 0);
-      const sumNetoCompras = totalCompras.reduce((acc, curr) => acc + (Number(curr.montoNeto) || 0), 0);
-      const retencionHonorarios = totalHonorarios.reduce((acc, curr) => acc + (Number(curr.montoRetencion || curr.montoIva) || 0), 0);
-
-      const diffIva = sumDebito - sumCredito;
-      const ppmTasa = company.tasaPpm || 0.25; // 0.25% default ProPyme
-      const ppmEstimado = Math.round(sumNetoVentas * (ppmTasa / 100));
-
-      let analysisText = ` **Liquidación y Auditoría Tributaria F29 para ${company.name}:**\n\n`;
-      analysisText += `• **Ventas Facturadas:** ${totalVentas.length} docs | Base Neta: $ ${sumNetoVentas.toLocaleString('es-CL')}\n`;
-      analysisText += `• **Débito Fiscal IVA (19%):** $ ${sumDebito.toLocaleString('es-CL')} (Línea 14 / Cód. 142)\n`;
-      analysisText += `• **Compras con Crédito:** ${totalCompras.length} docs | Base Neta: $ ${sumNetoCompras.toLocaleString('es-CL')}\n`;
-      analysisText += `• **Crédito Fiscal IVA (19%):** $ ${sumCredito.toLocaleString('es-CL')} (Línea 23 / Cód. 520)\n`;
-
-      if (totalHonorarios.length > 0) {
-        analysisText += `• **Retención Honorarios (14.5%):** $ ${retencionHonorarios.toLocaleString('es-CL')} (${totalHonorarios.length} boletas / Cód. 151)\n`;
-      }
-
-      analysisText += `• **PPM Obligatorio Estimado (${ppmTasa}%):** $ ${ppmEstimado.toLocaleString('es-CL')} (Cód. 062/115)\n\n`;
-
-      analysisText += ` **Resultado Neto Estimado:** `;
-      if (diffIva > 0) {
-        const totalPagar = diffIva + retencionHonorarios + ppmEstimado;
-        analysisText += `Impuesto Determinado IVA a Pagar de **$ ${diffIva.toLocaleString('es-CL')}**.\n` +
-          `Total a Pagar en Formulario 29 (con PPM y retenciones): **$ ${totalPagar.toLocaleString('es-CL')}**.`;
-      } else if (diffIva < 0) {
-        const remanente = Math.abs(diffIva);
-        analysisText += `**Remanente de Crédito Fiscal** a favor para el mes siguiente de **$ ${remanente.toLocaleString('es-CL')}** (Art. 28 DL 825).`;
-      } else {
-        analysisText += `IVA en equilibrio ($ 0).`;
-      }
+      let analysisText = ` **Resumen IVA del RCV ${periodo ? periodo.split('-').reverse().join('/') : ''} para ${company.name}** (mismas reglas que el F29):\n\n`;
+      analysisText += `• **Débito fiscal:** $ ${iva.debito.toLocaleString('es-CL')} (facturas, boletas y ND, menos NC emitidas)\n`;
+      analysisText += `• **Crédito fiscal del mes:** $ ${iva.credito.toLocaleString('es-CL')} (sin remanente; el IVA sin derecho a crédito no se suma)\n`;
+      if (iva.usoComun) analysisText += `• **IVA de uso común:** $ ${iva.usoComun.toLocaleString('es-CL')} (se aplica el factor de proporcionalidad en el F29)\n`;
+      if (honorariosMes.length > 0) analysisText += `• **Retención honorarios (cód. 151):** $ ${retencionHonorarios.toLocaleString('es-CL')} (${honorariosMes.length} boletas; lo que indica cada boleta)\n`;
+      analysisText += tasaPpm > 0 ? `• **PPM:** tasa ${tasaPpm}% configurada; el monto exacto lo calcula el F29 (cód. 062).\n\n` : `• **PPM:** la empresa no tiene tasa PPM configurada.\n\n`;
+      analysisText += ` **Resultado IVA del mes (antes de remanente):** `;
+      if (diffIva > 0) analysisText += `IVA a pagar **$ ${diffIva.toLocaleString('es-CL')}**. El total a pagar lo da el F29 (remanente, PPM y retenciones).`;
+      else if (diffIva < 0) analysisText += `**Remanente de crédito fiscal** de **$ ${Math.abs(diffIva).toLocaleString('es-CL')}** para el mes siguiente.`;
+      else analysisText += `IVA en equilibrio ($ 0).`;
 
       return {
         response: analysisText,
@@ -632,16 +632,16 @@ export default function InternalCompanyAccountingCopilot({
         response: `✍️ **Generador de Asientos Contables Sugeridos (Estructura Estándar 7 Dígitos):**\n\n` +
           `Ejemplos frecuentes según el Plan de Cuentas de **${company.name}**:\n\n` +
           ` **1. Compra de Mercadería / Existencias con Factura Afecta:**\n` +
-          `   • [1103001] Mercaderías (Activo) ─────────── Debe $ 1.000.000\n` +
-          `   • [1104001] IVA Crédito Fiscal (Activo) ──── Debe $ 190.000\n` +
-          `   • [2101001] Proveedores Nacionales (Pasivo) ─ Haber $ 1.190.000\n\n` +
+          `   • Mercaderías (Activo) ─────────── Debe $ 1.000.000\n` +
+          `   • IVA Crédito Fiscal (Activo) ──── Debe $ 190.000\n` +
+          `   • Proveedores Nacionales (Pasivo) ─ Haber $ 1.190.000\n\n` +
           ` **2. Venta de Servicios / Mercaderías:**\n` +
-          `   • [1102001] Clientes Nacionales (Activo) ──── Debe $ 1.190.000\n` +
-          `   • [3101001] Ventas de Bienes/Servicios (Ingreso) ── Haber $ 1.000.000\n` +
-          `   • [2103001] IVA Débito Fiscal (Pasivo) ────── Haber $ 190.000\n\n` +
+          `   • Clientes Nacionales (Activo) ──── Debe $ 1.190.000\n` +
+          `   • Ventas de Bienes/Servicios (Ingreso) ── Haber $ 1.000.000\n` +
+          `   • IVA Débito Fiscal (Pasivo) ────── Haber $ 190.000\n\n` +
           ` **3. Pago de Arriendo / Servicios:**\n` +
-          `   • [4202001] Gastos de Arriendo (Resultado Pérdida) ── Debe $ 500.000\n` +
-          `   • [1101002] Banco Cta Cte (Activo) ──────────── Haber $ 500.000\n\n` +
+          `   • Gastos de Arriendo (Resultado Pérdida) ── Debe $ 500.000\n` +
+          `   • Banco Cta Cte (Activo) ──────────── Haber $ 500.000\n\n` +
           `¿Necesitas que te arme el asiento para una operación particular? Indícame el monto y el concepto.`,
         suggestions: ['Crear nuevo Comprobante', 'Ver Plan de Cuentas', 'Ver Libro Diario'],
         actionLink: { tab: 'vouchers', label: 'Ir a Creación de Comprobantes' }
@@ -772,7 +772,7 @@ export default function InternalCompanyAccountingCopilot({
     // 9. Respuesta genérica
     return {
       response: `Soy **Junior**, tu asistente contable para **${company.name}**.\n\nPuedo ayudarte con:\n` +
-        `• **Tributaria Chilena:** Cálculo de F29, IVA, retención honorarios 14.5%, PPM y regímenes 14A/14D3.\n` +
+        `• **Tributaria Chilena:** Cálculo de F29, IVA, retención de honorarios (tasa legal del año), PPM y regímenes 14A/14D3.\n` +
         `• **Contabilidad IFRS:** Margen Operacional, Balance Clasificado, NIC 1, NIC 2, NIC 16 y Ecuación Patrimonial.\n` +
         `• **Operación Diaria:** Auditoría de cuadratura, partidas pendientes de conciliación bancaria y propuesta de asientos.\n` +
         `• **Libros Oficiales SII:** Emisión de Libro Diario, Mayor y Balance con timbraje de folios y formato Crystal Reports.`,

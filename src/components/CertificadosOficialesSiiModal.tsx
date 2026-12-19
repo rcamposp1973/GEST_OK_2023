@@ -1,4 +1,5 @@
 import { formatearRut } from '../utils/rutFormato';
+import { getOfficialHonorariosRate } from '../utils/chileanEconomicIndicators';
 import React, { useState, useMemo } from 'react';
 import {
   FileText,
@@ -197,7 +198,7 @@ const CertificadosOficialesSiiModalAbierto: React.FC<CertificadosOficialesSiiMod
         const retPrestamo = docsInMonth.reduce((sum, d) => sum + ((d as any).montoRetencionPrestamo || 0), 0);
         const liquido = docsInMonth.reduce((sum, d) => sum + (d.montoLiquido || Math.max(0, bruto - retencion - retPrestamo)), 0);
 
-        const tasaEfectiva = bruto > 0 ? ((retencion / bruto) * 100).toFixed(2) + '%' : (selectedYear >= 2026 ? '14.50%' : '13.75%');
+        const tasaEfectiva = bruto > 0 ? ((retencion / bruto) * 100).toFixed(2) + '%' : (getOfficialHonorariosRate(`${selectedYear}-01`).toFixed(2) + '%');
         const factor = currentIpcFactors[monthNum] || 0;
         const brutoActualizado = Math.round(bruto * factor);
         const retencionActualizada = Math.round(retencion * factor);

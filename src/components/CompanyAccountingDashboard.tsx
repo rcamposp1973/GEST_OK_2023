@@ -13,7 +13,7 @@ import { collection, getDocs, getDoc, addDoc, updateDoc, deleteDoc, doc, setDoc,
 import { Company, DTEConfig, ChartOfAccount, Auxiliary, ExchangeRate, FiscalPeriodYear, RCVDocument, Voucher, VoucherLine, RCVAccountingParams, MasterAccountingParameters, BankReconciliation, UserRole, CostCenterMaster, ExpenseItemMaster, NonSiiDocTypeMaster, ProjectMaster, ProductMaster, CustomAnalysisTableItem, CommercialDocument, InventoryMovement, ProductService, Employee, PayrollSlip, Warehouse } from '../types';
 import { EmployeesView } from './EmployeesView';
 import { LiquidacionSueldosView } from './LiquidacionSueldosView';
-import { syncOnlineChileanIndicators } from '../utils/chileanEconomicIndicators';
+import { syncOnlineChileanIndicators, getOfficialHonorariosRate } from '../utils/chileanEconomicIndicators';
 import { logAuditEvent } from '../utils/auditLogger';
 import { ivaCreditoCoherente, normalizarIvaDocRcv, normalizarHonorario, normalizarTipoCompra, corregirIvaNoRecFalso, cuadrarCompraContraTotal } from '../utils/rcvIva';
 import { columnasImpuestosRcv, impuestosDeFila, totalOtrosImpuestos, agregarOtroImpuesto, numeroRcv, repartirOtrosImpuestos, completarImpuestosExistente } from '../utils/otrosImpuestos';
@@ -2408,7 +2408,7 @@ export default function CompanyAccountingDashboard({
             tipoDoc = 'BHE';
             nombreTipoDoc = 'Boleta de Honorarios Electrónica';
             const yearNum = parseInt(periodStr.split('-')[0]) || 2026;
-            const retentionRate = yearNum <= 2024 ? 0.1375 : yearNum === 2025 ? 0.145 : 0.1525;
+            const retentionRate = getOfficialHonorariosRate(`${yearNum}-01`) / 100; // tasa legal del año (Ley 21.133, SII)
 
             // Respetar boletas SIN RETENCIÓN (cuando el receptor no retiene o el líquido es igual al bruto):
             if (montoBruto > 0 && montoLiquido === montoBruto) {
@@ -3395,9 +3395,9 @@ export default function CompanyAccountingDashboard({
         throw new Error(`Falta la cuenta "${accObj.name}" en el plan de cuentas o en Parámetros RCV. Créala o configúrala y vuelve a intentar. No se generó ningún comprobante.`);
       }
       const realAcc = accounts.find(a => a.id === accObj.id || a.code === accObj.code);
-      const isClientOrSupplierCode = accObj.code.startsWith('1.1.02') || accObj.code.startsWith('2.1.01') || accObj.code.startsWith('2.1.04');
-      const requiresRut = realAcc ? Boolean(realAcc.requiereAuxiliarRUT || isClientOrSupplierCode) : isClientOrSupplierCode;
-      const requiresDoc = realAcc ? Boolean(realAcc.requiereDocumento || isClientOrSupplierCode) : isClientOrSupplierCode;
+      // Manda el plan de cuentas: RUT y documento solo si la cuenta los exige
+      const requiresRut = Boolean(realAcc?.requiereAuxiliarRUT);
+      const requiresDoc = Boolean(realAcc?.requiereDocumento);
       const requiresCC = realAcc ? Boolean(realAcc.requiereCentroCosto) : false;
       const requiresItem = realAcc ? Boolean(realAcc.requiereItemGasto) : false;
       const requiresProj = realAcc ? Boolean(realAcc.requiereProyecto) : false;
@@ -10631,6 +10631,7 @@ export default function CompanyAccountingDashboard({
       {/* TAB: FORMULARIO 29 MENSUAL */}
       {pestanaViva('formulario29') && <PestanaViva visible={activeTab === 'formulario29'}>{(
         <Formulario29View
+          payrollSlips={payrollSlips}
           recuperaDiesel={Boolean(rcvParams?.recuperaDiesel)}
           studyId={studyId}
           company={company}

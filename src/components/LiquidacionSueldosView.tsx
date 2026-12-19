@@ -28,7 +28,7 @@ import {
   DEFAULT_PAYROLL_CONCEPTS, getPrevisionalParametersForPeriod, getLegalWeeklyHours,
   calculatePayrollSlip, sueldoVigenteDelPeriodo, generatePreviredTxt, generateLrdCsv, MonthPayrollInput 
 } from '../utils/payrollCalculator';
-import { OFFICIAL_UF_MONTHLY_START, OFFICIAL_MONTHLY_UTM, syncOnlineChileanIndicators, getOfficialUF } from '../utils/chileanEconomicIndicators';
+import { syncOnlineChileanIndicators, getOfficialUF } from '../utils/chileanEconomicIndicators';
 import { getNextPeriodStr, getPrevPeriodStr, getPeriodFormattedName } from '../utils/periodUtils';
 import { WorkerParametersModal } from './payroll/WorkerParametersModal';
 import { SalaryHistoryModal } from './payroll/SalaryHistoryModal';
@@ -274,6 +274,14 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
     if (!utmValida(base.utm)) base.utm = getPrevisionalParametersForPeriod(periodStr).utm;
     return base;
   }, [periodStr, firestorePrevisionalParams, liveUfOverride, liveUtmOverride, indicadoresSync, ufOficialFinMes]);
+
+  // Indicadores oficiales que aún no se publican para este mes (valen 0: no se calcula con valores inventados)
+  const indicadoresFaltantes = useMemo(() => [
+    !ufValida(periodParams.uf) && 'UF',
+    !utmValida(periodParams.utm) && 'UTM',
+    !((periodParams.imm || 0) > 0) && 'sueldo mínimo',
+    !((periodParams.topeImponibleAfpUf || 0) > 0 && (periodParams.topeImponibleAfcUf || 0) > 0) && 'topes imponibles',
+  ].filter(Boolean) as string[], [periodParams]);
 
   // --- Regla de Control de Períodos de Remuneraciones ---
   // 1. Obtener lista ordenada de períodos procesados y guardados en savedSlips (desde 2026 en adelante)
@@ -587,6 +595,7 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
   const handleSaveAllSlips = async () => {
     if (periodoCerrado) { alert(`El mes ${periodStr} está cerrado. Para reprocesarlo, primero reábrelo.`); return; }
     if (!slipsForPeriod.length) { alert('No hay liquidaciones para procesar en este mes.'); return; }
+    if (indicadoresFaltantes.length) { alert(`Faltan indicadores oficiales de ${periodStr}: ${indicadoresFaltantes.join(', ')}.\n\nAún no están publicados por Previred o el SII. No se procesa con valores inventados: se cargan solos al publicarse.`); return; }
     try {
       const fijadas: Record<string, MonthPayrollInput> = { ...monthInputs };
       for (const sl of slipsForPeriod) {
@@ -1198,6 +1207,11 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {indicadoresFaltantes.length > 0 && !periodoCerrado && (
+        <div className="border border-red-300 bg-red-50 text-red-900 rounded-xl p-3 text-sm">
+          <b>Faltan indicadores oficiales de {periodStr}: {indicadoresFaltantes.join(', ')}.</b> Aún no están publicados por Previred o el SII; se cargan solos al publicarse. Mientras tanto no se puede procesar el mes.
+        </div>
+      )}
       {mapeoRemu && (
         <div className="fixed inset-0 z-[80] bg-slate-900/50 flex items-center justify-center p-4" onClick={() => setMapeoRemu(null)}>
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl p-5 space-y-3" onClick={e => e.stopPropagation()}>

@@ -1,3 +1,4 @@
+import { reglaHonorariosDesactualizada } from './InternalCompanyAccountingCopilot';
 import React, { useState, useEffect } from 'react';
 import { db } from '../lib/firebase';
 import { 
@@ -56,9 +57,9 @@ const DEFAULT_GLOBAL_KNOWLEDGE: Omit<CopilotKnowledgeItem, 'id'>[] = [
     scope: 'GLOBAL',
     category: 'TRIBUTARIA_CHILENA',
     title: 'Retención de Boletas de Honorarios (Ley N° 21.133)',
-    keywords: ['honorario', 'honorarios', 'bhr', 'retencion', 'retención', '14.5', '14.5%'],
-    directiveContent: 'La tasa de retención aplicable a Boletas de Honorarios (Segunda Categoría) es del 14.5%. Se declara en el Formulario 29, Línea 57, Código [151]. El cálculo parte del valor bruto multiplicando por 0.145, o si se pactó líquido, se calcula Bruto = Líquido / (1 - 0.145).',
-    recommendedEntries: '[4201002] Gastos por Honorarios (Debe) / [2103003] Retención 2da Cat F29 (Haber) / [2101002] Honorarios por Pagar (Haber)',
+    keywords: ['honorario', 'honorarios', 'bhr', 'retencion', 'retención'],
+    directiveContent: 'La retención de Boletas de Honorarios (Segunda Categoría) es la tasa legal del año según la Ley N° 21.133 y el SII: 14,5% en 2025, 15,25% en 2026, 16% en 2027 y 17% desde 2028. Se declara en el Formulario 29, código [151]. Manda lo que indica cada boleta: si viene sin retención, es 0. Si se pactó líquido: Bruto = Líquido / (1 - tasa).',
+    recommendedEntries: 'Gasto por honorarios (Debe) / Retención de honorarios por pagar (Haber) / Honorarios por pagar (Haber), con las cuentas del plan de cuentas de la empresa',
     isActive: true,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
@@ -524,6 +525,9 @@ export default function JuniorAITrainingCenter() {
                       <h4 className="font-black text-sm text-slate-900">
                         {item.title}
                       </h4>
+                      {reglaHonorariosDesactualizada(item) && (
+                        <p className="text-[11px] font-semibold text-red-700">Desactualizada: menciona una tasa de retención distinta a la legal de este año. El asistente no la usa hasta que la corrijas.</p>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1">
@@ -623,7 +627,7 @@ export default function JuniorAITrainingCenter() {
               <span className="text-[11px] font-bold text-slate-500 block mb-1.5">Preguntas Rápidas de Prueba:</span>
               <div className="flex flex-wrap gap-1.5">
                 {[
-                  'Cálculo de Boleta de Honorarios 14.5%',
+                  'Cálculo de Boleta de Honorarios',
                   'Margen Operacional y NIC 1',
                   'Estructura de Balance Clasificado',
                   'Régimen ProPyme General 14D3'
@@ -732,7 +736,7 @@ export default function JuniorAITrainingCenter() {
                 <input
                   type="text"
                   required
-                  placeholder="Ej: Retención 14.5% en Boletas de Honorarios"
+                  placeholder="Ej: Retención en Boletas de Honorarios"
                   value={editingItem?.title || ''}
                   onChange={(e) => setEditingItem({ ...editingItem, title: e.target.value })}
                   className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-bold text-slate-900"
@@ -743,7 +747,7 @@ export default function JuniorAITrainingCenter() {
                 <label className="block font-bold text-slate-700 mb-1">Palabras Clave / Triggers (Separadas por comas):</label>
                 <input
                   type="text"
-                  placeholder="honorario, retencion, 14.5, bhr"
+                  placeholder="honorario, retencion, bhr"
                   value={Array.isArray(editingItem?.keywords) ? editingItem?.keywords.join(', ') : editingItem?.keywords || ''}
                   onChange={(e) => setEditingItem({ ...editingItem, keywords: e.target.value as any })}
                   className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono"

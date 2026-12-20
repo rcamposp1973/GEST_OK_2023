@@ -377,6 +377,12 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Retención de honorarios por año según la Ley 21.133 (16% en 2027, 17% desde 2028) al importar boletas sin retención informada, en certificados y centralizaciones.
 - Asistente Junior: tasa de honorarios del año, resumen de IVA con las mismas reglas del F29 y del último mes del RCV, sin PPM inventado ni códigos de cuenta inventados; las reglas aprendidas con una tasa de honorarios distinta a la legal quedan marcadas y no se usan.
 - Contabilización RCV: se elimina la regla antigua que exigía RUT y documento por el número de cuenta; manda el plan de cuentas.
+
+## 1.75.1 — Nunca dos veces el mismo documento
+- Contabilizar desde el RCV se detiene si el documento (RUT + folio, mismo lado) ya está en otro comprobante vigente, e indica cuál.
+- La importación de comprobantes por Excel se bloquea si alguna línea repite un documento ya registrado, con la lista.
+- Auxiliares: aviso "Registrado 2 veces" en el documento que está en más de un comprobante del mismo lado.
+- Auxiliares: si la línea no trae el tipo de documento, se toma del RCV del SII (RUT + folio); ya no se asume "Factura (33)".
 ---
 
 ## 1.42.2 — 2026-12-05

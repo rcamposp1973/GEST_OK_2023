@@ -14,6 +14,7 @@ import { Company, DTEConfig, ChartOfAccount, Auxiliary, ExchangeRate, FiscalPeri
 import { EmployeesView } from './EmployeesView';
 import { LiquidacionSueldosView } from './LiquidacionSueldosView';
 import { syncOnlineChileanIndicators, getOfficialHonorariosRate } from '../utils/chileanEconomicIndicators';
+import { buscarRegistroPrevio } from '../utils/rcvDobleRegistro';
 import { logAuditEvent } from '../utils/auditLogger';
 import { ivaCreditoCoherente, normalizarIvaDocRcv, normalizarHonorario, normalizarTipoCompra, corregirIvaNoRecFalso, cuadrarCompraContraTotal } from '../utils/rcvIva';
 import { columnasImpuestosRcv, impuestosDeFila, totalOtrosImpuestos, agregarOtroImpuesto, numeroRcv, repartirOtrosImpuestos, completarImpuestosExistente } from '../utils/otrosImpuestos';
@@ -3337,6 +3338,12 @@ export default function CompanyAccountingDashboard({
     docItemOriginal: RCVDocument,
     voucherNumber: number
   ): Omit<Voucher, 'id'> => {
+    // Nunca dos veces el mismo documento: si ya está en otro comprobante (ej. importado desde Excel), no se vuelve a contabilizar
+    const previo = buscarRegistroPrevio(docItemOriginal, vouchers);
+    if (previo) {
+      const f = previo.fecha ? previo.fecha.slice(0, 10).split('-').reverse().join('/') : '';
+      throw new Error(`ya está registrado en el comprobante N° ${previo.voucherNumber}${f ? ` del ${f}` : ''} ("${previo.glosa}"). No se contabiliza de nuevo para no duplicarlo.`);
+    }
     // Manda el total del SII: montos repetidos en varias columnas (combustibles) se dejan una sola vez
     const docItem = (docItemOriginal.tipoRegistro === 'Compra' ? cuadrarCompraContraTotal(docItemOriginal as any) : docItemOriginal) as RCVDocument;
     const isVenta = docItem.tipoRegistro === 'Venta';

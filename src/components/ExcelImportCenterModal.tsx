@@ -1,6 +1,7 @@
 import { formatearRut } from '../utils/rutFormato';
 import { registrarAsiento } from '../servicios/finanzas';
 import { asegurarEnMaestro } from '../servicios/maestroRut';
+import { lineasYaRegistradas } from '../utils/rcvDobleRegistro';
 import React, { useState } from 'react';
 import { db, auth } from '../lib/firebase';
 import { collection, getDocs, addDoc, setDoc, doc } from 'firebase/firestore';
@@ -1025,6 +1026,16 @@ export default function ExcelImportCenterModal({
                   `\n\nPor favor abre los períodos correspondientes en 'Configuraciones > Períodos Contables' antes de importar.`
                 );
               }
+            }
+
+            // Nunca dos veces el mismo documento: si una línea repite un documento (RUT + folio, mismo lado) ya registrado, no se importa
+            const repetidos = lineasYaRegistradas(Array.from(vouchersMap.values()), vouchers || []);
+            if (repetidos.length > 0) {
+              throw new Error(
+                `Acción bloqueada: ${repetidos.length} línea(s) repiten documentos que ya están registrados:\n` +
+                repetidos.slice(0, 8).join('\n') + (repetidos.length > 8 ? `\n...y ${repetidos.length - 8} más.` : '') +
+                `\n\nQuita esas líneas del archivo (o anula el comprobante anterior si el correcto es el nuevo) y vuelve a importar.`
+              );
             }
 
             const uniqueVouchers = Array.from(vouchersMap.values());

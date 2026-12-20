@@ -1824,6 +1824,15 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
       g('2025-02').tramosAsignacionFamiliar.tramoA === 21243 && g('2025-02').tramosAsignacionFamiliar.limiteA === 598698 && g('2025-08').tramosAsignacionFamiliar.limiteA === 620251);
     ok('Retención de honorarios según la Ley 21.133: 15,25% en 2026, 16% en 2027, 17% en 2028',
       CI.getOfficialHonorariosRate('2026-05') === 15.25 && CI.getOfficialHonorariosRate('2027-01') === 16 && CI.getOfficialHonorariosRate('2028-01') === 17); }
+  { const DR = await import('../src/utils/rcvDobleRegistro');
+    const ya = [{ id: 'v1', voucherNumber: 3050, date: '2026-01-31', lines: [{ auxiliaryRut: '15274913-9', credit: 48816, debit: 0, gloss: 'AUDITORIA LLAMADAS / BH.163 - ADA' }] }];
+    const bh = { id: 'd1', tipoRegistro: 'Honorarios', tipoDoc: 'BHE', folio: '163', rutEmisor: '15.274.913-9' };
+    ok('Doble registro: una BHE ya registrada en otro comprobante no se vuelve a contabilizar desde el RCV (ni se importa de nuevo por Excel)',
+      DR.buscarRegistroPrevio(bh, ya)?.voucherNumber === 3050
+      && DR.lineasYaRegistradas([{ voucherNumber: 551, lines: [{ auxiliaryRut: '15.274.913-9', credit: 48816, debit: 0, gloss: 'LÍQUIDO POR PAGAR BHE BHE #163' }] }], ya).length === 1);
+    ok('Doble registro: el pago de la boleta, otro folio o el mismo comprobante del documento no cuentan como repetidos',
+      DR.lineasYaRegistradas([{ voucherNumber: 9, lines: [{ auxiliaryRut: '15274913-9', debit: 48816, credit: 0, gloss: 'Pago BH.163' }] }], ya).length === 0
+      && DR.buscarRegistroPrevio({ ...bh, folio: '1634' }, ya) === null && DR.buscarRegistroPrevio({ ...bh, voucherId: 'v1' }, ya) === null); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

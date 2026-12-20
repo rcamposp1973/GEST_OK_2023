@@ -1,3 +1,5 @@
+import { contraparteDe } from '../utils/resumenPorRut';
+import { tipoDocNormalizado } from '../utils/rcvDuplicados';
 import React, { useState, useMemo, useEffect } from 'react';
 import { collection, getDocs, doc as fsDoc, updateDoc, deleteField } from 'firebase/firestore';
 import { db } from '../lib/firebase';
@@ -135,6 +137,13 @@ export type AuxiliaryClassificationCategory =
   | 'ACREEDOR_VARIO'  // Acreedores varios (2104xxx, 2105xxx, bancos, previsionales, socios)
   | 'ACTIVO'
   | 'PASIVO';
+
+/** Un documento registrado en 2 o más comprobantes del mismo lado (ej. dos veces la BHE por pagar) */
+const posibleDobleRegistro = (doc: { movements: { voucherId?: string; voucherNumber?: number | string; debit: number; credit: number; accountCode?: string }[] }): boolean => {
+  const activo = String(doc.movements[0]?.accountCode || '').startsWith('1');
+  const ids = new Set(doc.movements.filter(m => (activo ? m.debit : m.credit) > 0).map(m => m.voucherId || String(m.voucherNumber)));
+  return ids.size >= 2;
+};
 
 const cleanRut = (rut: string): string => {
   if (!rut) return '';
@@ -287,16 +296,9 @@ function parseDocRef(
     }
   }
 
-  // 4. Default for commercial accounts (Proveedores / Clientes)
-  if (!docType) {
-    if (accCategory === 'ACREEDOR' || accCategory === 'DEUDOR') {
-      docType = '33'; // Factura Electrónica por defecto en cuentas de clientes/proveedores
-    } else if (clean.toUpperCase().includes('OTRO') || clean.includes('9999')) {
-      docType = '9999';
-    } else {
-      docType = '9999';
-    }
-  }
+  // 4. Sin tipo en la línea, la glosa ni la referencia: no se inventa (antes se asumía "Factura 33").
+  //    Quien llama lo busca en el RCV por RUT y folio; si no está, queda como "Otro / sin tipo".
+  if (!docType) docType = 'SIN_TIPO';
 
   // Extract document number
   let docNumber = defaultVoucherNum ? String(defaultVoucherNum) : '1';
@@ -414,6 +416,22 @@ export default function AnalisisAuxiliaresView({
     () => accountsProp.map(a => (claseLocal[a.id] !== undefined ? { ...a, auxiliaryClass: (claseLocal[a.id] || undefined) as any } : a)),
     [accountsProp, claseLocal]
   );
+  // Tipo de documento según el RCV del SII (RUT + folio), para líneas que no traen el tipo
+  const tipoRcvPorRutFolio = useMemo(() => {
+    const m = new Map<string, Set<string>>();
+    for (const d of rcvDocuments || []) {
+      const { rut } = contraparteDe(d);
+      const k = `${cleanRut(String(rut || ''))}|${String((d as any).folio || '').replace(/^0+/, '')}`;
+      if (!m.has(k)) m.set(k, new Set());
+      m.get(k)!.add(tipoDocNormalizado((d as any).tipoDoc || (d as any).tipoDocumento));
+    }
+    return m;
+  }, [rcvDocuments]);
+  const tipoSegunRcv = (parsed: { docType: string; docNumber: string }, cRut: string) => {
+    if (parsed.docType !== 'SIN_TIPO') return parsed;
+    const tipos = tipoRcvPorRutFolio.get(`${cRut}|${String(parsed.docNumber || '').replace(/^0+/, '')}`);
+    return { ...parsed, docType: tipos && tipos.size === 1 ? Array.from(tipos)[0] : '9999' };
+  };
   const [showClasificar, setShowClasificar] = useState(false);
   const [guardandoClase, setGuardandoClase] = useState<string | null>(null);
   // Modo de Vista Principal: 'byAccount' (Por Cuenta Contable) vs 'byRut' (Por RUT / Auxiliar)
@@ -707,7 +725,7 @@ export default function AnalisisAuxiliaresView({
           return;
         }
 
-        const parsed = parseDocRef(line.documentRef || '', v.voucherNumber, line.documentType, line.gloss || v.gloss, accCategory);
+        const parsed = tipoSegunRcv(parseDocRef(line.documentRef || '', v.voucherNumber, line.documentType, line.gloss || v.gloss, accCategory), cRut);
 
         // Filtro tipo doc
         if (docTypeFilter !== 'todos') {
@@ -986,7 +1004,7 @@ export default function AnalisisAuxiliaresView({
           return;
         }
 
-        const parsed = parseDocRef(line.documentRef || '', v.voucherNumber, line.documentType, line.gloss || v.gloss, accCategory);
+        const parsed = tipoSegunRcv(parseDocRef(line.documentRef || '', v.voucherNumber, line.documentType, line.gloss || v.gloss, accCategory), cRut);
 
         if (docTypeFilter !== 'todos') {
           if (docTypeFilter === '9999' && parsed.docType !== '9999' && parsed.docType !== 'OTRO') return;
@@ -2044,6 +2062,9 @@ export default function AnalisisAuxiliaresView({
                                                 }`}>
                                                   {isDocSaldado ? (((doc.compDebit || 0) + (doc.compCredit || 0)) > 0 ? 'Compensado ($0)' : 'Saldado ($0)') : doc.status}
                                                 </span>
+                                                {posibleDobleRegistro(doc) && (
+                                                  <span title="El mismo documento está registrado en más de un comprobante (mismo lado de la cuenta). Revisa y anula el que sobra." className="ml-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-red-100 text-red-800 border border-red-200">Registrado 2 veces</span>
+                                                )}
                                               </td>
                                             </tr>
 
@@ -2344,6 +2365,9 @@ export default function AnalisisAuxiliaresView({
                                                 }`}>
                                                   {isDocSaldado ? (((doc.compDebit || 0) + (doc.compCredit || 0)) > 0 ? 'Compensado ($0)' : 'Saldado ($0)') : doc.status}
                                                 </span>
+                                                {posibleDobleRegistro(doc) && (
+                                                  <span title="El mismo documento está registrado en más de un comprobante (mismo lado de la cuenta). Revisa y anula el que sobra." className="ml-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-red-100 text-red-800 border border-red-200">Registrado 2 veces</span>
+                                                )}
                                               </td>
                                             </tr>
 

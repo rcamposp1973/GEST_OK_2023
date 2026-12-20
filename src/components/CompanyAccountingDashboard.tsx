@@ -146,7 +146,7 @@ const QUICK_ACCESS_TODOS = [
   { id: 'balanceIFRS', label: 'Balance IFRS / FECU', group: 'FINANZAS', icon: BarChart3, tab: 'balanceIFRS' },
   { id: 'estadoResultados', label: 'Estado de Resultados IFRS', group: 'FINANZAS', icon: TrendingUp, tab: 'estadoResultados' },
   { id: 'analisisAuxiliares', label: 'Auxiliares Cuentas Corrientes', group: 'FINANZAS', icon: Users, tab: 'analisisAuxiliares' },
-  { id: 'analisisCuentas', label: 'Análisis de Cuentas', group: 'FINANZAS', icon: Sliders, tab: 'analisisCuentas' },
+  { id: 'analisisCuentas', label: 'Compensar', group: 'FINANZAS', icon: Sliders, tab: 'analisisCuentas' },
   { id: 'cierreAnio', label: 'Cierre y apertura de año', group: 'FINANZAS', icon: CalendarCheck, tab: 'cierreAnio' },
   { id: 'planillaConsultas', label: 'Planilla Dinámica (Consultas & Calce)', group: 'FINANZAS', icon: FileSpreadsheet, tab: 'planillaConsultas' },
   { id: 'analyticsHud', label: 'Tablero Analítico HUD (Power Pivot)', group: 'FINANZAS', icon: Activity, tab: 'analyticsHud' },
@@ -10285,6 +10285,8 @@ export default function CompanyAccountingDashboard({
           rcvDocuments={rcvDocuments}
           onVouchersUpdated={fetchData}
           onOpenVoucher={handleOpenVoucherModal}
+          costCenters={costCenters as any}
+          expenseItems={expenseItems as any}
         />
       )}</PestanaViva>}
 

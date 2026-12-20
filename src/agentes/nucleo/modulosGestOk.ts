@@ -14,7 +14,7 @@ export const MODULOS_GESTOK: ModuloGestOk[] = [
   { id: 'liquidaciones', nombre: 'Liquidaciones de Sueldos', para: 'Liquidaciones del mes, resumen para Previred y archivo Previred.', claves: 'liquidaciones sueldos remuneraciones previred cotizaciones afp salud nomina' },
   { id: 'employees', nombre: 'Ficha de Empleados', para: 'Datos, contratos y fechas de cada trabajador.', claves: 'empleados trabajadores ficha contrato ingreso termino personal' },
   { id: 'conciliacionBancaria', nombre: 'Conciliación Bancaria', para: 'Cartola contra el mayor del banco.', claves: 'conciliacion bancaria banco cartola cheques' },
-  { id: 'analisisCuentas', nombre: 'Análisis de Cuentas', para: 'Partidas abiertas y calces por RUT.', claves: 'analisis cuentas partidas abiertas calce pareo auxiliar' },
+  { id: 'analisisCuentas', nombre: 'Compensar', para: 'Compensar partidas (misma cuenta, entre RUT o con otras cuentas) y ver partidas abiertas.', claves: 'compensar compensacion analisis cuentas partidas abiertas calce pareo auxiliar' },
   { id: 'ddjj', nombre: 'Declaraciones Juradas SII', para: 'DJ 1887, 1879 y otras.', claves: 'ddjj declaraciones juradas 1887 1879' },
   { id: 'rentaAnual', nombre: 'Renta anual', para: 'RLI y capital propio tributario.', claves: 'renta anual rli capital propio f22 operacion' },
   { id: 'registrosRes19', nombre: 'Registros tributarios (Res. 19)', para: 'RAI, DDAN, REX, SAC y anexos según régimen.', claves: 'res19 resolucion registros rai ddan rex sac anexos' },

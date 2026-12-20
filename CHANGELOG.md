@@ -386,6 +386,14 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ## 1.75.2 — Análisis de cuentas: "Sel. Visibles" también desmarca
 - El botón funciona como interruptor: si todas las líneas visibles están marcadas, pasa a "Quitar selección" y las desmarca. Si hay una búsqueda, solo afecta a lo que se ve.
+
+## 1.76.0 — "Compensar": misma cuenta, entre RUT y con otras cuentas
+- "Cuentas" (Finanzas) pasa a llamarse "Compensar".
+- Misma cuenta y mismo RUT (aunque sean documentos distintos) con suma cero: solo se marca como compensado. En cuentas que no exigen RUT, manda el plan: también solo se marca.
+- RUT distinto en la misma cuenta, o partidas de otra cuenta (botón "Agregar cuenta", con sus partidas abiertas en la misma pantalla): se genera un comprobante de compensación (Traspaso) con una línea por partida que la revierte con su mismo RUT, documento, centro de costo e ítem; cada partida queda compensada con su reverso (diferencia 0 por cuenta).
+- Fecha del comprobante: propuesta con la fecha más reciente de las partidas, modificable; se valida que el período esté abierto.
+- Diferencia (ej. corrección monetaria): el contador agrega una o más líneas (cuenta, Debe/Haber, monto, RUT/centro/ítem si la cuenta los exige, glosa). No se graba hasta que la compensación quede en 0. Reemplaza el antiguo "Compensar y registrar diferencia" de una sola cuenta.
+- El pareo parcial queda solo para partidas de una misma cuenta y RUT.
 ---
 
 ## 1.42.2 — 2026-12-05

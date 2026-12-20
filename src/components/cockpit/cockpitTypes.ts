@@ -114,12 +114,12 @@ const CATALOGO_COMPLETO: CockpitModuleItem[] = [
   },
   {
     id: 'analisisCuentas',
-    label: 'Análisis de Cuentas',
-    shortLabel: 'Cuentas',
+    label: 'Compensar',
+    shortLabel: 'Compensar',
     category: 'FINANZAS',
     icon: Sliders,
     colorScheme: 'indigo',
-    description: 'Control de partidas pendientes y calces de cuentas'
+    description: 'Compensar partidas: misma cuenta, entre RUT o con otras cuentas, y análisis de partidas abiertas'
   },
   {
     id: 'informeMensual',

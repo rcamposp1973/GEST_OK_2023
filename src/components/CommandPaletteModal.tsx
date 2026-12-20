@@ -50,7 +50,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     { type: 'NAV', key: 'BALANCE_IFRS', title: 'Balance Clasificado IFRS / FECU', subtitle: 'Estados financieros bajo norma internacional IFRS / FECU', icon: BarChart3 },
     { type: 'NAV', key: 'ESTADO_RESULTADOS', title: 'Estado de Resultados IFRS', subtitle: 'Estado de resultados por función y matriz de 12 meses', icon: TrendingUp },
     { type: 'NAV', key: 'ANALISIS_AUXILIARES', title: 'Auxiliar Cuentas Corrientes', subtitle: 'Análisis de cuentas corrientes de clientes, proveedores y personal', icon: Users },
-    { type: 'NAV', key: 'ANALISIS_CUENTAS', title: 'Análisis de Cuentas', subtitle: 'Control de partidas pendientes y calces de cuentas', icon: Sliders },
+    { type: 'NAV', key: 'ANALISIS_CUENTAS', title: 'Compensar', subtitle: 'Compensar partidas en la misma cuenta, entre RUT o con otras cuentas', icon: Sliders },
     { type: 'NAV', key: 'REPORTES_ANALITICOS', title: 'Reportes Analíticos', subtitle: 'Informes analíticos combinados y resúmenes gerenciales', icon: TableIcon },
     { type: 'NAV', key: 'ACTIVO_FIJO', title: 'Activo Fijo y Depreciación Dual', subtitle: 'Cuadro de activo fijo Art. 31 LIR e IFRS con corrección monetaria', icon: Building2 },
     { type: 'NAV', key: 'AUDITOR_ESTADOS_FINANCIEROS', title: 'Auditor Estados Financieros', subtitle: 'Diagnóstico de consistencia y validación contable de balances', icon: ShieldCheck },

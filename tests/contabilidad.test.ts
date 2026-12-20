@@ -1833,6 +1833,25 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Doble registro: el pago de la boleta, otro folio o el mismo comprobante del documento no cuentan como repetidos',
       DR.lineasYaRegistradas([{ voucherNumber: 9, lines: [{ auxiliaryRut: '15274913-9', debit: 48816, credit: 0, gloss: 'Pago BH.163' }] }], ya).length === 0
       && DR.buscarRegistroPrevio({ ...bh, folio: '1634' }, ya) === null && DR.buscarRegistroPrevio({ ...bh, voucherId: 'v1' }, ya) === null); }
+  { const CP = await import('../src/utils/compensacion');
+    const cuentas = [{ id: 'cc', requiereAuxiliarRUT: true }, { id: 'prov', requiereAuxiliarRUT: true }, { id: 'banco', requiereAuxiliarRUT: false }];
+    const P = (key: string, accountId: string, rut: string, debit: number, credit: number, doc = ''): any => ({ key, voucherId: 'v' + key, lineIndex: 0, voucherNumber: 1, voucherDate: '2026-03-31', accountId, accountCode: accountId, accountName: accountId, debit, credit, auxiliaryRut: rut, documentRef: doc });
+    const orig = () => ({ costCenter: 'A101', documentType: 'BHE' });
+    const solo = CP.planCompensacion([P('1', 'cc', '1-9', 300, 0, 'A'), P('2', 'cc', '1-9', 0, 300, 'B')], cuentas, orig, [], 'Comp');
+    ok('Compensar: misma cuenta y mismo RUT (documentos distintos) con suma cero se marca sin comprobante', solo.modo === 'SOLO_MARCAR' && solo.lineas.length === 0);
+    const rutDist = CP.planCompensacion([P('1', 'cc', '1-9', 300, 0), P('2', 'cc', '2-7', 0, 300)], cuentas, orig, [], 'Comp');
+    const neto = (ls: any[]) => ls.reduce((t, l) => t + l.debit - l.credit, 0);
+    ok('Compensar: otro RUT en la misma cuenta genera comprobante, una línea por partida con su RUT y análisis, cuadrado y compensado',
+      rutDist.modo === 'COMPROBANTE' && rutDist.lineas.length === 2 && rutDist.falta === 0 && neto(rutDist.lineas) === 0
+      && rutDist.lineas[0].credit === 300 && rutDist.lineas[0].auxiliaryRut === '1-9' && rutDist.lineas[0].costCenter === 'A101' && rutDist.lineas[1].debit === 300 && rutDist.lineas[1].auxiliaryRut === '2-7');
+    const otra = CP.planCompensacion([P('1', 'cc', '1-9', 300, 0), P('2', 'prov', '1-9', 0, 290)], cuentas, orig, [], 'Comp');
+    const conDif = CP.planCompensacion([P('1', 'cc', '1-9', 300, 0), P('2', 'prov', '1-9', 0, 290)], cuentas, orig,
+      [{ accountId: 'gasto', accountCode: '4', accountName: 'CM', debit: 10, credit: 0, gloss: 'Corrección monetaria' }], 'Comp');
+    ok('Compensar: con otra cuenta y diferencia no se graba hasta registrar la diferencia; con la línea manual cuadra en 0 y hay un pareo por cuenta',
+      otra.falta === 10 && conDif.falta === 0 && neto(conDif.lineas) === 0 && conDif.pareos.length === 2
+      && conDif.pareos.every(pp => pp.partidas.reduce((t: number, p: any) => t + p.debit - p.credit, 0) + pp.indicesNuevas.reduce((t: number, i: number) => t + conDif.lineas[i].debit - conDif.lineas[i].credit, 0) === 0));
+    const sinRut = CP.planCompensacion([P('1', 'banco', '1-9', 100, 0), P('2', 'banco', '2-7', 0, 100)], cuentas, orig, [], 'Comp');
+    ok('Compensar: manda el plan — en una cuenta que no exige RUT, RUT distintos solo se marcan', sinRut.modo === 'SOLO_MARCAR'); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

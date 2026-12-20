@@ -3,9 +3,9 @@ import { registrarAsiento } from '../servicios/finanzas';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { db, auth } from '../lib/firebase';
 import { collection, getDocs, doc, setDoc, deleteDoc, writeBatch, updateDoc } from 'firebase/firestore';
-import { getNaturaleza } from '../utils/ifrsClassification';
 import { getAllOpenPeriods } from '../utils/periodUtils';
 import { repartoParcial, pareadoPorLinea } from '../utils/pareoParcial';
+import { planCompensacion, LineaComp, PartidaCompensar } from '../utils/compensacion';
 import { proponerCompensaciones } from '../utils/compensacionGlobal';
 import { componerCuenta, comprobantesVigentes, PREFIJO_AUTO, claveDocumentoLinea } from '../utils/analisisCuenta';
 import { CierreMensual, EstadoMes, armarCierre, estadoMes, finDeMes, idCierre, resumenCuentas } from '../utils/analisisMensual';
@@ -66,6 +66,8 @@ interface AnalisisCuentasViewProps {
   rcvDocuments?: RCVDocument[];
   onVouchersUpdated?: () => void;
   onOpenVoucher?: (voucherRef: Voucher | string | number) => void;
+  costCenters?: { id: string; code: string; name: string }[];
+  expenseItems?: { id: string; code: string; name: string }[];
 }
 
 export interface ExtVoucherLine {
@@ -102,7 +104,9 @@ export default function AnalisisCuentasView({
   auxiliaries = [],
   rcvDocuments = [],
   onVouchersUpdated,
-  onOpenVoucher
+  onOpenVoucher,
+  costCenters = [],
+  expenseItems = [],
 }: AnalisisCuentasViewProps) {
   // --- ESTADOS DE SELECCIÓN Y FILTRO DE CUENTA ---
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
@@ -678,13 +682,30 @@ export default function AnalisisCuentasView({
     };
   }, [accountLines]);
 
+  // --- COMPENSAR CON OTRAS CUENTAS: partidas abiertas de las cuentas agregadas ---
+  const [cuentasExtra, setCuentasExtra] = useState<string[]>([]);
+  const [cuentaPorAgregar, setCuentaPorAgregar] = useState<string>('');
+  const [buscarExtra, setBuscarExtra] = useState<Record<string, string>>({});
+  useEffect(() => { setCuentasExtra(prev => prev.filter(id => id !== selectedAccountId)); }, [selectedAccountId]);
+  const lineasExtra = useMemo(() => {
+    const out: Record<string, ExtVoucherLine[]> = {};
+    for (const id of cuentasExtra) {
+      const acc = accounts.find(a => a.id === id);
+      if (!acc) continue;
+      const c = componerCuenta({ vouchers, matches, accountId: id, accountCode: acc.code, accountName: acc.name });
+      out[id] = ((c?.lineas || []) as ExtVoucherLine[]).filter(l => !l.matchId);
+    }
+    return out;
+  }, [cuentasExtra, accounts, vouchers, matches]);
+  const todasLasLineas = useMemo(() => [...accountLines, ...Object.values(lineasExtra).flat()], [accountLines, lineasExtra]);
+
   // --- CÁLCULO DINÁMICO DE SELECCIÓN MANUAL ---
   const selectionMath = useMemo(() => {
     let sumDebits = 0;
     let sumCredits = 0;
 
-    const selectedDebitsList = accountLines.filter(l => selectedDebitKeys.includes(l.key));
-    const selectedCreditsList = accountLines.filter(l => selectedCreditKeys.includes(l.key));
+    const selectedDebitsList = todasLasLineas.filter(l => selectedDebitKeys.includes(l.key) && l.debit > 0);
+    const selectedCreditsList = todasLasLineas.filter(l => selectedCreditKeys.includes(l.key) && l.credit > 0);
 
     selectedDebitsList.forEach(l => { sumDebits += l.debit; });
     selectedCreditsList.forEach(l => { sumCredits += l.credit; });
@@ -702,105 +723,118 @@ export default function AnalisisCuentasView({
       selectedDebitsList,
       selectedCreditsList
     };
-  }, [accountLines, selectedDebitKeys, selectedCreditKeys]);
+  }, [todasLasLineas, selectedDebitKeys, selectedCreditKeys]);
 
-  // --- PAREO CON DIFERENCIA: la diferencia se registra como resultado en la cuenta que corresponda ---
-  const [cuentaDifId, setCuentaDifId] = useState<string>('');
-  const signedSel = selectionMath.sumDebits - selectionMath.sumCredits; // <0: rescates mayores que aportes (ganancia en una cuenta de activo)
-  const candidatasDif = useMemo(() => {
-    const gana = signedSel < 0;
-    return accounts
-      .filter(a => a.isImputable !== false && a.id !== selectedAccountId && getNaturaleza(a) === (gana ? 'INGRESO' : 'GASTO'))
-      .sort((a, b) => a.code.localeCompare(b.code));
-  }, [accounts, signedSel, selectedAccountId]);
-  useEffect(() => {
-    if (!selectedAccountId || selectionMath.diff === 0) return;
-    const guardada = (company as any).diferenciasPareo?.[`${selectedAccountId}|${signedSel < 0 ? 'G' : 'P'}`];
-    if (guardada && candidatasDif.some(c => c.id === guardada)) { setCuentaDifId(guardada); return; }
-    // Sugerencia: cuenta financiera (clasificación IFRS 5201/3201/4201 o nombre con interés/financ/reajuste)
-    const fin = candidatasDif.find(a => /^(3201|4201|5201)/.test((a.codigoIFRS || '').replace(/\D/g, '')))
-      || candidatasDif.find(a => /interes|financ|reajuste|rentabil/.test(a.name.toLowerCase()));
-    setCuentaDifId(fin?.id || '');
-  }, [selectedAccountId, signedSel, candidatasDif.length]);
+  // --- COMPENSAR: solo marcar (misma cuenta y RUT) o comprobante (otro RUT / otra cuenta / diferencia) ---
+  type FilaDif = { id: string; accountId: string; lado: 'D' | 'H'; monto: string; rut: string; centro: string; item: string; glosa: string };
+  const [filasDif, setFilasDif] = useState<FilaDif[]>([]);
+  const [fechaComp, setFechaComp] = useState<string>('');
+  const partidasSel: PartidaCompensar[] = useMemo(() => [...selectionMath.selectedDebitsList, ...selectionMath.selectedCreditsList].map(l => ({
+    key: l.key, voucherId: l.voucherId, lineIndex: l.lineIndex, voucherNumber: l.voucherNumber, voucherDate: l.voucherDate,
+    accountId: l.accountId, accountCode: l.accountCode, accountName: l.accountName, debit: l.debit, credit: l.credit,
+    gloss: l.gloss, documentRef: l.documentRef, auxiliaryRut: l.auxiliaryRut, auxiliaryName: l.auxiliaryName,
+  })), [selectionMath]);
+  const fechaPropuesta = useMemo(() => partidasSel.reduce((mx, p) => ((p.voucherDate || '') > mx ? (p.voucherDate || '') : mx), ''), [partidasSel]);
+  useEffect(() => { setFechaComp(fechaPropuesta.slice(0, 10)); }, [fechaPropuesta]);
+  const manualesComp: LineaComp[] = useMemo(() => filasDif.filter(f => f.accountId && Number(f.monto) > 0).map(f => {
+    const a = accounts.find(x => x.id === f.accountId)!;
+    const aux = auxiliaries.find(x => x.rut === f.rut);
+    const m = Math.round(Number(f.monto));
+    return {
+      accountId: a.id, accountCode: a.code, accountName: a.name,
+      debit: f.lado === 'D' ? m : 0, credit: f.lado === 'H' ? m : 0, gloss: f.glosa.trim(),
+      ...(f.rut ? { auxiliaryRut: f.rut, auxiliaryName: aux?.name || '' } : {}),
+      ...(f.centro ? { costCenter: f.centro } : {}),
+      ...(f.item ? { expenseItem: f.item } : {}),
+    };
+  }), [filasDif, accounts, auxiliaries]);
+  const glosaComp = (matchNotes.trim() || 'Compensación de partidas').slice(0, 120);
+  const lineaOriginal = useCallback((p: PartidaCompensar) => {
+    const v = vouchers.find(x => x.id === p.voucherId);
+    return v?.lines?.[p.lineIndex] as any;
+  }, [vouchers]);
+  const planComp = useMemo(
+    () => planCompensacion(partidasSel, accounts as any, lineaOriginal, manualesComp, glosaComp),
+    [partidasSel, accounts, lineaOriginal, manualesComp, glosaComp]
+  );
+  // Si queda diferencia, se propone una línea con la cuenta usada la última vez para esta cuenta
+  const agregarFilaDif = () => {
+    const falta = planComp.falta;
+    setFilasDif(prev => [...prev, {
+      id: Math.random().toString(36).slice(2), accountId: '', lado: falta >= 0 ? 'D' : 'H',
+      monto: String(Math.abs(falta) || ''), rut: '', centro: '', item: '', glosa: '',
+    }]);
+  };
+  const puedeCompensar = partidasSel.length > 0 && selectionMath.sumDebits + selectionMath.sumCredits > 0
+    && (planComp.modo === 'SOLO_MARCAR' || planComp.falta === 0)
+    && filasDif.every(f => !f.accountId || Number(f.monto) > 0);
 
-  const handleMatchWithDifference = async () => {
-    if (!selectedAccount || selectionMath.diff === 0) return;
-    if (selectionMath.selectedDebitsList.length === 0 || selectionMath.selectedCreditsList.length === 0) {
-      window.alert('Para compensar con diferencia, marca al menos un cargo y un abono.');
-      return;
+  const handleCompensar = async () => {
+    if (!puedeCompensar) return;
+    const repetida = partidasSel.find(p => { const l = todasLasLineas.find(x => x.key === p.key); return l && lineaYaPareada(l); });
+    if (repetida) { window.alert(`La partida del comprobante #${repetida.voucherNumber} ya fue compensada con una fecha posterior. Quita la fecha de corte y revisa ese pareo.`); return; }
+    if (planComp.modo === 'SOLO_MARCAR') {
+      const cuenta = accounts.find(a => a.id === partidasSel[0].accountId);
+      return handleCreateManualMatch(cuenta);
     }
-    const cuentaDif = accounts.find(a => a.id === cuentaDifId);
-    if (!cuentaDif) { window.alert('Elige la cuenta donde se registrará la diferencia.'); return; }
-    const todas = [...selectionMath.selectedDebitsList, ...selectionMath.selectedCreditsList];
-    if (todas.some(l => lineaYaPareada(l))) { window.alert('Alguna partida ya fue compensada con una fecha posterior. Quita la fecha de corte y revisa el pareo anterior.'); return; }
-    const fecha = todas.reduce((mx, l) => ((l.voucherDate || '') > mx ? (l.voucherDate || '') : mx), '');
+    // Comprobante de compensación
+    const fecha = fechaComp || fechaPropuesta.slice(0, 10);
     const periodo = fecha.slice(0, 7);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) { window.alert('Indica la fecha del comprobante de compensación.'); return; }
     if (fiscalYears && fiscalYears.length > 0 && !getAllOpenPeriods(fiscalYears).some(p => p.period === periodo)) {
-      window.alert(`El período ${periodo} está cerrado: ábrelo en Configuraciones para registrar la diferencia.`);
+      window.alert(`El período ${periodo} está cerrado: ábrelo en Configuraciones o elige otra fecha.`);
       return;
     }
-    const monto = Math.round(Math.abs(signedSel));
-    const docs = Array.from(new Set(todas.map(l => l.documentRef).filter(Boolean)));
-    const glosa = `Resultado por compensación${docs.length === 1 ? ' ' + docs[0] : ''} - ${selectedAccount.name}`;
-    const lineaCuenta = {
-      accountId: selectedAccount.id, accountCode: selectedAccount.code, accountName: selectedAccount.name,
-      debit: signedSel < 0 ? monto : 0, credit: signedSel > 0 ? monto : 0, gloss: glosa,
-      ...(docs.length === 1 ? { documentRef: docs[0] as string } : {}),
-    };
-    const lineaResultado = {
-      accountId: cuentaDif.id, accountCode: cuentaDif.code, accountName: cuentaDif.name,
-      debit: signedSel > 0 ? monto : 0, credit: signedSel < 0 ? monto : 0, gloss: glosa,
-    };
+    const resumen = planComp.pareos.map(pp => { const a = accounts.find(x => x.id === pp.accountId); return `${a?.code} ${a?.name}: ${pp.partidas.length} partida(s)`; }).join('\n');
+    if (!window.confirm(`Se generará un comprobante de compensación (Traspaso) del ${fecha.split('-').reverse().join('/')} con ${planComp.lineas.length} línea(s):\n\n${resumen}${manualesComp.length ? `\nDiferencia: ${manualesComp.length} línea(s) que registraste` : ''}\n\nCada partida queda compensada con su línea de reverso. ¿Continuar?`)) return;
     setSaveStatus('SAVING');
     try {
-      const companyRef = doc(db, 'studies', studyId, 'companies', company.id);
       const ahora = new Date().toISOString();
       const uid = auth.currentUser?.uid || 'sistema';
       const email = auth.currentUser?.email || '';
-      const ref = (l: ExtVoucherLine): MatchedLineRef => ({
-        voucherId: l.voucherId, voucherNumber: l.voucherNumber, voucherDate: l.voucherDate, voucherPeriod: l.voucherPeriod,
-        lineIndex: l.lineIndex, accountId: l.accountId, accountCode: l.accountCode, debit: l.debit, credit: l.credit,
-        gloss: l.gloss, documentRef: l.documentRef, auxiliaryRut: l.auxiliaryRut, auxiliaryName: l.auxiliaryName,
-      });
-      const matchId = `match_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
-      const armarPareo = (vid: string, numero: number): AccountMatch => ({
-        id: matchId, accountId: selectedAccount.id, accountCode: selectedAccount.code, accountName: selectedAccount.name,
-        matchedLines: [
-          ...todas.map(ref),
-          { voucherId: vid, voucherNumber: numero, voucherDate: fecha, voucherPeriod: periodo, lineIndex: 0,
-            accountId: selectedAccount.id, accountCode: selectedAccount.code,
-            debit: lineaCuenta.debit, credit: lineaCuenta.credit, gloss: glosa, documentRef: (lineaCuenta as any).documentRef },
-        ],
-        totalAmount: Math.max(selectionMath.sumDebits, selectionMath.sumCredits),
-        matchDate: ahora, fechaPareo: fecha, matchedBy: email || 'Usuario Contable',
-        notes: matchNotes.trim() || `Compensación con diferencia ${monto.toLocaleString('es-CL')} a ${cuentaDif.code}`,
-        creationMode: 'MANUAL', status: 'CALZADO',
-      });
-      // Finanzas valida, numera con el contador único y graba; el pareo nace con el comprobante en la misma operación
+      const base = `match_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+      const refDe = (p: PartidaCompensar): MatchedLineRef => {
+        const l = todasLasLineas.find(x => x.key === p.key)!;
+        return { voucherId: l.voucherId, voucherNumber: l.voucherNumber, voucherDate: l.voucherDate, voucherPeriod: l.voucherPeriod,
+          lineIndex: l.lineIndex, accountId: l.accountId, accountCode: l.accountCode, debit: l.debit, credit: l.credit,
+          gloss: l.gloss, documentRef: l.documentRef, auxiliaryRut: l.auxiliaryRut, auxiliaryName: l.auxiliaryName };
+      };
+      const armar = (pp: typeof planComp.pareos[number], i: number) => (vid: string, numero: number): AccountMatch => {
+        const a = accounts.find(x => x.id === pp.accountId)!;
+        const nuevas: MatchedLineRef[] = pp.indicesNuevas.map(ix => {
+          const ln = planComp.lineas[ix];
+          return { voucherId: vid, voucherNumber: numero, voucherDate: fecha, voucherPeriod: periodo, lineIndex: ix,
+            accountId: ln.accountId, accountCode: ln.accountCode, debit: ln.debit, credit: ln.credit, gloss: ln.gloss,
+            documentRef: ln.documentRef, auxiliaryRut: ln.auxiliaryRut, auxiliaryName: ln.auxiliaryName } as MatchedLineRef;
+        });
+        const total = pp.partidas.reduce((t, p) => t + p.debit, 0) + nuevas.reduce((t, n) => t + n.debit, 0);
+        return {
+          id: `${base}_${i}`, accountId: a.id, accountCode: a.code, accountName: a.name,
+          matchedLines: [...pp.partidas.map(refDe), ...nuevas], totalAmount: total,
+          matchDate: ahora, fechaPareo: fecha, matchedBy: email || 'Usuario Contable',
+          notes: glosaComp, creationMode: 'MANUAL', status: 'CALZADO',
+        };
+      };
       const reg = await registrarAsiento({ studyId, companyId: company.id, maxNumeroLocal: vouchers.reduce((m, v) => Math.max(m, v.voucherNumber || 0), 0) }, {
         comprobante: {
-          date: fecha, period: periodo, type: 'Traspaso', gloss: glosa,
-          lines: [lineaCuenta, lineaResultado] as any, status: 'Valido',
-          origin: 'PAREO_DIFERENCIA', creationMode: 'SISTEMA' as any,
+          date: fecha, period: periodo, type: 'Traspaso', gloss: glosaComp,
+          lines: planComp.lineas as any, status: 'Valido', origin: 'COMPENSACION', creationMode: 'SISTEMA' as any,
           createdBy: uid, createdByUserEmail: email, createdAt: ahora, lastModifiedBy: uid, lastModifiedAt: ahora,
         } as any,
-        crear: [{ coleccion: 'accountMatches', id: matchId, datos: (vid, numero) => armarPareo(vid, numero) }],
+        crear: planComp.pareos.map((pp, i) => ({ coleccion: 'accountMatches', id: `${base}_${i}`, datos: armar(pp, i) })),
       });
-      const nuevo = armarPareo(reg.id, reg.voucherNumber);
-      // recordar la cuenta de resultado elegida para esta cuenta
-      const clave = `${selectedAccount.id}|${signedSel < 0 ? 'G' : 'P'}`;
-      updateDoc(companyRef, { diferenciasPareo: { ...((company as any).diferenciasPareo || {}), [clave]: cuentaDif.id } }).catch(() => {});
-      setMatches(prev => [...prev, nuevo]);
-      setSelectedDebitKeys([]); setSelectedCreditKeys([]); setMatchNotes('');
+      const nuevos = planComp.pareos.map((pp, i) => armar(pp, i)(reg.id, reg.voucherNumber));
+      setMatches(prev => [...prev, ...nuevos]);
+      setSelectedDebitKeys([]); setSelectedCreditKeys([]); setMatchNotes(''); setFilasDif([]);
       setSaveStatus('SAVED');
-      logAuditEvent({
-        userId: uid, userEmail: email, studyId, companyId: company.id, action: 'CONTABILIZAR', module: 'PLAN_CUENTAS',
-        details: `Compensación con diferencia ${monto} en ${selectedAccount.code} contra ${cuentaDif.code} (comprobante #${reg.voucherNumber})`,
-      } as any);
-    } catch (err) {
-      console.error('Error al compensar con diferencia:', err);
+      onVouchersUpdated?.();
+      logAuditEvent({ userId: uid, userEmail: email, studyId, companyId: company.id, action: 'CONTABILIZAR', module: 'PLAN_CUENTAS',
+        details: `Compensación con comprobante #${reg.voucherNumber}: ${partidasSel.length} partidas en ${planComp.pareos.length} cuenta(s)${manualesComp.length ? `, diferencia en ${manualesComp.length} línea(s)` : ''}` } as any);
+      window.alert(`Compensación registrada en el comprobante N° ${reg.voucherNumber}.`);
+    } catch (err: any) {
+      console.error('Error al compensar:', err);
       setSaveStatus('ERROR');
-      alert(`No se registró la compensación: ${(err as any)?.message || err}`);
+      alert(`No se registró la compensación: ${err?.message || err}`);
     }
   };
 
@@ -809,7 +843,8 @@ export default function AnalisisCuentasView({
     () => repartoParcial(selectionMath.selectedDebitsList, selectionMath.selectedCreditsList),
     [selectionMath.selectedDebitsList, selectionMath.selectedCreditsList]
   );
-  const puedeParcial = selectionMath.diff > 0 && selectionMath.selectedDebitsList.length > 0 && selectionMath.selectedCreditsList.length > 0 && repartoSel.monto > 0;
+  const puedeParcial = selectionMath.diff > 0 && selectionMath.selectedDebitsList.length > 0 && selectionMath.selectedCreditsList.length > 0 && repartoSel.monto > 0
+    && planComp.grupos <= 1 && filasDif.length === 0 && partidasSel.every(p => p.accountId === selectedAccountId); // el pareo parcial es dentro de una misma cuenta y RUT
 
   const handlePartialMatch = async () => {
     if (!puedeParcial || !selectedAccount) return;
@@ -873,7 +908,8 @@ export default function AnalisisCuentasView({
   const hayIdentificadores = posiciones.some(p => p.id !== '(sin identificador)');
 
   // --- GUARDAR CALCE MANUAL ---
-  const handleCreateManualMatch = async () => {
+  const handleCreateManualMatch = async (cuentaPareo?: ChartOfAccount) => {
+    const selectedAccount = cuentaPareo || accounts.find(a => a.id === selectedAccountId);
     if (!selectionMath.isMatchedPair || !selectedAccount) return;
 
     // Con fecha de corte activa hay partidas que se ven abiertas pero ya fueron compensadas después: no se pueden parear dos veces
@@ -1382,7 +1418,7 @@ export default function AnalisisCuentasView({
         <div>
           <div className="flex items-center gap-2">
             <Scale className="w-5 h-5 text-emerald-400" />
-            <h2 className="text-base font-bold">Compensación y Análisis de Cuentas</h2>
+            <h2 className="text-base font-bold">Compensar</h2>
           </div>
         </div>
 
@@ -2546,6 +2582,71 @@ export default function AnalisisCuentasView({
             </div>
           </div>
 
+
+          {/* COMPENSAR CON OTRAS CUENTAS */}
+          <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-2xs p-3 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-slate-800">Compensar con otra cuenta</span>
+              <select value={cuentaPorAgregar} onChange={e => setCuentaPorAgregar(e.target.value)} className="border border-slate-300 rounded-md text-xs px-2 py-1 max-w-[320px]">
+                <option value="">— Elige la cuenta —</option>
+                {accounts.filter(a => a.isImputable && a.id !== selectedAccountId && !cuentasExtra.includes(a.id)).sort((a, b) => a.code.localeCompare(b.code)).map(a => (
+                  <option key={a.id} value={a.id}>{a.code} {a.name}</option>
+                ))}
+              </select>
+              <button type="button" disabled={!cuentaPorAgregar} onClick={() => { setCuentasExtra(prev => [...prev, cuentaPorAgregar]); setCuentaPorAgregar(''); }}
+                className="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white rounded-md text-xs font-bold">Agregar cuenta</button>
+              <span className="text-[11px] text-slate-500">Sus partidas abiertas aparecen aquí; marca las que compensas. Con otra cuenta u otro RUT se genera el comprobante de compensación.</span>
+            </div>
+            {cuentasExtra.map(id => {
+              const a = accounts.find(x => x.id === id);
+              if (!a) return null;
+              const q = (buscarExtra[id] || '').toLowerCase().trim();
+              const filas = (lineasExtra[id] || []).filter(l => !q || `${l.auxiliaryRut || ''} ${l.auxiliaryName || ''} ${l.documentRef || ''} ${l.gloss || ''} ${l.debit || l.credit} ${l.voucherNumber}`.toLowerCase().includes(q));
+              const marcada = (l: ExtVoucherLine) => (l.debit > 0 ? selectedDebitKeys : selectedCreditKeys).includes(l.key);
+              const alternar = (l: ExtVoucherLine) => {
+                const set = l.debit > 0 ? setSelectedDebitKeys : setSelectedCreditKeys;
+                set(prev => prev.includes(l.key) ? prev.filter(k => k !== l.key) : [...prev, l.key]);
+              };
+              return (
+                <div key={id} className="border border-indigo-200 rounded-lg overflow-hidden">
+                  <div className="flex flex-wrap items-center gap-2 bg-indigo-50 px-3 py-2">
+                    <span className="text-xs font-bold text-indigo-900">{a.code} {a.name}</span>
+                    {a.requiereAuxiliarRUT && <span className="text-[10px] text-indigo-700">[Exige RUT]</span>}
+                    <span className="text-[11px] text-slate-500">{(lineasExtra[id] || []).length} partida(s) abierta(s)</span>
+                    <input value={buscarExtra[id] || ''} onChange={e => setBuscarExtra(prev => ({ ...prev, [id]: e.target.value }))} placeholder="Buscar RUT, documento, glosa, monto…" className="ml-auto border border-slate-300 rounded-md text-xs px-2 py-1 w-56" />
+                    <button type="button" onClick={() => {
+                      const keys = new Set((lineasExtra[id] || []).map(l => l.key));
+                      setSelectedDebitKeys(prev => prev.filter(k => !keys.has(k)));
+                      setSelectedCreditKeys(prev => prev.filter(k => !keys.has(k)));
+                      setCuentasExtra(prev => prev.filter(x => x !== id));
+                    }} className="text-xs text-red-600 hover:underline">Quitar cuenta</button>
+                  </div>
+                  <div className="max-h-72 overflow-auto">
+                    <table className="w-full text-xs">
+                      <thead className="bg-slate-50 text-slate-500 sticky top-0">
+                        <tr><th className="p-1.5 w-8">Sel</th><th className="p-1.5 text-left">Fecha</th><th className="p-1.5 text-left">VCH</th><th className="p-1.5 text-left">RUT / Auxiliar</th><th className="p-1.5 text-left">Doc</th><th className="p-1.5 text-left">Glosa</th><th className="p-1.5 text-right">Cargo</th><th className="p-1.5 text-right">Abono</th></tr>
+                      </thead>
+                      <tbody>
+                        {filas.length === 0 && <tr><td colSpan={8} className="p-3 text-center text-slate-400">Sin partidas abiertas{q ? ' con esa búsqueda' : ''}.</td></tr>}
+                        {filas.map(l => (
+                          <tr key={l.key} onClick={() => alternar(l)} className={`cursor-pointer border-t border-slate-100 ${marcada(l) ? 'bg-amber-50' : 'hover:bg-slate-50'}`}>
+                            <td className="p-1.5 text-center"><input type="checkbox" readOnly checked={marcada(l)} /></td>
+                            <td className="p-1.5 whitespace-nowrap">{(l.voucherDate || '').slice(0, 10).split('-').reverse().join('/')}</td>
+                            <td className="p-1.5">#{l.voucherNumber}</td>
+                            <td className="p-1.5">{l.auxiliaryRut ? `${formatearRut(l.auxiliaryRut)} ${l.auxiliaryName || ''}` : '—'}</td>
+                            <td className="p-1.5">{l.documentRef || ''}</td>
+                            <td className="p-1.5 truncate max-w-[240px]">{l.gloss}</td>
+                            <td className="p-1.5 text-right font-mono">{l.debit ? `$${l.debit.toLocaleString('es-CL')}` : ''}</td>
+                            <td className="p-1.5 text-right font-mono">{l.credit ? `$${l.credit.toLocaleString('es-CL')}` : ''}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -2593,28 +2694,70 @@ export default function AnalisisCuentasView({
               </div>
             </div>
 
-            {/* Compensar con diferencia: la diferencia va a una cuenta de resultado */}
-            {selectionMath.diff > 0 && selectionMath.selectedDebitsList.length > 0 && selectionMath.selectedCreditsList.length > 0 && (
-              <div className="flex items-center gap-2 bg-slate-800 border border-amber-500/40 rounded-lg px-2 py-1.5">
-                <span className="text-[11px] text-amber-200 whitespace-nowrap">
-                  {signedSel < 0 ? 'Ganancia' : 'Pérdida'} ${Math.round(Math.abs(signedSel)).toLocaleString('es-CL')} →
-                </span>
-                <select
-                  value={cuentaDifId}
-                  onChange={(e) => setCuentaDifId(e.target.value)}
-                  className="bg-slate-900 border border-slate-600 text-white text-[11px] rounded px-1.5 py-1 max-w-[220px]"
-                >
-                  <option value="">— cuenta de resultado —</option>
-                  {candidatasDif.map(a => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}
-                </select>
-                <button
-                  onClick={handleMatchWithDifference}
-                  disabled={!cuentaDifId}
-                  className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-900 rounded-md font-bold text-[11px] whitespace-nowrap"
-                  title="Crea un comprobante con la diferencia y compensa todo el grupo"
-                >
-                  Compensar y registrar diferencia
-                </button>
+            {/* Cómo se compensa: solo marcar, o comprobante (otro RUT / otra cuenta / diferencia) */}
+            {partidasSel.length > 0 && (
+              <div className="flex flex-col gap-1.5 bg-slate-800 border border-slate-600 rounded-lg px-2.5 py-2 max-h-[45vh] overflow-auto min-w-0">
+                {planComp.modo === 'SOLO_MARCAR' ? (
+                  <span className="text-[11px] text-emerald-200">Misma cuenta y mismo RUT: se marca como compensado (sin comprobante).</span>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] text-sky-200">
+                        {planComp.grupos > 1 ? `Hay ${new Set(partidasSel.map(p => p.accountId)).size > 1 ? 'otra cuenta' : 'otro RUT'}: ` : 'Con diferencia: '}
+                        se genera un comprobante de compensación, una línea por partida{planComp.lineas.length ? ` (${planComp.lineas.length} líneas)` : ''}.
+                      </span>
+                      <label className="text-[11px] text-slate-300 flex items-center gap-1">Fecha
+                        <input type="date" value={fechaComp} onChange={e => setFechaComp(e.target.value)} className="bg-slate-900 border border-slate-600 text-white rounded px-1.5 py-0.5 text-[11px]" />
+                      </label>
+                    </div>
+                    {(planComp.diferencia !== 0 || filasDif.length > 0) && (
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 text-[11px]">
+                          <span className={planComp.falta === 0 ? 'text-emerald-300 font-bold' : 'text-amber-200 font-bold'}>
+                            {planComp.falta === 0 ? 'Diferencia registrada: compensación en 0' : `Falta registrar $${Math.abs(planComp.falta).toLocaleString('es-CL')} al ${planComp.falta > 0 ? 'Debe' : 'Haber'}`}
+                          </span>
+                          <button type="button" onClick={agregarFilaDif} className="px-2 py-0.5 bg-amber-500 hover:bg-amber-400 text-slate-900 rounded font-bold">+ Línea de diferencia</button>
+                        </div>
+                        {filasDif.map(f => {
+                          const a = accounts.find(x => x.id === f.accountId);
+                          const set = (cambio: Partial<FilaDif>) => setFilasDif(prev => prev.map(x => x.id === f.id ? { ...x, ...cambio } : x));
+                          return (
+                            <div key={f.id} className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <select value={f.accountId} onChange={e => set({ accountId: e.target.value, rut: '', centro: '', item: '' })} className="bg-slate-900 border border-slate-600 text-white rounded px-1 py-0.5 max-w-[220px]">
+                                <option value="">— Cuenta —</option>
+                                {accounts.filter(x => x.isImputable).sort((x, y) => x.code.localeCompare(y.code)).map(x => <option key={x.id} value={x.id}>{x.code} {x.name}</option>)}
+                              </select>
+                              <select value={f.lado} onChange={e => set({ lado: e.target.value as 'D' | 'H' })} className="bg-slate-900 border border-slate-600 text-white rounded px-1 py-0.5">
+                                <option value="D">Debe</option><option value="H">Haber</option>
+                              </select>
+                              <input inputMode="numeric" value={f.monto} onChange={e => set({ monto: e.target.value.replace(/[^0-9]/g, '') })} placeholder="Monto" className="bg-slate-900 border border-slate-600 text-white rounded px-1.5 py-0.5 w-24 text-right" />
+                              {a?.requiereAuxiliarRUT && (
+                                <select value={f.rut} onChange={e => set({ rut: e.target.value })} className="bg-slate-900 border border-slate-600 text-white rounded px-1 py-0.5 max-w-[200px]">
+                                  <option value="">— RUT —</option>
+                                  {auxiliaries.slice().sort((x, y) => x.name.localeCompare(y.name)).map(x => <option key={x.id} value={x.rut}>{formatearRut(x.rut)} {x.name}</option>)}
+                                </select>
+                              )}
+                              {a?.requiereCentroCosto && (
+                                <select value={f.centro} onChange={e => set({ centro: e.target.value })} className="bg-slate-900 border border-slate-600 text-white rounded px-1 py-0.5 max-w-[160px]">
+                                  <option value="">— Centro de costo —</option>
+                                  {costCenters.map(c => <option key={c.id} value={c.code}>{c.code} {c.name}</option>)}
+                                </select>
+                              )}
+                              {a?.requiereItemGasto && (
+                                <select value={f.item} onChange={e => set({ item: e.target.value })} className="bg-slate-900 border border-slate-600 text-white rounded px-1 py-0.5 max-w-[160px]">
+                                  <option value="">— Ítem —</option>
+                                  {expenseItems.map(c => <option key={c.id} value={c.code}>{c.code} {c.name}</option>)}
+                                </select>
+                              )}
+                              <input value={f.glosa} onChange={e => set({ glosa: e.target.value })} placeholder="Glosa (ej. Corrección monetaria)" className="bg-slate-900 border border-slate-600 text-white rounded px-1.5 py-0.5 w-48" />
+                              <button type="button" onClick={() => setFilasDif(prev => prev.filter(x => x.id !== f.id))} className="text-red-300 hover:text-red-200">Quitar</button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             )}
 
@@ -2645,8 +2788,8 @@ export default function AnalisisCuentasView({
               />
 
               <button
-                onClick={handleCreateManualMatch}
-                disabled={!selectionMath.isMatchedPair}
+                onClick={handleCompensar}
+                disabled={!puedeCompensar}
                 className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white rounded-lg font-bold text-xs flex items-center gap-2 transition-colors flex-shrink-0 shadow-lg cursor-pointer disabled:cursor-not-allowed"
               >
                 <Link2 className="w-4 h-4" />

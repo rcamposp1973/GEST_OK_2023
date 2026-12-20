@@ -620,14 +620,18 @@ export default function AnalisisCuentasView({
   };
 
   // Seleccionar todas las visibles
+  // Funciona como interruptor: si ya están todas las visibles marcadas, las desmarca
+  const visiblesDe = (side: 'debit' | 'credit') => (side === 'debit' ? debitLines : creditLines).filter(l => !l.matchId).map(l => l.key);
+  const todasVisiblesMarcadas = (side: 'debit' | 'credit') => {
+    const vis = visiblesDe(side); const sel = new Set(side === 'debit' ? selectedDebitKeys : selectedCreditKeys);
+    return vis.length > 0 && vis.every(k => sel.has(k));
+  };
   const handleSelectAllVisible = (side: 'debit' | 'credit' | 'both') => {
-    if (side === 'debit' || side === 'both') {
-      const visibleDebits = debitLines.filter(l => !l.matchId).map(l => l.key);
-      setSelectedDebitKeys(visibleDebits);
-    }
-    if (side === 'credit' || side === 'both') {
-      const visibleCredits = creditLines.filter(l => !l.matchId).map(l => l.key);
-      setSelectedCreditKeys(visibleCredits);
+    for (const lado of (side === 'both' ? ['debit', 'credit'] : [side]) as ('debit' | 'credit')[]) {
+      const vis = visiblesDe(lado);
+      const setter = lado === 'debit' ? setSelectedDebitKeys : setSelectedCreditKeys;
+      if (todasVisiblesMarcadas(lado)) setter(prev => prev.filter(k => !vis.includes(k)));
+      else setter(prev => Array.from(new Set([...prev, ...vis])));
     }
   };
 
@@ -2191,7 +2195,7 @@ export default function AnalisisCuentasView({
                   className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-[10px] font-semibold flex items-center gap-1 border border-slate-700"
                 >
                   <CheckSquare className="w-3 h-3" />
-                  <span>Sel. Visibles</span>
+                  <span>{todasVisiblesMarcadas('debit') ? 'Quitar selección' : 'Sel. Visibles'}</span>
                 </button>
                 <span className="font-mono text-emerald-300">
                   Total: ${debitLines.reduce((acc, curr) => acc + curr.debit, 0).toLocaleString('es-CL')}
@@ -2373,7 +2377,7 @@ export default function AnalisisCuentasView({
                   className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-[10px] font-semibold flex items-center gap-1 border border-slate-700"
                 >
                   <CheckSquare className="w-3 h-3" />
-                  <span>Sel. Visibles</span>
+                  <span>{todasVisiblesMarcadas('credit') ? 'Quitar selección' : 'Sel. Visibles'}</span>
                 </button>
                 <span className="font-mono text-amber-300">
                   Total: ${creditLines.reduce((acc, curr) => acc + curr.credit, 0).toLocaleString('es-CL')}

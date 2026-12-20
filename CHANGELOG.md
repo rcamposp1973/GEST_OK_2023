@@ -383,6 +383,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - La importación de comprobantes por Excel se bloquea si alguna línea repite un documento ya registrado, con la lista.
 - Auxiliares: aviso "Registrado 2 veces" en el documento que está en más de un comprobante del mismo lado.
 - Auxiliares: si la línea no trae el tipo de documento, se toma del RCV del SII (RUT + folio); ya no se asume "Factura (33)".
+
+## 1.75.2 — Análisis de cuentas: "Sel. Visibles" también desmarca
+- El botón funciona como interruptor: si todas las líneas visibles están marcadas, pasa a "Quitar selección" y las desmarca. Si hay una búsqueda, solo afecta a lo que se ve.
 ---
 
 ## 1.42.2 — 2026-12-05

@@ -1,5 +1,5 @@
 import { formatearRut } from '../utils/rutFormato';
-import { registrarAsiento } from '../servicios/finanzas';
+import { registrarAsiento, anularAsiento } from '../servicios/finanzas';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { db, auth } from '../lib/firebase';
 import { collection, getDocs, doc, setDoc, deleteDoc, writeBatch, updateDoc } from 'firebase/firestore';
@@ -1002,6 +1002,33 @@ export default function AnalisisCuentasView({
   const handleUnmatchGroup = async (matchId: string) => {
     if (matchId.startsWith(PREFIJO_AUTO)) {
       alert('Este calce es automático: el cargo y el abono tienen el mismo RUT y número de documento. Para separarlos hay que corregir el documento en el comprobante.');
+      return;
+    }
+    // Si la compensación generó un comprobante (otro RUT, otra cuenta o diferencia), deshacerla = anular ese comprobante
+    // y quitar sus pareos en todas las cuentas; si no, solo se quita la marca.
+    const grupo = matches.find(m => m.id === matchId);
+    const idsComp = new Set((grupo?.matchedLines || []).map(l => l.voucherId));
+    const generado = vouchers.find(v => idsComp.has(v.id) && ((v as any).origin === 'COMPENSACION' || (v as any).origin === 'PAREO_DIFERENCIA') && v.status !== 'Anulado');
+    if (generado) {
+      const hermanos = matches.filter(m => m.matchedLines.some(l => l.voucherId === generado.id));
+      const cuentasTxt = Array.from(new Set(hermanos.map(m => `${m.accountCode} ${m.accountName}`))).join(', ');
+      if (!window.confirm(`Esta compensación generó el comprobante N° ${generado.voucherNumber} del ${String(generado.date || '').slice(0, 10).split('-').reverse().join('/')}.\n\nPara deshacerla se ANULA ese comprobante y se quitan sus compensaciones en: ${cuentasTxt}.\nLas partidas vuelven a quedar pendientes.\n\n¿Continuar?`)) return;
+      setSaveStatus('SAVING');
+      try {
+        await anularAsiento({ studyId, companyId: company.id }, generado.id, `Se deshizo la compensación ${matchId}`);
+        await Promise.all(hermanos.map(m => deleteDoc(doc(db, 'studies', studyId, 'companies', company.id, 'accountMatches', m.id))));
+        const fuera = new Set(hermanos.map(m => m.id));
+        setMatches(prev => prev.filter(m => !fuera.has(m.id)));
+        setSaveStatus('SAVED');
+        onVouchersUpdated?.();
+        logAuditEvent({ userId: auth.currentUser?.uid || 'user', userEmail: auth.currentUser?.email || '', studyId, companyId: company.id, action: 'MODIFICAR', module: 'PLAN_CUENTAS',
+          details: `Compensación deshecha: anulado el comprobante #${generado.voucherNumber} y ${hermanos.length} pareo(s)` } as any);
+        window.alert(`Compensación deshecha: el comprobante N° ${generado.voucherNumber} quedó anulado y las partidas volvieron a pendientes.`);
+      } catch (err: any) {
+        console.error('Error al deshacer compensación:', err);
+        setSaveStatus('ERROR');
+        alert(`No se deshizo la compensación: ${err?.message || err}`);
+      }
       return;
     }
     if (!window.confirm('¿Está seguro de deshacer esta compensación? Las partidas volverán a quedar pendientes en el análisis.')) return;
@@ -2137,7 +2164,10 @@ export default function AnalisisCuentasView({
                       <span className="text-xs text-slate-500 font-medium">
                         {m.id.startsWith(PREFIJO_AUTO) ? `Al ${(m.fechaPareo || '').split('-').reverse().join('-')} · automático por documento` : `Fecha: ${new Date(m.matchDate).toLocaleDateString('es-CL')} | Por: ${m.matchedBy}`}
                       </span>
-                      {m.creationMode === 'AUTOMATICO' && (
+                      {(() => { const g = vouchers.find(v => m.matchedLines.some(l => l.voucherId === v.id) && ((v as any).origin === 'COMPENSACION' || (v as any).origin === 'PAREO_DIFERENCIA')); return g ? (
+                        <span className="px-1.5 py-0.2 bg-sky-100 text-sky-800 text-[10px] font-bold rounded">Con comprobante N° {g.voucherNumber}</span>
+                      ) : null; })()}
+                                            {m.creationMode === 'AUTOMATICO' && (
                         <span className="px-1.5 py-0.2 bg-indigo-100 text-indigo-700 text-[10px] font-bold rounded">
                           Automático
                         </span>

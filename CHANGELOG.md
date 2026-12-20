@@ -394,6 +394,10 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Fecha del comprobante: propuesta con la fecha más reciente de las partidas, modificable; se valida que el período esté abierto.
 - Diferencia (ej. corrección monetaria): el contador agrega una o más líneas (cuenta, Debe/Haber, monto, RUT/centro/ítem si la cuenta los exige, glosa). No se graba hasta que la compensación quede en 0. Reemplaza el antiguo "Compensar y registrar diferencia" de una sola cuenta.
 - El pareo parcial queda solo para partidas de una misma cuenta y RUT.
+
+## 1.76.1 — Compensar: deshacer una compensación con comprobante
+- "Descompensar Partidas" en una compensación que generó comprobante (otro RUT, otra cuenta o diferencia) anula ese comprobante y quita sus compensaciones en todas las cuentas; las partidas vuelven a pendientes. Antes solo se quitaba la marca y el comprobante seguía compensando.
+- En "Compensadas" se indica "Con comprobante N° …" en esas compensaciones.
 ---
 
 ## 1.42.2 — 2026-12-05

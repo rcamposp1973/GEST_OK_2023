@@ -398,6 +398,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 ## 1.76.1 — Compensar: deshacer una compensación con comprobante
 - "Descompensar Partidas" en una compensación que generó comprobante (otro RUT, otra cuenta o diferencia) anula ese comprobante y quita sus compensaciones en todas las cuentas; las partidas vuelven a pendientes. Antes solo se quitaba la marca y el comprobante seguía compensando.
 - En "Compensadas" se indica "Con comprobante N° …" en esas compensaciones.
+
+## 1.76.2 — Compensar: encontrar y deshacer compensaciones
+- En "Compensadas" aparecen primero las compensaciones que se pueden deshacer (las más recientes arriba) y después las automáticas por mismo RUT y documento; antes las automáticas iban primero y escondían el botón "Descompensar Partidas".
+- La lista respeta los filtros de RUT, documento, monto y N° de comprobante, y el encabezado indica cuántas hay de cada tipo.
+- Las automáticas explican cómo se deshacen (corrigiendo el RUT o el documento en el comprobante).
 ---
 
 ## 1.42.2 — 2026-12-05

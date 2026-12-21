@@ -999,6 +999,21 @@ export default function AnalisisCuentasView({
   };
 
   // --- DESCALZAR / DESHACER UN CALCE ---
+  // Compensaciones de la cuenta: primero las que se pueden deshacer (más recientes arriba), luego las automáticas por documento.
+  // Respetan los filtros de RUT, documento, monto y N° de comprobante.
+  const gruposCompensados = useMemo(() => {
+    const limpio = (r?: string) => String(r || '').replace(/[^0-9kK]/g, '').toUpperCase();
+    const pasa = (m: AccountMatch) => m.matchedLines.some(l =>
+      (filterRut === 'TODOS' || limpio(l.auxiliaryRut) === limpio(filterRut))
+      && (!filterDoc || String(l.documentRef || '').toLowerCase().includes(filterDoc.toLowerCase()))
+      && (!filterAmount || String(Math.round((l.debit || 0) + (l.credit || 0))).includes(filterAmount.replace(/[^0-9]/g, '')))
+      && (!filterVoucherNumber || String(l.voucherNumber) === filterVoucherNumber.trim()));
+    const manuales = matches.filter(m => (m.accountId === selectedAccountId || m.accountCode === selectedAccount?.code) && pasa(m))
+      .sort((a, b) => String(b.matchDate || '').localeCompare(String(a.matchDate || '')));
+    const automaticos = ((composicion?.automaticos || []) as AccountMatch[]).filter(pasa);
+    return { manuales, automaticos, todos: [...manuales, ...automaticos] };
+  }, [matches, composicion, selectedAccountId, selectedAccount, filterRut, filterDoc, filterAmount, filterVoucherNumber]);
+
   const handleUnmatchGroup = async (matchId: string) => {
     if (matchId.startsWith(PREFIJO_AUTO)) {
       alert('Este calce es automático: el cargo y el abono tienen el mismo RUT y número de documento. Para separarlos hay que corregir el documento en el comprobante.');
@@ -2144,17 +2159,17 @@ export default function AnalisisCuentasView({
           <div className="p-3.5 bg-slate-50 border-b border-slate-200 font-bold text-xs text-slate-800 flex justify-between items-center">
             <span>Histórico de Compensaciones y Pareos</span>
             <span className="text-slate-500 text-[11px] font-normal">
-              Mostrando grupos de movimientos compensados en esta cuenta
+              {gruposCompensados.manuales.length} hecha(s) por usted o por "Compensar todas" (se pueden deshacer con "Descompensar Partidas") · {gruposCompensados.automaticos.length} automática(s) por mismo RUT y documento
             </span>
           </div>
 
           <div className="divide-y divide-slate-200 max-h-[550px] overflow-y-auto">
-            {[...matches.filter(m => m.accountId === selectedAccountId || m.accountCode === selectedAccount?.code), ...(composicion?.automaticos || [])].length === 0 ? (
+            {gruposCompensados.todos.length === 0 ? (
               <div className="p-8 text-center text-slate-400 text-xs">
-                No hay compensaciones registradas para esta cuenta contable aún.
+                No hay compensaciones {filterRut !== 'TODOS' || filterDoc || filterAmount || filterVoucherNumber ? 'con los filtros actuales' : 'registradas para esta cuenta contable aún'}.
               </div>
             ) : (
-              [...(composicion?.automaticos || []), ...matches.filter(m => m.accountId === selectedAccountId || m.accountCode === selectedAccount?.code)].map((m) => (
+              gruposCompensados.todos.map((m) => (
                 <div key={m.id} className="p-3.5 hover:bg-slate-50/80 transition-colors">
                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-2">
                     <div className="flex items-center gap-2">
@@ -2178,6 +2193,9 @@ export default function AnalisisCuentasView({
                       <span className="font-mono font-bold text-slate-900 text-sm">
                         Monto: ${m.totalAmount.toLocaleString('es-CL')}
                       </span>
+                      {m.id.startsWith(PREFIJO_AUTO) && (
+                        <span className="text-[10px] text-slate-500 max-w-[220px]">Automática: se deshace corrigiendo el RUT o el documento en el comprobante.</span>
+                      )}
                       {!m.id.startsWith(PREFIJO_AUTO) && (
                       <button
                         onClick={() => handleUnmatchGroup(m.id)}

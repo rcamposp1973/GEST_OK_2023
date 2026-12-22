@@ -67,6 +67,30 @@ export function movimientoPersonal(periodo: string, contrato: string | undefined
     aviso: dias < 30 ? `${dias} días trabajados sin fecha de ingreso ni de término en el mes: revise las fechas del contrato en la ficha (o informe el movimiento en Previred).` : undefined };
 }
 
+/**
+ * Reparto del aporte del empleador de la Ley 21.735 (el mismo para Previred y para el LRE de la DT):
+ *  · Capitalización individual 0,1% (Previred campo 28 / LRE 4160)
+ *  · hasta jul-2026: el resto (0,9%) es Expectativa de Vida (Previred 94 / LRE 4159); el SIS va aparte (29 / 4155)
+ *  · desde ago-2026: SIS (29 / 4155), Rentabilidad Protegida 0,9% (95 / 4158) y Expectativa de Vida = resto de la tasa (94 / 4159)
+ */
+export function repartoLey21735(s: PayrollSlip, periodo: string, tasaSisPercent: number, afecto: boolean) {
+  const base = Math.round(s.baseImponibleAfp || 0);
+  const ley = Math.round(Number(s.cotizacionEmpleadorLey21735) || 0);
+  const pctLey = Number((s as any).porcentajeLey21735) || (base ? (ley / base) * 100 : 0);
+  const ci = ley > 0 && afecto ? Math.round(base * 0.001) : 0;
+  let sis = Math.round(Number(s.sisMonto) || 0);
+  let rentabilidad = 0;
+  let expectativa = Math.max(0, ley - ci);
+  let faltaTasaSis = false;
+  if (ley > 0 && periodo >= '2026-08' && afecto) {
+    if (!sis) { if (tasaSisPercent > 0) sis = Math.round(base * tasaSisPercent / 100); else faltaTasaSis = true; }
+    rentabilidad = Math.round(base * 0.009);
+    const tasaSisReal = sis && base ? (tasaSisPercent > 0 ? tasaSisPercent : (sis / base) * 100) : 0;
+    expectativa = Math.max(0, Math.round(base * (pctLey - 0.1 - 0.9 - tasaSisReal) / 100));
+  }
+  return { ley, ci, sis, rentabilidad, expectativa, faltaTasaSis };
+}
+
 export function generarArchivoPrevired105(slips: PayrollSlip[], employees: Employee[], periodo: string, op: OpcionesPrevired = {}): { texto: string; avisos: string[] } {
   const [y, m] = periodo.split('-');
   const mmaaaa = `${m}${y}`;
@@ -92,23 +116,9 @@ export function generarArchivoPrevired105(slips: PayrollSlip[], employees: Emplo
     //  · 0,1% a la cuenta individual, junto a la cotización AFP (campo 28)
     //  · hasta jul-2026: el resto (0,9%) es Expectativa de Vida (campo 94) y el SIS va aparte (campo 29)
     //  · desde ago-2026 (3,5%): SIS (campo 29), Rentabilidad Protegida 0,9% (campo 95) y Expectativa de Vida, el resto de la tasa (campo 94)
-    const ley = Math.round(Number(s.cotizacionEmpleadorLey21735) || 0);
-    const pctLey = Number((s as any).porcentajeLey21735) || (base ? (ley / base) * 100 : 0);
-    const ci = ley > 0 && regimen === 'AFP' && tipoTrab === '0' ? Math.round(base * 0.001) : 0;
-    const desdeAgo26 = periodo >= '2026-08';
-    const tasaSis = Number(op.tasaSisPercent) || 0;
-    let sis = Math.round(Number(s.sisMonto) || 0);
-    let rentabilidad = 0;
-    let expectativa = Math.max(0, ley - ci);
-    if (ley > 0 && desdeAgo26 && regimen === 'AFP' && tipoTrab === '0') {
-      if (!sis) {
-        if (tasaSis > 0) sis = Math.round(base * tasaSis / 100);
-        else avisos.push(`${s.employeeName}: falta la tasa SIS del período para informar el campo 29.`);
-      }
-      rentabilidad = Math.round(base * 0.009);
-      const tasaSisReal = sis && base ? (tasaSis > 0 ? tasaSis : (sis / base) * 100) : 0;
-      expectativa = Math.max(0, Math.round(base * (pctLey - 0.1 - 0.9 - tasaSisReal) / 100));
-    }
+    const r21735 = repartoLey21735(s, periodo, Number(op.tasaSisPercent) || 0, regimen === 'AFP' && tipoTrab === '0');
+    if (r21735.faltaTasaSis) avisos.push(`${s.employeeName}: falta la tasa SIS del período para informar el campo 29.`);
+    const { ci, sis, rentabilidad, expectativa } = r21735;
     const seguroSocial = expectativa;
     const salud7 = Math.round(s.saludLegal7 || 0);
     const ccafSalud = fonasa && ccaf !== '00' ? Math.round(base * 0.042) : 0; // Previred: con CCAF, 4,2% a la CCAF y 2,8% a Fonasa

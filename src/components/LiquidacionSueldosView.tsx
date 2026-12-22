@@ -1044,7 +1044,7 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
     const mp: any = masterParams || {};
     const r = generarLRE(slipsForPeriod, employees, periodStr, companyRut, {
       region: Number(mp.lreRegion) || undefined, comuna: Number(mp.lreComuna) || undefined,
-      ccafPrevired: mp.previredCcaf || '00', mutualPrevired: mp.previredMutual || '00',
+      ccafPrevired: mp.previredCcaf || '00', mutualPrevired: mp.previredMutual || '00', tasaSisPercent: periodParams?.tasaSisPercent,
     });
     if (r.errores.length) {
       alert(`No se generó el LRE de ${periodStr}: falta completar lo siguiente.\n\n• ` + r.errores.join('\n• '));

@@ -1244,6 +1244,15 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
   const r3 = E.generarLRE([slip], [{ ...emp, contratos: [{ id: 'c', tipo: 'INDEFINIDO', fechaInicio: '2024-03-01', fechaTermino: '2026-11-15' }] }], '2026-11', '76111111-1', { region: 13, comuna: 13123 });
   ok('LRE: término en el mes exige la causal de la DT', r3.errores.some(e => /causal/.test(e)));
   ok('LRE: archivo en ANSI (á = 0xE1)', E.aAnsi('á')[0] === 0xe1);
+  const sl4: any = { ...slip, baseImponibleAfp: 1080000, cotizacionEmpleadorLey21735: 37800, porcentajeLey21735: 3.5, sisMonto: 19224 };
+  const r4 = E.generarLRE([sl4], [emp], '2026-11', '76111111-1', { region: 13, comuna: 13123, tasaSisPercent: 1.78 });
+  const [enc4, fila4] = r4.texto.trim().split('\r\n');
+  const cols4 = enc4.split(';');
+  const v4 = (cod: number) => fila4.split(';')[cols4.findIndex(c => c.endsWith(`(${cod})`))];
+  ok('LRE Reforma Previsional (Suplemento dic-2026): 153 columnas con 1122, 1123, 1124, 4158, 4159 y 4160; aporte 3,5% repartido como en Previred y sumado al total aportes',
+    cols4.length === 153 && fila4.split(';').length === 153 && v4(1123) === '1' && v4(1124) === '01/08/2025'
+    && v4(4160) === '1080' && v4(4158) === '9720' && v4(4159) === String(Math.round(1080000 * (3.5 - 0.1 - 0.9 - 1.78) / 100)) && v4(4155) === '19224'
+    && Number(v4(5410)) === 25920 + 10044 + 19224 + 1080 + 9720 + Number(v4(4159)));
 }
 // ── Balance IFRS: el rubro asignado manda ──
 {

@@ -1,3 +1,4 @@
+import { repartoLey21735 } from './previred105';
 /**
  * Libro de Remuneraciones Electrónico (LRE) de la Dirección del Trabajo — carga masiva (Art. 62 Código del Trabajo).
  *
@@ -33,6 +34,9 @@ export const COLUMNAS_LRE: ColumnaLre[] = [
   C(1117, 'Número días de vacaciones en el mes'), C(1118, 'Subsidio trabajador joven', true), C(1154, 'Puesto trabajo pesado'),
   C(1155, 'Ahorro previsional voluntario individual', true), C(1157, 'Ahorro previsional voluntario colectivo', true),
   C(1131, 'Indemnización a todo evento (Art. 164)', true), C(1132, 'Tasa indemnización a todo evento (Art. 164)'),
+  // Reforma Previsional Ley 21.735 (Suplemento LRE diciembre 2026)
+  C(1122, 'Base imponible para cotización al Fondo Autónomo de Protección Previsional durante licencia médica'),
+  C(1123, 'Trabajador afecto al Seguro Social Previsional'), C(1124, 'Fecha de incorporación al Seguro Social Previsional'),
   // 2. Haberes
   C(2101, 'Sueldo', true), C(2102, 'Sobresueldo'), C(2103, 'Comisiones (mensual)'), C(2104, 'Semana corrida mensual (Art. 45)'),
   C(2105, 'Participación (mensual)'), C(2106, 'Gratificación (mensual)'), C(2107, 'Recargo 30% día domingo (Art. 38)'),
@@ -74,6 +78,10 @@ export const COLUMNAS_LRE: ColumnaLre[] = [
   C(4151, 'Aporte AFC - empleador'), C(4152, 'Aporte empleador seguro accidentes del trabajo y Ley SANNA (Ley 16.744)', true),
   C(4131, 'Aporte empleador indemnización a todo evento (Art. 164)'), C(4154, 'Aporte adicional trabajo pesado - empleador'),
   C(4155, 'Aporte empleador seguro invalidez y sobrevivencia', true), C(4157, 'Aporte empleador ahorro previsional voluntario colectivo'),
+  // Reforma Previsional Ley 21.735 (Suplemento LRE diciembre 2026)
+  C(4158, 'Aporte del empleador a la Cotización con Rentabilidad Protegida'),
+  C(4159, 'Aporte del empleador a la Cotización para Compensación por Diferencias de Expectativa de Vida'),
+  C(4160, 'Aporte del empleador a la Cotización de Capitalización Individual de la Ley N° 21.735'),
   // 5. Totales
   C(5201, 'Total haberes', true), C(5210, 'Total haberes imponibles y tributables', true), C(5220, 'Total haberes imponibles no tributables', true),
   C(5230, 'Total haberes no imponibles y no tributables', true), C(5240, 'Total haberes no imponibles y tributables', true),
@@ -104,6 +112,8 @@ export interface OpcionesLre {
   comuna?: number;
   ccafPrevired?: string;
   mutualPrevired?: string;
+  /** Tasa SIS del período (%), para repartir el aporte Ley 21.735 igual que en Previred */
+  tasaSisPercent?: number;
 }
 
 export interface ResultadoLre { texto: string; nombreArchivo: string; errores: string[]; avisos: string[]; filas: number }
@@ -218,8 +228,22 @@ export function filaLre(s: PayrollSlip, e: Employee | undefined, periodo: string
   // Aportes del empleador
   if (ent(s.afcEmpleadorMonto)) v[4151] = ent(s.afcEmpleadorMonto);
   v[4152] = ent(s.mutualMonto);
-  v[4155] = ent(s.sisMonto);
-  if (ent(s.cotizacionEmpleadorLey21735)) avisos.push(`${quien}: el aporte del empleador Ley 21.735 ($${ent(s.cotizacionEmpleadorLey21735).toLocaleString('es-CL')}) no tiene código en el Suplemento 2022; verifica en la DT si corresponde informarlo.`);
+  // Reforma Previsional (Ley 21.735): mismo reparto que el archivo Previred
+  const afecto = AFP_LRE[pension] !== undefined && !/^JUBILADO/.test(pension) && Number(v[1108]) !== 1;
+  const r21735 = repartoLey21735(s, periodo, Number(op.tasaSisPercent) || 0, afecto);
+  if (r21735.faltaTasaSis) avisos.push(`${quien}: falta la tasa SIS del período para separar el aporte Ley 21.735.`);
+  v[4155] = r21735.sis || ent(s.sisMonto);
+  const afectoSS = afecto && periodo >= '2025-08';
+  v[1123] = afectoSS ? 1 : 0;
+  if (afectoSS) {
+    const inc = String((e as any)?.fechaIncorporacionSeguroSocial || '');
+    v[1124] = fechaLre(inc || (inicio > '2025-08-01' ? inicio : '2025-08-01'));
+    if (!inc) avisos.push(`${quien}: fecha de incorporación al Seguro Social (1124) informada como ${v[1124]}; si sus registros previsionales indican otra, corríjala en la ficha.`);
+    if (r21735.rentabilidad) v[4158] = r21735.rentabilidad;
+    if (r21735.expectativa) v[4159] = r21735.expectativa;
+    if (r21735.ci) v[4160] = r21735.ci;
+    if (ent(s.diasLicencia)) avisos.push(`${quien}: tiene ${ent(s.diasLicencia)} día(s) de licencia; informe la base imponible para el Fondo Autónomo de Protección Previsional (1122) en el archivo.`);
+  }
 
   // Totales (se recalculan desde los códigos para que cuadren entre sí)
   const suma = (...cs: number[]) => cs.reduce((t, c) => t + (Number(v[c]) || 0), 0);
@@ -231,7 +255,7 @@ export function filaLre(s: PayrollSlip, e: Employee | undefined, periodo: string
   v[5361] = suma(3161, 3163);
   v[5302] = suma(3183, 3186, 3188);
   v[5301] = Number(v[5341]) + Number(v[5361]) + Number(v[5302]);
-  v[5410] = suma(4151, 4152, 4155);
+  v[5410] = suma(4151, 4152, 4155, 4158, 4159, 4160);
   v[5501] = Number(v[5201]) - Number(v[5301]);
   v[5564] = 0;
   // Control contra la liquidación: si no cuadra, algo de la liquidación no quedó en un código

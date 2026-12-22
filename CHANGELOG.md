@@ -414,6 +414,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ## 1.77.1 — LRE: la causal de término se informa con el código de la DT
 - La causal guardada en el contrato (ej. Art. 159 N° 5) se traduce al código del LRE (cód. 1104 del Suplemento de la DT: 159 N°1→3, N°2→4, N°3→5, N°4→6, N°5→7, N°6→8, 160 grave→16, 161 inc. 1°→18, inc. 2°→19, 163 bis→20). Antes el LRE decía "falta la causal" aunque estuviera registrada.
+
+## 1.78.0 — LRE con los campos de la Reforma Previsional (Suplemento DT diciembre 2026)
+- El archivo LRE pasa de 147 a 153 columnas: 1122 (base imponible FAPP durante licencia), 1123 (trabajador afecto al Seguro Social), 1124 (fecha de incorporación al Seguro Social), 4158 (Rentabilidad Protegida), 4159 (Compensación por Expectativa de Vida) y 4160 (Capitalización Individual Ley 21.735). La DT rechazaba el archivo anterior por "cantidad de columnas".
+- El aporte del empleador Ley 21.735 se reparte igual que en el archivo Previred (función única): 0,1% capitalización individual; desde ago-2026 Rentabilidad Protegida 0,9% y Expectativa de Vida = resto descontado el SIS; el SIS sigue en 4155. El total de aportes (5410) los incluye.
+- 1124 se informa con la fecha de la ficha si existe; si no, 01/08/2025 (o la fecha de inicio si es posterior), con aviso para revisarla. Con licencia médica se avisa completar 1122.
 ---
 
 ## 1.42.2 — 2026-12-05

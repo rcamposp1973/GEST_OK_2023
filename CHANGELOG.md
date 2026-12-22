@@ -403,6 +403,14 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - En "Compensadas" aparecen primero las compensaciones que se pueden deshacer (las más recientes arriba) y después las automáticas por mismo RUT y documento; antes las automáticas iban primero y escondían el botón "Descompensar Partidas".
 - La lista respeta los filtros de RUT, documento, monto y N° de comprobante, y el encabezado indica cuántas hay de cada tipo.
 - Las automáticas explican cómo se deshacen (corrigiendo el RUT o el documento en el comprobante).
+
+## 1.77.0 — Upgrade contable (reemplaza al Agente de reclasificación)
+- Solo el administrador del estudio con la empresa asignada. Corrige cuenta, RUT, documento, vencimiento, centro de costo, ítem o glosa de líneas ya contabilizadas, en el mismo comprobante (sin anular ni crear otro). Montos y fechas no cambian.
+- Filtros: cuenta, mes desde/hasta, RUT, documento, glosa, centro de costo, monto, N° y tipo de comprobante; se marcan o desmarcan movimientos.
+- Manda el plan de cuentas: lo que la cuenta final no exige se quita; si exige algo que falta, se bloquea hasta indicarlo.
+- Revisión obligatoria antes de aplicar: antes → después de cada línea y lista de calces que se deshacen (compensaciones, conciliación bancaria), avisando los de otro mes. Si un calce toca un mes cerrado o una cartola cerrada, o algún mes del lote está cerrado, no se aplica nada (todo o nada).
+- Motivo obligatorio; cada upgrade queda en "Historial" con el antes y después y se puede deshacer mientras los meses sigan abiertos y nadie haya cambiado esas líneas (los calces deshechos no se rehacen solos).
+- Se retira el Agente de reclasificación (asiento de reclasificación aparte).
 ---
 
 ## 1.42.2 — 2026-12-05

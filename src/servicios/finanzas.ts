@@ -423,3 +423,114 @@ export async function normalizarReferenciasComprobantes(
   auditar(ctx, 'MODIFICAR', `Referencias de documento en formato estándar: ${nLin} línea(s) en ${nComp} comprobante(s).`, { comprobantes: nComp, lineas: nLin, omitidos: omitidos.length });
   return { comprobantes: nComp, lineas: nLin, omitidos };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// UPGRADE CONTABLE: corrige cuenta/análisis de líneas ya contabilizadas, en el mismo comprobante.
+// Todo o nada: meses abiertos, líneas sin cambios desde que se revisaron, comprobantes válidos según el plan,
+// y los calces que tocan esas líneas se deshacen en la misma operación.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const CAMPOS_LINEA = ['accountId', 'accountCode', 'debit', 'credit', 'auxiliaryRut', 'documentType', 'documentRef', 'dueDate', 'costCenter', 'expenseItem', 'gloss'];
+const mismaLinea = (a: any, b: any) => CAMPOS_LINEA.every(k => String(a?.[k] ?? '') === String(b?.[k] ?? ''));
+
+export interface PedidoUpgrade {
+  motivo: string;
+  lineas: { voucherId: string; voucherNumber: number; lineIndex: number; antes: any; despues: any }[];
+  calces: { tipo: 'COMPENSACION' | 'CONCILIACION_BANCARIA'; id: string; lineaIdx?: number; descripcion: string; periodos: string[] }[];
+}
+
+async function aplicarLineasEnComprobantes(companyRef: ReturnType<typeof doc>, lineas: { voucherId: string; lineIndex: number; esperado: any; nuevo: any }[], accion: string) {
+  const reglas = await leerReglas(companyRef);
+  const errores: string[] = [];
+  const porComprobante = new Map<string, typeof lineas>();
+  for (const l of lineas) porComprobante.set(l.voucherId, [...(porComprobante.get(l.voucherId) || []), l]);
+  const listos: { id: string; lines: any[] }[] = [];
+  for (const [id, ls] of porComprobante) {
+    const s = await getDoc(doc(companyRef, 'vouchers', id));
+    if (!s.exists()) { errores.push(`Un comprobante ya no existe.`); continue; }
+    const v = s.data() as Voucher;
+    if (v.status === 'Anulado') { errores.push(`El comprobante N° ${v.voucherNumber} está anulado.`); continue; }
+    const m = reglas.periodoCerrado(v.period || String(v.date || '').slice(0, 7));
+    if (m) { errores.push(`Comprobante N° ${v.voucherNumber}: ${m}`); continue; }
+    const nuevas = [...(v.lines || [])];
+    for (const l of ls) {
+      if (!mismaLinea(nuevas[l.lineIndex], l.esperado)) { errores.push(`Comprobante N° ${v.voucherNumber}, línea ${l.lineIndex + 1}: cambió después de revisarla. Vuelva a cargar y revise.`); continue; }
+      nuevas[l.lineIndex] = sinIndefinidos(l.nuevo);
+    }
+    errores.push(...validarComprobante({ ...v, lines: nuevas }, reglas.plan, reglas.periodoCerrado).map(e => `Comprobante N° ${v.voucherNumber}: ${e}`));
+    listos.push({ id, lines: nuevas });
+  }
+  if (errores.length) throw new ErrorAsiento(errores);
+  return { listos, periodoCerrado: reglas.periodoCerrado, accion };
+}
+
+/** Aplica un upgrade contable. Devuelve el id del lote (queda en 'upgradesContables' para auditoría y para deshacerlo). */
+export async function aplicarUpgradeContable(ctx: ContextoFinanzas, pedido: PedidoUpgrade): Promise<string> {
+  if (!pedido.motivo?.trim()) throw new ErrorAsiento(['Indique el motivo del upgrade.']);
+  if (!pedido.lineas.length) throw new ErrorAsiento(['No hay líneas que cambiar.']);
+  const companyRef = doc(db, 'studies', ctx.studyId, 'companies', ctx.companyId);
+  const { listos, periodoCerrado } = await aplicarLineasEnComprobantes(companyRef,
+    pedido.lineas.map(l => ({ voucherId: l.voucherId, lineIndex: l.lineIndex, esperado: l.antes, nuevo: l.despues })), 'upgrade');
+  // Calces: se revalidan contra los meses (todo o nada) y se guardan completos en el lote
+  const bloqueos = pedido.calces.flatMap(c => c.periodos.map(p => periodoCerrado(p)).filter(Boolean).map(m => `${c.descripcion}: ${m}`));
+  if (bloqueos.length) throw new ErrorAsiento(bloqueos);
+  const respaldoCalces: any[] = [];
+  const conciliacionesNuevas = new Map<string, any[]>();
+  for (const c of pedido.calces) {
+    if (c.tipo === 'COMPENSACION') {
+      const s = await getDoc(doc(companyRef, 'accountMatches', c.id));
+      if (s.exists()) respaldoCalces.push({ ...c, datos: s.data() });
+    } else {
+      const rec = (await getDoc(doc(companyRef, 'bankReconciliations', c.id))).data() as any;
+      if (!rec) continue;
+      if (rec.cerrada) throw new ErrorAsiento([`${c.descripcion}: la cartola está cerrada. Reábrala para continuar.`]);
+      const lines = conciliacionesNuevas.get(c.id) || rec.lines;
+      if (!lines) continue;
+      const bl = lines[c.lineaIdx ?? -1];
+      if (!bl) continue;
+      respaldoCalces.push({ ...c, datos: bl });
+      const x: any = { ...bl, matchedStatus: 'Pendiente' };
+      delete x.matchedVoucherId; delete x.matchedVoucherNumber; delete x.matchedVoucherPeriod;
+      const copia = [...lines]; copia[c.lineaIdx!] = x;
+      conciliacionesNuevas.set(c.id, copia);
+    }
+  }
+  const ahora = new Date().toISOString();
+  const usuario = auth.currentUser?.email || auth.currentUser?.uid || 'sistema';
+  const loteRef = doc(collection(companyRef, 'upgradesContables'));
+  const ops: ((b: ReturnType<typeof writeBatch>) => void)[] = [];
+  for (const x of listos) {
+    const totalDebit = x.lines.reduce((t, l) => t + (Number(l.debit) || 0), 0);
+    const totalCredit = x.lines.reduce((t, l) => t + (Number(l.credit) || 0), 0);
+    ops.push(b => b.update(doc(companyRef, 'vouchers', x.id), { lines: x.lines, totalDebit, totalCredit, lastModifiedBy: usuario, lastModifiedAt: ahora, validadoPorFinanzasEn: ahora, ultimoUpgradeId: loteRef.id }));
+  }
+  for (const c of pedido.calces) if (c.tipo === 'COMPENSACION') ops.push(b => b.delete(doc(companyRef, 'accountMatches', c.id)));
+  for (const [id, lines] of conciliacionesNuevas) ops.push(b => b.update(doc(companyRef, 'bankReconciliations', id), { lines: JSON.parse(JSON.stringify(lines, (_k, v) => (v === undefined ? null : v))) }));
+  ops.push(b => b.set(loteRef, sinIndefinidos({
+    fecha: ahora, usuario, motivo: pedido.motivo.trim(), estado: 'APLICADO',
+    lineas: pedido.lineas.map(l => ({ voucherId: l.voucherId, voucherNumber: l.voucherNumber, lineIndex: l.lineIndex, antes: l.antes, despues: l.despues })),
+    calcesDeshechos: respaldoCalces,
+  })));
+  // Un solo lote si cabe (todo o nada); los lotes muy grandes se parten en bloques de 450 operaciones
+  for (let i = 0; i < ops.length; i += 450) { const b = writeBatch(db); ops.slice(i, i + 450).forEach(f => f(b)); await b.commit(); }
+  auditar(ctx, 'MODIFICAR', `Upgrade contable: ${pedido.lineas.length} línea(s) en ${listos.length} comprobante(s); ${pedido.calces.length} calce(s) deshecho(s). Motivo: ${pedido.motivo.trim()}`, { upgradeId: loteRef.id });
+  return loteRef.id;
+}
+
+/** Deshace un lote: devuelve cada línea a como estaba, si nadie la cambió después y su mes sigue abierto. Los calces deshechos no se rehacen. */
+export async function deshacerUpgradeContable(ctx: ContextoFinanzas, loteId: string): Promise<number> {
+  const companyRef = doc(db, 'studies', ctx.studyId, 'companies', ctx.companyId);
+  const s = await getDoc(doc(companyRef, 'upgradesContables', loteId));
+  if (!s.exists()) throw new ErrorAsiento(['El lote ya no existe.']);
+  const lote = s.data() as any;
+  if (lote.estado !== 'APLICADO') throw new ErrorAsiento(['Este lote ya fue deshecho.']);
+  const { listos } = await aplicarLineasEnComprobantes(companyRef,
+    (lote.lineas || []).map((l: any) => ({ voucherId: l.voucherId, lineIndex: l.lineIndex, esperado: l.despues, nuevo: l.antes })), 'deshacer');
+  const ahora = new Date().toISOString();
+  const usuario = auth.currentUser?.email || auth.currentUser?.uid || 'sistema';
+  const ops: ((b: ReturnType<typeof writeBatch>) => void)[] = listos.map(x => (b: ReturnType<typeof writeBatch>) => b.update(doc(companyRef, 'vouchers', x.id), { lines: x.lines, lastModifiedBy: usuario, lastModifiedAt: ahora, validadoPorFinanzasEn: ahora }));
+  ops.push(b => b.update(doc(companyRef, 'upgradesContables', loteId), { estado: 'DESHECHO', deshechoEn: ahora, deshechoPor: usuario }));
+  for (let i = 0; i < ops.length; i += 450) { const b = writeBatch(db); ops.slice(i, i + 450).forEach(f => f(b)); await b.commit(); }
+  auditar(ctx, 'MODIFICAR', `Upgrade contable deshecho: ${(lote.lineas || []).length} línea(s) vuelven a como estaban.`, { upgradeId: loteId });
+  return (lote.lineas || []).length;
+}

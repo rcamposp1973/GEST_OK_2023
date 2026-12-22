@@ -1852,6 +1852,41 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
       && conDif.pareos.every(pp => pp.partidas.reduce((t: number, p: any) => t + p.debit - p.credit, 0) + pp.indicesNuevas.reduce((t: number, i: number) => t + conDif.lineas[i].debit - conDif.lineas[i].credit, 0) === 0));
     const sinRut = CP.planCompensacion([P('1', 'banco', '1-9', 100, 0), P('2', 'banco', '2-7', 0, 100)], cuentas, orig, [], 'Comp');
     ok('Compensar: manda el plan — en una cuenta que no exige RUT, RUT distintos solo se marcan', sinRut.modo === 'SOLO_MARCAR'); }
+  { const UP = await import('../src/utils/upgradeContable');
+    const plan: any[] = [
+      { id: 'g1', code: '4101001', name: 'GASTO A', requiereCentroCosto: true },
+      { id: 'g2', code: '4101002', name: 'GASTO B', requiereCentroCosto: false },
+      { id: 'p1', code: '2101001', name: 'PROVEEDORES', requiereAuxiliarRUT: true, requiereDocumento: true },
+      { id: 'b1', code: '1101001', name: 'BANCO' },
+    ];
+    const vs: any[] = [
+      { id: 'v1', voucherNumber: 10, date: '2026-03-10', period: '2026-03', type: 'Traspaso', lines: [
+        { accountId: 'g1', accountCode: '4101001', debit: 1000, credit: 0, costCenter: 'A101', gloss: 'Arriendo' },
+        { accountId: 'p1', accountCode: '2101001', debit: 0, credit: 1000, auxiliaryRut: '1-9', documentType: '33', documentRef: '55' }] },
+      { id: 'v2', voucherNumber: 11, date: '2026-04-10', period: '2026-04', type: 'Egreso', lines: [
+        { accountId: 'p1', accountCode: '2101001', debit: 1000, credit: 0, auxiliaryRut: '1-9', documentType: '33', documentRef: '55' },
+        { accountId: 'b1', accountCode: '1101001', debit: 0, credit: 1000 }] },
+      { id: 'v3', voucherNumber: 12, date: '2026-03-15', period: '2026-03', type: 'Traspaso', status: 'Anulado', lines: [{ accountId: 'g1', debit: 5, credit: 0 }] },
+    ];
+    const c1 = UP.lineasCandidatas(vs, { cuentaId: 'g1', desde: '2026-03', hasta: '2026-03' });
+    const l1 = UP.armarLineas(c1, { cuentaId: 'g2' }, plan);
+    ok('Upgrade contable: toma solo líneas vigentes de la cuenta y el período; al cambiar a una cuenta que no exige centro de costo, se quita (manda el plan)',
+      c1.length === 1 && l1.length === 1 && l1[0].despues.accountCode === '4101002' && l1[0].despues.costCenter === undefined && l1[0].despues.debit === 1000 && l1[0].faltan.length === 0);
+    const l2 = UP.armarLineas(UP.lineasCandidatas(vs, { cuentaId: 'g2', desde: '2026-03', hasta: '2026-03' }).length ? [] : c1, { cuentaId: 'p1' }, plan);
+    ok('Upgrade contable: si la cuenta nueva exige RUT y documento y la línea no los tiene, se pide (bloquea)',
+      l2[0].faltan.includes('RUT') && l2[0].faltan.includes('documento') && UP.bloqueosDelLote(l2, [], () => null).length === 1);
+    const lp = UP.armarLineas(UP.lineasCandidatas(vs, { cuentaId: 'p1', desde: '2026-03', hasta: '2026-03' }), { auxiliaryRut: '2-7' }, plan);
+    const matches = [{ id: 'm1', accountCode: '2101001', matchedLines: [{ voucherId: 'v1', lineIndex: 1, voucherNumber: 10, voucherPeriod: '2026-03' }, { voucherId: 'v2', lineIndex: 0, voucherNumber: 11, voucherPeriod: '2026-04' }] }];
+    const abierto = UP.calcesAfectados(lp, matches, [], vs, () => null);
+    const cerrado = UP.calcesAfectados(lp, matches, [], vs, p => (p === '2026-04' ? 'El período 2026-04 está cerrado.' : null));
+    ok('Upgrade contable: la compensación de una línea corregida se deshace; si toca otro mes se avisa, y si ese mes está cerrado bloquea el lote completo',
+      abierto.length === 1 && abierto[0].otroMes && !abierto[0].bloqueo && UP.bloqueosDelLote(lp, abierto, () => null).length === 0
+      && cerrado[0].bloqueo && UP.bloqueosDelLote(lp, cerrado, () => null).length === 1);
+    const recs = [{ id: 'r1', period: '2026-04', bankAccountId: 'b1', bankAccountCode: '1101001', lines: [{ date: '2026-04-10', description: 'Pago', charge: 1000, deposit: 0, matchedStatus: 'Conciliado', matchedVoucherId: 'v2' }] }];
+    const lBanco = UP.armarLineas(UP.lineasCandidatas(vs, { cuentaId: 'b1', desde: '2026-04', hasta: '2026-04' }), { gloss: 'Pago proveedor' }, plan);
+    const lProv = UP.armarLineas(UP.lineasCandidatas(vs, { cuentaId: 'p1', desde: '2026-04', hasta: '2026-04' }), { documentRef: '56' }, plan);
+    ok('Upgrade contable: la conciliación bancaria se deshace solo si se corrige la línea del banco conciliada',
+      UP.calcesAfectados(lBanco, [], recs, vs, () => null).length === 1 && UP.calcesAfectados(lProv, [], recs, vs, () => null).length === 0); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

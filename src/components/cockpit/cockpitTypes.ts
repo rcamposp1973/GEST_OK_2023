@@ -321,12 +321,12 @@ const CATALOGO_COMPLETO: CockpitModuleItem[] = [
   },
   {
     id: 'agente',
-    label: 'Agente de reclasificación',
-    shortLabel: 'Agente',
+    label: 'Upgrade contable',
+    shortLabel: 'Upgrade',
     category: 'FINANZAS',
     icon: Sparkles,
     colorScheme: 'indigo',
-    description: 'Pide una reclasificación, revisa la propuesta y apruébala',
+    description: 'Solo administrador: corrige cuenta o análisis de movimientos ya contabilizados, en el mismo comprobante',
     requiere: 'agente'
   },
   {

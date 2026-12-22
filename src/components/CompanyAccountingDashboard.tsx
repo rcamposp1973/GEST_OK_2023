@@ -65,7 +65,7 @@ import { exigirCuadre } from '../utils/capaContable';
 import { separarDtesXml, leerArchivosFacturador, idDteXml } from '../utils/dteXmlImport';
 import { detalleDelXml, proponerContabilizacion, aprender, lineaDeGasto, glosaDesdeDetalle } from '../utils/aprendizajeCompras';
 import { claveDte, ordenarParaConservar, revisarDuplicados, documentoRcvDelXml, tipoDocNormalizado } from '../utils/rcvDuplicados';
-import AgenteReclasificadorView from './AgenteReclasificadorView';
+import UpgradeContableView from './UpgradeContableView';
 import { getNaturaleza } from '../utils/ifrsClassification';
 import { GestRtaView } from './GestRtaView';
 import { gestRtaActivo, type LicenciaGestRta } from '../utils/gestRta/licencia';
@@ -170,7 +170,7 @@ const QUICK_ACCESS_TODOS = [
   { id: 'operativaComercial', label: 'Gestión Comercial', group: 'OPERACIONES', icon: ShoppingCart, tab: 'operativaComercial' },
   { id: 'compras', label: 'Compras · Órdenes de Compra', group: 'OPERACIONES', icon: ShoppingBag, tab: 'compras' },
   { id: 'ventas', label: 'Ventas · Órdenes de Venta', group: 'OPERACIONES', icon: ShoppingCart, tab: 'ventas' },
-  { id: 'agente', label: 'Agente de reclasificación', group: 'FINANZAS', icon: Sparkles, tab: 'agente' },
+  { id: 'agente', label: 'Upgrade contable', group: 'FINANZAS', icon: Sparkles, tab: 'agente' },
   { id: 'emisionDte', label: 'Emisión DTE / Facturas', group: 'OPERACIONES', icon: FileSpreadsheet, tab: 'emisionDte' },
   { id: 'stockKardex', label: 'Control de Stock & Kardex', group: 'OPERACIONES', icon: Package, tab: 'stockKardex' },
   { id: 'warehouses', label: 'Bodegas y Almacenes', group: 'OPERACIONES', icon: WarehouseIcon, tab: 'warehouses' },
@@ -8405,7 +8405,7 @@ export default function CompanyAccountingDashboard({
             periodLabel={selectedRcvPeriod}
             comprasHabilitado={!!comprasActivo}
             ventasHabilitado={!!ventasActivo}
-            agenteHabilitado={!!agenteActivo}
+            agenteHabilitado={currentUserRole === UserRole.STUDY_ADMIN}
             gestRtaHabilitado={!!gestRtaActivoEmpresa}
             stats={[
               { label: 'Comprobantes del período', value: n(delPeriodo.length), hint: `${n(vouchers.length)} en total` },
@@ -10772,23 +10772,20 @@ export default function CompanyAccountingDashboard({
         )
       )}</PestanaViva>}
 
-      {/* TAB: AGENTE DE RECLASIFICACIÓN (piloto) */}
+      {/* TAB: UPGRADE CONTABLE (solo administrador del estudio con la empresa asignada) */}
       {pestanaViva('agente') && <PestanaViva visible={activeTab === 'agente'}>{(
-        agenteActivo ? (
-          <AgenteReclasificadorView
-            studyId={studyId}
-            company={company}
-            accounts={accounts as any}
-            vouchers={vouchers}
-            isReadOnly={isAnalyst || isReadOnly}
-            onCreateVoucher={async (v) => crearComprobante(contextoContable(), { date: v.date, gloss: v.gloss, lines: v.lines, origin: 'AGENTE_RECLASIFICACION', extra: { reclasificadas: v.reclasificadas } as any })}
-            onRefresh={fetchData}
-          />
-        ) : (
-          <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-600">
-            El agente está en fase piloto y no está habilitado para tu usuario o tu estudio.
-          </div>
-        )
+        <UpgradeContableView
+          studyId={studyId}
+          company={company}
+          accounts={accounts as any}
+          vouchers={vouchers}
+          auxiliaries={auxiliaries as any}
+          costCenters={costCenters as any}
+          expenseItems={expenseItems as any}
+          fiscalYears={fiscalYears}
+          esAdministrador={currentUserRole === UserRole.STUDY_ADMIN}
+          onRefresh={fetchData}
+        />
       )}</PestanaViva>}
 
       {/* TAB: VENTAS (módulo opcional) */}
@@ -11161,7 +11158,7 @@ export default function CompanyAccountingDashboard({
                   const orden = (id: string) => { const i = AREAS_V2.findIndex(a => a.modulos.includes(id)); return i < 0 ? 99 : i; };
                   const pos = (id: string) => { const a = areaDeModulo(id); return a ? a.modulos.indexOf(id) : 99; };
                   return [...base, ...extra].sort((x, y) => orden(x.id) - orden(y.id) || pos(x.id) - pos(y.id));
-                })().filter(it => (it.id !== 'gestRta' || gestRtaActivoEmpresa) && (it.id !== 'compras' || comprasActivo) && (it.id !== 'ventas' || ventasActivo) && (it.id !== 'agente' || agenteActivo)).map((item, idx, lista) => {
+                })().filter(it => (it.id !== 'gestRta' || gestRtaActivoEmpresa) && (it.id !== 'compras' || comprasActivo) && (it.id !== 'ventas' || ventasActivo) && (it.id !== 'agente' || currentUserRole === UserRole.STUDY_ADMIN)).map((item, idx, lista) => {
                   const IconComp = item.icon;
                   const nuevaArea = idx === 0 || lista[idx - 1].area !== item.area;
                   const isPinned = pinnedQuickAccessIds.includes(item.id);

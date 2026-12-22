@@ -411,6 +411,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Revisión obligatoria antes de aplicar: antes → después de cada línea y lista de calces que se deshacen (compensaciones, conciliación bancaria), avisando los de otro mes. Si un calce toca un mes cerrado o una cartola cerrada, o algún mes del lote está cerrado, no se aplica nada (todo o nada).
 - Motivo obligatorio; cada upgrade queda en "Historial" con el antes y después y se puede deshacer mientras los meses sigan abiertos y nadie haya cambiado esas líneas (los calces deshechos no se rehacen solos).
 - Se retira el Agente de reclasificación (asiento de reclasificación aparte).
+
+## 1.77.1 — LRE: la causal de término se informa con el código de la DT
+- La causal guardada en el contrato (ej. Art. 159 N° 5) se traduce al código del LRE (cód. 1104 del Suplemento de la DT: 159 N°1→3, N°2→4, N°3→5, N°4→6, N°5→7, N°6→8, 160 grave→16, 161 inc. 1°→18, inc. 2°→19, 163 bis→20). Antes el LRE decía "falta la causal" aunque estuviera registrada.
 ---
 
 ## 1.42.2 — 2026-12-05

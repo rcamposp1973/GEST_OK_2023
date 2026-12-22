@@ -122,6 +122,23 @@ const finDeMes = (periodo: string) => {
   return `${periodo}-${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, '0')}`;
 };
 
+/**
+ * Causal de término → código del LRE (Suplemento LRE de la DT, cód. 1104).
+ * El sistema guarda la causal como 'ART_159_CONCLUSION', etc.; antes se intentaba leer como número y quedaba "falta la causal".
+ */
+const CAUSAL_LRE: Record<string, number> = {
+  ART_159_MUTUO_ACUERDO: 3, ART_159_RENUNCIA: 4, ART_159_MUERTE: 5, ART_159_VENCIMIENTO: 6,
+  ART_159_CONCLUSION: 7, ART_159_FUERZA_MAYOR: 8,
+  ART_160_GRAVE: 16,          // Art. 160 N° 7: incumplimiento grave de las obligaciones del contrato
+  ART_161_NECESIDADES: 18, ART_161_DESAHUCIO: 19, ART_163_BIS: 20,
+};
+export function codigoCausalLre(causal?: string | number): number {
+  if (causal === undefined || causal === null || causal === '') return 0;
+  const n = Number(causal);
+  if (Number.isFinite(n) && n > 0) return n;
+  return CAUSAL_LRE[String(causal).trim().toUpperCase()] || 0;
+}
+
 /** Valores de una fila (código → valor) para un trabajador; agrega errores y avisos con su nombre. */
 export function filaLre(s: PayrollSlip, e: Employee | undefined, periodo: string, op: OpcionesLre, errores: string[], avisos: string[]): Record<number, string | number> {
   const quien = s.employeeName || s.employeeRut;
@@ -138,7 +155,7 @@ export function filaLre(s: PayrollSlip, e: Employee | undefined, periodo: string
   const termino = vigente?.fechaTermino || e?.terminationDate || '';
   if (termino && termino <= finDeMes(periodo) && termino >= `${periodo}-01`) {
     v[1103] = fechaLre(termino);
-    const causal = Number(vigente?.causalTermino);
+    const causal = codigoCausalLre(vigente?.causalTermino);
     if (causal) v[1104] = causal; else errores.push(`${quien}: terminó el ${fechaLre(termino)} y falta la causal de término (código de la DT).`);
   }
   if (!op.region) errores.push('Falta la región de prestación de los servicios.');

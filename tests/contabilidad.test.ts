@@ -1887,6 +1887,9 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const lProv = UP.armarLineas(UP.lineasCandidatas(vs, { cuentaId: 'p1', desde: '2026-04', hasta: '2026-04' }), { documentRef: '56' }, plan);
     ok('Upgrade contable: la conciliación bancaria se deshace solo si se corrige la línea del banco conciliada',
       UP.calcesAfectados(lBanco, [], recs, vs, () => null).length === 1 && UP.calcesAfectados(lProv, [], recs, vs, () => null).length === 0); }
+  { const LR = await import('../src/utils/lre');
+    ok('LRE: la causal guardada (ej. Art. 159 N° 5 conclusión de obra) se informa con el código de la DT (7); renuncia 4, necesidades de la empresa 18',
+      LR.codigoCausalLre('ART_159_CONCLUSION') === 7 && LR.codigoCausalLre('ART_159_RENUNCIA') === 4 && LR.codigoCausalLre('ART_161_NECESIDADES') === 18 && LR.codigoCausalLre('7') === 7 && LR.codigoCausalLre('') === 0); }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

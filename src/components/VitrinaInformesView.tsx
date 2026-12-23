@@ -43,13 +43,13 @@ function Contenido({ r }: { r: ResultadoVitrina }) {
     return (
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
-          <thead><tr className="text-[10px] uppercase text-slate-500 border-b border-slate-200">{r.columnas.map((c, i) => <th key={i} className={`py-1 ${i ? 'text-right' : 'text-left'}`}>{c}</th>)}</tr></thead>
+          <thead><tr className="text-[10px] uppercase text-slate-500 border-b border-slate-200">{r.columnas.map((c, i) => <th key={i} className={`py-1 ${i ? 'text-right pl-2' : 'text-left'}`}>{c}</th>)}</tr></thead>
           <tbody>
             {r.filas.map((f, i) => {
               const est = r.estilos?.[i];
               return (
                 <tr key={i} className={`border-b border-slate-100 ${est === 'titulo' ? 'font-bold bg-slate-50' : est === 'subtotal' ? 'font-bold border-t border-slate-300' : ''}`}>
-                  {f.map((v, j) => <td key={j} className={`py-1 ${j ? 'text-right tabular-nums' : `truncate max-w-[260px] ${est === 'cuenta' ? 'pl-3 text-slate-600' : ''}`}`} title={j ? undefined : String(v)}>{typeof v === 'number' ? pesos(v) : v}</td>)}
+                  {f.map((v, j) => <td key={j} className={`py-1 ${j ? 'text-right tabular-nums whitespace-nowrap pl-2' : `truncate max-w-[260px] ${est === 'cuenta' ? 'pl-3 text-slate-600' : ''}`}`} title={j ? undefined : String(v)}>{typeof v === 'number' ? pesos(v) : v}</td>)}
                 </tr>
               );
             })}
@@ -218,7 +218,7 @@ export default function VitrinaInformesView({ company, vouchers, accounts, rcvDo
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
           {elegidos.map(i => {
             const r = calcularInforme(i, ctx);
-            const ancho = (r.tipo === 'serie' || r.tipo === 'mapa') ? 'md:col-span-2 xl:col-span-1' : '';
+            const ancho = r.tipo === 'tabla' && r.columnas.length > 6 ? 'md:col-span-2 xl:col-span-3' : (r.tipo === 'serie' || r.tipo === 'mapa') ? 'md:col-span-2 xl:col-span-1' : '';
             return (
               <div key={i.id} className={`bg-white border border-slate-200 rounded-xl p-3 flex flex-col ${ancho}`}>
                 <div className="flex items-start justify-between gap-2">

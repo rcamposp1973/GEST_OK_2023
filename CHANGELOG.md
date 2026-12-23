@@ -429,6 +429,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Monitor: muestra "UF publicada hasta" y "dólar al", y avisa si hay fechas imposibles.
 - Centro de indicadores: ya no se cae cuando un día no tiene dólar, euro o UTM (muestra —); sin valores de ejemplo inventados en el formulario manual; fechas dd/mm/aaaa.
 
+## 1.78.3 — 23/12/2026
+- Vitrina: el estado de resultados muestra los 12 meses (enero a diciembre, hasta el mes de corte) y el total, aperturado por cuenta, a todo el ancho.
+
 ---
 
 ## 1.42.2 — 2026-12-05

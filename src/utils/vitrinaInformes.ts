@@ -99,35 +99,34 @@ export function mensualPorRubroER(vouchers: Voucher[], accounts: ChartOfAccount[
  */
 export function resultadosPorCuenta(vouchers: Voucher[], accounts: ChartOfAccount[], year: number, mes: number): ResultadoVitrina {
   const find = indice(accounts);
-  const porCuenta = new Map<string, { acc: ChartOfAccount; mes: number; acum: number }>();
+  const porCuenta = new Map<string, { acc: ChartOfAccount; m: number[] }>();
   vigentes(vouchers).forEach(v => {
     if (parseInt(v.date!.slice(0, 4), 10) !== year) return;
     const m = parseInt(v.date!.slice(5, 7), 10);
-    if (m > mes) return;
+    if (!(m >= 1 && m <= mes)) return;
     (v.lines || []).forEach(l => {
       const acc = find(l); if (!acc) return;
       const nat = getNaturaleza(acc);
       if (nat !== 'INGRESO' && nat !== 'GASTO') return;
       const d = Number(l.debit) || 0, c = Number(l.credit) || 0;
-      const x = porCuenta.get(acc.id) || { acc, mes: 0, acum: 0 };
-      const monto = c - d; // + ingreso, − gasto (signo del resultado)
-      x.acum += monto; if (m === mes) x.mes += monto;
+      const x = porCuenta.get(acc.id) || { acc, m: new Array(12).fill(0) };
+      x.m[m - 1] += c - d; // + ingreso, − gasto (signo del resultado)
       porCuenta.set(acc.id, x);
     });
   });
   if (!porCuenta.size) return { tipo: 'sinDatos', motivo: 'No hay movimientos de resultado en el año hasta el corte.' };
+  const fila = (nombre: string, m: number[]) => [nombre, ...m.map(r0), r0(m.reduce((a, b) => a + b, 0))];
   const filas: (string | number)[][] = [];
   const estilos: ('titulo' | 'cuenta' | 'subtotal')[] = [];
-  const tot: Record<string, { mes: number; acum: number }> = {};
-  const acumular = (ids: RubroERId[]) => ids.reduce((t, id) => ({ mes: t.mes + (tot[id]?.mes || 0), acum: t.acum + (tot[id]?.acum || 0) }), { mes: 0, acum: 0 });
-  const sub = (nombre: string, ids: RubroERId[]) => { const t = acumular(ids); filas.push([nombre, r0(t.mes), r0(t.acum)]); estilos.push('subtotal'); };
+  const tot: Record<string, number[]> = {};
+  const sumar = (arrs: number[][]) => new Array(12).fill(0).map((_, i) => arrs.reduce((t, a) => t + (a[i] || 0), 0));
+  const sub = (nombre: string, ids: RubroERId[]) => { filas.push(fila(nombre, sumar(ids.map(id => tot[id] || [])))); estilos.push('subtotal'); };
   const rubro = (id: RubroERId) => {
-    const cuentas = [...porCuenta.values()].filter(x => getRubroER(x.acc) === id && (Math.round(x.acum) || Math.round(x.mes))).sort((a, b) => a.acc.code.localeCompare(b.acc.code));
-    const t = cuentas.reduce((s, x) => ({ mes: s.mes + x.mes, acum: s.acum + x.acum }), { mes: 0, acum: 0 });
-    tot[id] = t;
+    const cuentas = [...porCuenta.values()].filter(x => getRubroER(x.acc) === id && x.m.some(v => Math.round(v))).sort((a, b) => a.acc.code.localeCompare(b.acc.code));
+    tot[id] = sumar(cuentas.map(x => x.m));
     if (!cuentas.length) return;
-    filas.push([RUBROS_ER.find(x => x.id === id)?.name || id, r0(t.mes), r0(t.acum)]); estilos.push('titulo');
-    cuentas.forEach(x => { filas.push([`${x.acc.code} ${x.acc.name}`, r0(x.mes), r0(x.acum)]); estilos.push('cuenta'); });
+    filas.push(fila(RUBROS_ER.find(x => x.id === id)?.name || id, tot[id])); estilos.push('titulo');
+    cuentas.forEach(x => { filas.push(fila(`${x.acc.code} ${x.acc.name}`, x.m)); estilos.push('cuenta'); });
   };
   rubro('INGRESOS_ORD'); rubro('COSTO_VENTAS');
   sub('Ganancia bruta', ['INGRESOS_ORD', 'COSTO_VENTAS']);
@@ -138,7 +137,7 @@ export function resultadosPorCuenta(vouchers: Voucher[], accounts: ChartOfAccoun
   rubro('IMPUESTO');
   sub('Resultado del ejercicio', ['INGRESOS_ORD', 'COSTO_VENTAS', 'GASTO_PERSONAL', 'GASTO_ADM', 'DEPRECIACION', 'OTROS_ING', 'OTROS_GASTOS', 'ING_FIN', 'COSTO_FIN', 'IMPUESTO']);
   const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-  return { tipo: 'tabla', columnas: ['Concepto', MESES[mes - 1] || 'Mes', 'Acumulado'], filas, estilos };
+  return { tipo: 'tabla', columnas: ['Concepto', ...MESES, 'Total'], filas, estilos };
 }
 
 function serieMeses(c: ContextoCalculo, series: { nombre: string; valores: number[] }[], estilo: 'barras' | 'linea' = 'barras'): ResultadoVitrina {
@@ -253,7 +252,7 @@ const INFORMES_PROPIOS: InformeVitrina[] = [
     descripcion: 'Activos, pasivos y patrimonio por rubro IFRS a la fecha de corte.',
     calcular: c => { const f = c.figuras(); return { tipo: 'tabla', columnas: ['Rubro', 'Monto'], filas: [['Activo corriente', r0(f.activoCorriente)], ['Activo no corriente', r0(f.activoNoCorriente)], ['Total activos', r0(f.activoTotal)], ['Pasivo corriente', r0(f.pasivoCorriente)], ['Pasivo no corriente', r0(f.pasivoNoCorriente)], ['Patrimonio (incluye resultado)', r0(f.patrimonio)]] }; } },
   { id: 'ef:resultados', nombre: 'Estado de resultados', area: 'Estados financieros', formato: 'Tabla', modulo: 'estadoResultados',
-    descripcion: 'Aperturado por cuenta: cada rubro con sus cuentas, el mes de corte y el acumulado del año.',
+    descripcion: 'Aperturado por cuenta y por mes: los 12 meses del año (hasta el mes de corte) y el total.',
     calcular: c => resultadosPorCuenta(c.vouchers, c.accounts, c.year, c.mes) },
   { id: 'ef:resultado_mensual', nombre: 'Resultado mes a mes', area: 'Estados financieros', formato: 'Gráfico', modulo: 'estadoResultados',
     descripcion: 'Utilidad o pérdida de cada mes del año.',

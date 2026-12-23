@@ -139,7 +139,7 @@ export interface DocAbierto {
   rut: string; nombre: string;
 }
 
-function documentosAbiertos(vouchers: Voucher[], accounts: ChartOfAccount[], fecha: string, filtroRut?: string): DocAbierto[] {
+export function documentosAbiertos(vouchers: Voucher[], accounts: ChartOfAccount[], fecha: string, filtroRut?: string): DocAbierto[] {
   const find = accountIndex(accounts);
   const m = new Map<string, DocAbierto & { net: number }>();
   for (const v of vigentes(vouchers)) {

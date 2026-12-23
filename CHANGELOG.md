@@ -419,6 +419,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - El archivo LRE pasa de 147 a 153 columnas: 1122 (base imponible FAPP durante licencia), 1123 (trabajador afecto al Seguro Social), 1124 (fecha de incorporación al Seguro Social), 4158 (Rentabilidad Protegida), 4159 (Compensación por Expectativa de Vida) y 4160 (Capitalización Individual Ley 21.735). La DT rechazaba el archivo anterior por "cantidad de columnas".
 - El aporte del empleador Ley 21.735 se reparte igual que en el archivo Previred (función única): 0,1% capitalización individual; desde ago-2026 Rentabilidad Protegida 0,9% y Expectativa de Vida = resto descontado el SIS; el SIS sigue en 4155. El total de aportes (5410) los incluye.
 - 1124 se informa con la fecha de la ficha si existe; si no, 01/08/2025 (o la fecha de inicio si es posterior), con aviso para revisarla. Con licencia médica se avisa completar 1122.
+## 1.78.1 — 23/12/2026
+- Portal observador: Ventas, Gastos y los indicadores ahora leen bien el RCV (antes salían en cero); las notas de crédito restan y se suma lo exento.
+- Cuentas por cobrar y por pagar del portal salen de la contabilidad (documentos abiertos al cierre del mes), con su cuenta.
+- Vitrina: el estado de resultados viene aperturado por cuenta, con mes, acumulado y subtotales.
+
 ---
 
 ## 1.42.2 — 2026-12-05

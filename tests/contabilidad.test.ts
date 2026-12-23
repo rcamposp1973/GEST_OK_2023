@@ -1899,6 +1899,33 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
   { const LR = await import('../src/utils/lre');
     ok('LRE: la causal guardada (ej. Art. 159 N° 5 conclusión de obra) se informa con el código de la DT (7); renuncia 4, necesidades de la empresa 18',
       LR.codigoCausalLre('ART_159_CONCLUSION') === 7 && LR.codigoCausalLre('ART_159_RENUNCIA') === 4 && LR.codigoCausalLre('ART_161_NECESIDADES') === 18 && LR.codigoCausalLre('7') === 7 && LR.codigoCausalLre('') === 0); }
+  {
+    const VR = await import('../src/utils/vitrinaInformes');
+    const OR = await import('../src/utils/observerReports');
+    const accs: any[] = [
+      { id: 'c1101', code: '1101', name: 'Banco', type: 'Activo' },
+      { id: 'c1105', code: '1105', name: 'Clientes', type: 'Activo', requiresRut: true, requiresDoc: true },
+      { id: 'c2105', code: '2105', name: 'Proveedores', type: 'Pasivo', requiresRut: true, requiresDoc: true },
+      { id: 'c4101', code: '4101', name: 'Ventas', type: 'Ingreso' },
+      { id: 'c5101', code: '5101', name: 'Arriendos', type: 'Gasto' },
+    ];
+    const vs: any[] = [
+      { id: 'a', date: '2026-01-10', status: 'Contabilizado', lines: [
+        { accountId: 'c1105', accountCode: '1105', debit: 1000, credit: 0, auxiliaryRut: '76543210-3', auxiliaryName: 'Cliente Uno', documentRef: 'FV 1' },
+        { accountId: 'c4101', accountCode: '4101', debit: 0, credit: 1000 } ] },
+      { id: 'b', date: '2026-02-10', status: 'Contabilizado', lines: [
+        { accountId: 'c5101', accountCode: '5101', debit: 300, credit: 0 },
+        { accountId: 'c2105', accountCode: '2105', debit: 0, credit: 300, auxiliaryRut: '22222222-2', auxiliaryName: 'Proveedor Dos', documentRef: 'FC 9' } ] },
+    ];
+    const er: any = VR.resultadosPorCuenta(vs, accs as any, 2026, 2);
+    const filas = er.filas || er.rows || [];
+    const txt = JSON.stringify(filas);
+    ok('Vitrina: estado de resultados aperturado muestra cada cuenta', txt.includes('Ventas') && txt.includes('Arriendos'));
+    ok('Vitrina: resultado del ejercicio acumulado = 700', txt.includes('Resultado del ejercicio') && txt.includes('700'));
+    const ab = OR.documentosAbiertos(vs, accs as any, '2026-02-28');
+    ok('Portal: por cobrar sale de la contabilidad (FV 1 por 1.000)', ab.some(d => d.tipo === 'Activo' && Math.round(d.saldo) === 1000));
+    ok('Portal: por pagar sale de la contabilidad (FC 9 por 300)', ab.some(d => d.tipo === 'Pasivo' && Math.round(d.saldo) === -300));
+  }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

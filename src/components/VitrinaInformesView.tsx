@@ -45,11 +45,14 @@ function Contenido({ r }: { r: ResultadoVitrina }) {
         <table className="w-full text-xs">
           <thead><tr className="text-[10px] uppercase text-slate-500 border-b border-slate-200">{r.columnas.map((c, i) => <th key={i} className={`py-1 ${i ? 'text-right' : 'text-left'}`}>{c}</th>)}</tr></thead>
           <tbody>
-            {r.filas.map((f, i) => (
-              <tr key={i} className="border-b border-slate-100">
-                {f.map((v, j) => <td key={j} className={`py-1 ${j ? 'text-right tabular-nums' : 'truncate max-w-[220px]'}`}>{typeof v === 'number' ? pesos(v) : v}</td>)}
-              </tr>
-            ))}
+            {r.filas.map((f, i) => {
+              const est = r.estilos?.[i];
+              return (
+                <tr key={i} className={`border-b border-slate-100 ${est === 'titulo' ? 'font-bold bg-slate-50' : est === 'subtotal' ? 'font-bold border-t border-slate-300' : ''}`}>
+                  {f.map((v, j) => <td key={j} className={`py-1 ${j ? 'text-right tabular-nums' : `truncate max-w-[260px] ${est === 'cuenta' ? 'pl-3 text-slate-600' : ''}`}`} title={j ? undefined : String(v)}>{typeof v === 'number' ? pesos(v) : v}</td>)}
+                </tr>
+              );
+            })}
           </tbody>
           {r.total !== undefined && <tfoot><tr className="font-bold"><td className="py-1">Total</td><td className="py-1 text-right tabular-nums">{pesos(r.total)}</td>{r.columnas.length > 2 && <td />}</tr></tfoot>}
         </table>

@@ -1,5 +1,7 @@
 import ResumenVentasMensual from './ResumenVentasMensual';
 import { formatearRut } from '../utils/rutFormato';
+import { signoDoc } from '../utils/resumenPorRut';
+import { documentosAbiertos } from '../utils/observerReports';
 import React, { useState, useMemo } from 'react';
 import {
   Company,
@@ -97,6 +99,8 @@ export default function ClientExecutiveManagementView({
     return vouchers.filter(v => v.status !== 'Anulado' && v.period === selectedPeriod);
   }, [vouchers, selectedPeriod]);
 
+  const tipoDe = (d: any) => d.tipoRegistro || d.tipoOperacion;
+
   // Filter RCV documents for selected period
   const periodRcvDocs = useMemo(() => {
     return rcvDocuments.filter(d => d.period === selectedPeriod && d.estado !== 'Anulado');
@@ -104,10 +108,11 @@ export default function ClientExecutiveManagementView({
 
   // 1. GESTION DE VENTAS DEL PERIODO
   const salesMetrics = useMemo(() => {
-    const salesDocs = periodRcvDocs.filter(d => d.tipoOperacion === 'Venta');
-    const totalNeto = salesDocs.reduce((sum, d) => sum + (d.montoNeto || 0), 0);
-    const totalIva = salesDocs.reduce((sum, d) => sum + (d.montoIva || 0), 0);
-    const totalVentas = salesDocs.reduce((sum, d) => sum + (d.montoTotal || 0), 0);
+    // El RCV guarda el tipo en tipoRegistro (Venta / Compra / Honorarios); las notas de crédito restan
+    const salesDocs = periodRcvDocs.filter(d => tipoDe(d) === 'Venta');
+    const totalNeto = salesDocs.reduce((sum, d) => sum + signoDoc(d.tipoDoc) * ((d.montoNeto || 0) + (d.montoExento || 0)), 0);
+    const totalIva = salesDocs.reduce((sum, d) => sum + signoDoc(d.tipoDoc) * (d.montoIva || 0), 0);
+    const totalVentas = salesDocs.reduce((sum, d) => sum + signoDoc(d.tipoDoc) * (d.montoTotal || 0), 0);
     const count = salesDocs.length;
 
     // Top Clientes
@@ -123,7 +128,7 @@ export default function ClientExecutiveManagementView({
         });
       }
       const entry = clientMap.get(key)!;
-      entry.total += d.montoTotal || 0;
+      entry.total += signoDoc(d.tipoDoc) * (d.montoTotal || 0);
       entry.count += 1;
     });
 
@@ -134,10 +139,10 @@ export default function ClientExecutiveManagementView({
 
   // 2. GESTION DE GASTOS Y COMPRAS DEL PERIODO
   const expenseMetrics = useMemo(() => {
-    const purchaseDocs = periodRcvDocs.filter(d => d.tipoOperacion === 'Compra');
-    const totalNeto = purchaseDocs.reduce((sum, d) => sum + (d.montoNeto || 0), 0);
-    const totalIva = purchaseDocs.reduce((sum, d) => sum + (d.montoIva || 0), 0);
-    const totalCompras = purchaseDocs.reduce((sum, d) => sum + (d.montoTotal || 0), 0);
+    const purchaseDocs = periodRcvDocs.filter(d => tipoDe(d) === 'Compra' || tipoDe(d) === 'Honorarios');
+    const totalNeto = purchaseDocs.reduce((sum, d) => sum + signoDoc(d.tipoDoc) * ((d.montoNeto || 0) + (d.montoExento || 0)), 0);
+    const totalIva = purchaseDocs.reduce((sum, d) => sum + signoDoc(d.tipoDoc) * (d.montoIva || 0), 0);
+    const totalCompras = purchaseDocs.reduce((sum, d) => sum + signoDoc(d.tipoDoc) * (d.montoTotal || 0), 0);
     const count = purchaseDocs.length;
 
     // Top Proveedores
@@ -153,7 +158,7 @@ export default function ClientExecutiveManagementView({
         });
       }
       const entry = provMap.get(key)!;
-      entry.total += d.montoTotal || 0;
+      entry.total += signoDoc(d.tipoDoc) * (d.montoTotal || 0);
       entry.count += 1;
     });
 
@@ -164,12 +169,14 @@ export default function ClientExecutiveManagementView({
 
   // 3. CUENTAS POR COBRAR (CxC) Y CUENTAS POR PAGAR (CxP)
   const treasuryMetrics = useMemo(() => {
-    const pendingCustomers = periodRcvDocs.filter(d => d.tipoOperacion === 'Venta' && d.estadoCobranza !== 'Cobrado');
-    const totalCxC = pendingCustomers.reduce((sum, d) => sum + (d.saldoPendiente || d.montoTotal || 0), 0);
-
-    const pendingSuppliers = periodRcvDocs.filter(d => d.tipoOperacion === 'Compra' && d.estadoPago !== 'Pagado');
-    const totalCxP = pendingSuppliers.reduce((sum, d) => sum + (d.saldoPendiente || d.montoTotal || 0), 0);
-
+    // Lo que se debe sale de la CONTABILIDAD (documentos abiertos al cierre del período), no de marcas del RCV
+    const [ay, am] = selectedPeriod.split('-').map(Number);
+    const finMes = ay && am ? new Date(Date.UTC(ay, am, 0)).toISOString().slice(0, 10) : '9999-12-31';
+    const abiertos = documentosAbiertos(vouchers, accounts, finMes);
+    const pendingCustomers = abiertos.filter(d => d.tipo === 'Activo' && d.saldo > 0.5).sort((a, b) => b.saldo - a.saldo);
+    const pendingSuppliers = abiertos.filter(d => d.tipo === 'Pasivo' && d.saldo < -0.5).map(d => ({ ...d, saldo: -d.saldo })).sort((a, b) => b.saldo - a.saldo);
+    const totalCxC = Math.round(pendingCustomers.reduce((t, d) => t + d.saldo, 0));
+    const totalCxP = Math.round(pendingSuppliers.reduce((t, d) => t + d.saldo, 0));
     return {
       totalCxC,
       countCxC: pendingCustomers.length,
@@ -178,7 +185,7 @@ export default function ClientExecutiveManagementView({
       countCxP: pendingSuppliers.length,
       pendingSuppliers
     };
-  }, [periodRcvDocs]);
+  }, [vouchers, accounts, selectedPeriod]);
 
   // 4. RESUMEN DE CONCILIACION BANCARIA (Cuadratura y Movimientos Pendientes)
   const bankMetrics = useMemo(() => {
@@ -793,28 +800,28 @@ export default function ClientExecutiveManagementView({
                 <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
                   <tr>
                     <th className="p-2.5 font-bold">Fecha</th>
-                    <th className="p-2.5 font-bold">Folio</th>
+                    <th className="p-2.5 font-bold">Documento</th>
                     <th className="p-2.5 font-bold">RUT Cliente</th>
                     <th className="p-2.5 font-bold">Razón Social Cliente</th>
-                    <th className="p-2.5 font-bold text-right">Monto Total ($)</th>
+                    <th className="p-2.5 font-bold">Cuenta</th>
                     <th className="p-2.5 font-bold text-right">Saldo Pendiente ($)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {treasuryMetrics.pendingCustomers.map((doc, idx) => (
                     <tr key={idx} className="hover:bg-slate-50">
-                      <td className="p-2.5 text-slate-600 font-mono">{doc.fechaEmision}</td>
-                      <td className="p-2.5 font-mono font-bold text-slate-900">{doc.folio}</td>
-                      <td className="p-2.5 font-mono text-slate-700">{formatearRut(doc.rutReceptor)}</td>
-                      <td className="p-2.5 font-semibold text-slate-900">{doc.razonSocialReceptor}</td>
-                      <td className="p-2.5 text-right font-mono text-slate-600">${(doc.montoTotal || 0).toLocaleString('es-CL')}</td>
-                      <td className="p-2.5 text-right font-mono font-black text-amber-800">${(doc.saldoPendiente || doc.montoTotal || 0).toLocaleString('es-CL')}</td>
+                      <td className="p-2.5 text-slate-600 font-mono">{String(doc.fecha || '').slice(0, 10).split('-').reverse().join('/')}</td>
+                      <td className="p-2.5 font-mono font-bold text-slate-900">{doc.documento}</td>
+                      <td className="p-2.5 font-mono text-slate-700">{doc.rut ? formatearRut(doc.rut) : '—'}</td>
+                      <td className="p-2.5 font-semibold text-slate-900">{doc.nombre}</td>
+                      <td className="p-2.5 text-slate-600">{doc.accountCode} {doc.accountName}</td>
+                      <td className="p-2.5 text-right font-mono font-black text-amber-800">${Math.round(doc.saldo).toLocaleString('es-CL')}</td>
                     </tr>
                   ))}
                   {treasuryMetrics.pendingCustomers.length === 0 && (
                     <tr>
                       <td colSpan={6} className="p-8 text-center text-xs text-slate-500 italic">
-                        ¡Excelente! No hay cuentas pendientes por cobrar en este período.
+                        No hay documentos por cobrar abiertos en la contabilidad al cierre del período.
                       </td>
                     </tr>
                   )}
@@ -844,28 +851,28 @@ export default function ClientExecutiveManagementView({
                 <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
                   <tr>
                     <th className="p-2.5 font-bold">Fecha</th>
-                    <th className="p-2.5 font-bold">Folio</th>
+                    <th className="p-2.5 font-bold">Documento</th>
                     <th className="p-2.5 font-bold">RUT Proveedor</th>
                     <th className="p-2.5 font-bold">Razón Social Proveedor</th>
-                    <th className="p-2.5 font-bold text-right">Monto Total ($)</th>
+                    <th className="p-2.5 font-bold">Cuenta</th>
                     <th className="p-2.5 font-bold text-right">Saldo Pendiente ($)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {treasuryMetrics.pendingSuppliers.map((doc, idx) => (
                     <tr key={idx} className="hover:bg-slate-50">
-                      <td className="p-2.5 text-slate-600 font-mono">{doc.fechaEmision}</td>
-                      <td className="p-2.5 font-mono font-bold text-slate-900">{doc.folio}</td>
-                      <td className="p-2.5 font-mono text-slate-700">{formatearRut(doc.rutEmisor)}</td>
-                      <td className="p-2.5 font-semibold text-slate-900">{doc.razonSocialEmisor}</td>
-                      <td className="p-2.5 text-right font-mono text-slate-600">${(doc.montoTotal || 0).toLocaleString('es-CL')}</td>
-                      <td className="p-2.5 text-right font-mono font-black text-purple-800">${(doc.saldoPendiente || doc.montoTotal || 0).toLocaleString('es-CL')}</td>
+                      <td className="p-2.5 text-slate-600 font-mono">{String(doc.fecha || '').slice(0, 10).split('-').reverse().join('/')}</td>
+                      <td className="p-2.5 font-mono font-bold text-slate-900">{doc.documento}</td>
+                      <td className="p-2.5 font-mono text-slate-700">{doc.rut ? formatearRut(doc.rut) : '—'}</td>
+                      <td className="p-2.5 font-semibold text-slate-900">{doc.nombre}</td>
+                      <td className="p-2.5 text-slate-600">{doc.accountCode} {doc.accountName}</td>
+                      <td className="p-2.5 text-right font-mono font-black text-purple-800">${Math.round(doc.saldo).toLocaleString('es-CL')}</td>
                     </tr>
                   ))}
                   {treasuryMetrics.pendingSuppliers.length === 0 && (
                     <tr>
                       <td colSpan={6} className="p-8 text-center text-xs text-slate-500 italic">
-                        No hay compromisos pendientes de pago en este período.
+                        No hay documentos por pagar abiertos en la contabilidad al cierre del período.
                       </td>
                     </tr>
                   )}

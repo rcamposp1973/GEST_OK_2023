@@ -10,7 +10,7 @@
  */
 import { ChartOfAccount, Voucher, RCVDocument, Auxiliary } from '../types';
 import { KPI_CATALOGO, KpiDef, KpiFigures, KpiUnit, calcularFiguras, semaforo, Semaforo, formatKpi, KpiInputs } from './kpiEngine';
-import { getNaturaleza, getRubroER, getRubroESF, RubroERId } from './ifrsClassification';
+import { getNaturaleza, getRubroER, getRubroESF, RubroERId, RUBROS_ER } from './ifrsClassification';
 import { saldosPorContraparte, vencimientos } from './observerReports';
 import { REGIONES_LRE } from './lre';
 
@@ -24,7 +24,7 @@ export const AREAS_VITRINA: AreaVitrina[] = ['Estados financieros', 'Ingresos', 
 export type ResultadoVitrina =
   | { tipo: 'numero'; valor: number | null; texto: string; semaforo: Semaforo; unidad: KpiUnit }
   | { tipo: 'serie'; estilo: 'barras' | 'linea'; etiquetas: string[]; series: { nombre: string; valores: number[] }[] }
-  | { tipo: 'tabla'; columnas: string[]; filas: (string | number)[][]; total?: number }
+  | { tipo: 'tabla'; columnas: string[]; filas: (string | number)[][]; total?: number; estilos?: ('titulo' | 'cuenta' | 'subtotal')[] }
   | { tipo: 'mapa'; regiones: { nombre: string; valor: number }[]; sinRegion: number; clientesSinRegion: number }
   | { tipo: 'sinDatos'; motivo: string };
 
@@ -91,6 +91,54 @@ export function mensualPorRubroER(vouchers: Voucher[], accounts: ChartOfAccount[
     });
   });
   return out;
+}
+
+/**
+ * Estado de resultados aperturado por cuenta: cada rubro IFRS con sus cuentas, el mes de corte y el acumulado del año.
+ * Ingresos en positivo y costos/gastos en negativo, con ganancia bruta, resultado operacional y resultado del ejercicio.
+ */
+export function resultadosPorCuenta(vouchers: Voucher[], accounts: ChartOfAccount[], year: number, mes: number): ResultadoVitrina {
+  const find = indice(accounts);
+  const porCuenta = new Map<string, { acc: ChartOfAccount; mes: number; acum: number }>();
+  vigentes(vouchers).forEach(v => {
+    if (parseInt(v.date!.slice(0, 4), 10) !== year) return;
+    const m = parseInt(v.date!.slice(5, 7), 10);
+    if (m > mes) return;
+    (v.lines || []).forEach(l => {
+      const acc = find(l); if (!acc) return;
+      const nat = getNaturaleza(acc);
+      if (nat !== 'INGRESO' && nat !== 'GASTO') return;
+      const d = Number(l.debit) || 0, c = Number(l.credit) || 0;
+      const x = porCuenta.get(acc.id) || { acc, mes: 0, acum: 0 };
+      const monto = c - d; // + ingreso, − gasto (signo del resultado)
+      x.acum += monto; if (m === mes) x.mes += monto;
+      porCuenta.set(acc.id, x);
+    });
+  });
+  if (!porCuenta.size) return { tipo: 'sinDatos', motivo: 'No hay movimientos de resultado en el año hasta el corte.' };
+  const filas: (string | number)[][] = [];
+  const estilos: ('titulo' | 'cuenta' | 'subtotal')[] = [];
+  const tot: Record<string, { mes: number; acum: number }> = {};
+  const acumular = (ids: RubroERId[]) => ids.reduce((t, id) => ({ mes: t.mes + (tot[id]?.mes || 0), acum: t.acum + (tot[id]?.acum || 0) }), { mes: 0, acum: 0 });
+  const sub = (nombre: string, ids: RubroERId[]) => { const t = acumular(ids); filas.push([nombre, r0(t.mes), r0(t.acum)]); estilos.push('subtotal'); };
+  const rubro = (id: RubroERId) => {
+    const cuentas = [...porCuenta.values()].filter(x => getRubroER(x.acc) === id && (Math.round(x.acum) || Math.round(x.mes))).sort((a, b) => a.acc.code.localeCompare(b.acc.code));
+    const t = cuentas.reduce((s, x) => ({ mes: s.mes + x.mes, acum: s.acum + x.acum }), { mes: 0, acum: 0 });
+    tot[id] = t;
+    if (!cuentas.length) return;
+    filas.push([RUBROS_ER.find(x => x.id === id)?.name || id, r0(t.mes), r0(t.acum)]); estilos.push('titulo');
+    cuentas.forEach(x => { filas.push([`${x.acc.code} ${x.acc.name}`, r0(x.mes), r0(x.acum)]); estilos.push('cuenta'); });
+  };
+  rubro('INGRESOS_ORD'); rubro('COSTO_VENTAS');
+  sub('Ganancia bruta', ['INGRESOS_ORD', 'COSTO_VENTAS']);
+  rubro('GASTO_PERSONAL'); rubro('GASTO_ADM'); rubro('DEPRECIACION');
+  sub('Resultado operacional', ['INGRESOS_ORD', 'COSTO_VENTAS', 'GASTO_PERSONAL', 'GASTO_ADM', 'DEPRECIACION']);
+  rubro('OTROS_ING'); rubro('OTROS_GASTOS'); rubro('ING_FIN'); rubro('COSTO_FIN');
+  sub('Resultado antes de impuesto', ['INGRESOS_ORD', 'COSTO_VENTAS', 'GASTO_PERSONAL', 'GASTO_ADM', 'DEPRECIACION', 'OTROS_ING', 'OTROS_GASTOS', 'ING_FIN', 'COSTO_FIN']);
+  rubro('IMPUESTO');
+  sub('Resultado del ejercicio', ['INGRESOS_ORD', 'COSTO_VENTAS', 'GASTO_PERSONAL', 'GASTO_ADM', 'DEPRECIACION', 'OTROS_ING', 'OTROS_GASTOS', 'ING_FIN', 'COSTO_FIN', 'IMPUESTO']);
+  const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+  return { tipo: 'tabla', columnas: ['Concepto', MESES[mes - 1] || 'Mes', 'Acumulado'], filas, estilos };
 }
 
 function serieMeses(c: ContextoCalculo, series: { nombre: string; valores: number[] }[], estilo: 'barras' | 'linea' = 'barras'): ResultadoVitrina {
@@ -205,8 +253,8 @@ const INFORMES_PROPIOS: InformeVitrina[] = [
     descripcion: 'Activos, pasivos y patrimonio por rubro IFRS a la fecha de corte.',
     calcular: c => { const f = c.figuras(); return { tipo: 'tabla', columnas: ['Rubro', 'Monto'], filas: [['Activo corriente', r0(f.activoCorriente)], ['Activo no corriente', r0(f.activoNoCorriente)], ['Total activos', r0(f.activoTotal)], ['Pasivo corriente', r0(f.pasivoCorriente)], ['Pasivo no corriente', r0(f.pasivoNoCorriente)], ['Patrimonio (incluye resultado)', r0(f.patrimonio)]] }; } },
   { id: 'ef:resultados', nombre: 'Estado de resultados', area: 'Estados financieros', formato: 'Tabla', modulo: 'estadoResultados',
-    descripcion: 'Ingresos, costos, gastos y resultado del año hasta el mes de corte.',
-    calcular: c => { const f = c.figuras(); return { tipo: 'tabla', columnas: ['Concepto', 'Monto'], filas: [['Ingresos de actividades ordinarias', r0(f.ingresos)], ['Costo de ventas', -r0(f.costoVentas)], ['Ganancia bruta', r0(f.margenBruto)], ['Gastos de personal', -r0(f.gastoPersonal)], ['Gastos de administración', -r0(f.gastoAdm)], ['Depreciación', -r0(f.depreciacion)], ['Resultado operacional', r0(f.ebit)], ['Resultado del ejercicio', r0(f.resultado)]] }; } },
+    descripcion: 'Aperturado por cuenta: cada rubro con sus cuentas, el mes de corte y el acumulado del año.',
+    calcular: c => resultadosPorCuenta(c.vouchers, c.accounts, c.year, c.mes) },
   { id: 'ef:resultado_mensual', nombre: 'Resultado mes a mes', area: 'Estados financieros', formato: 'Gráfico', modulo: 'estadoResultados',
     descripcion: 'Utilidad o pérdida de cada mes del año.',
     calcular: c => { const r = c.mensualER(); const ing = suma(r.INGRESOS_ORD, r.ING_FIN, r.OTROS_ING); const gas = suma(r.COSTO_VENTAS, r.GASTO_PERSONAL, r.GASTO_ADM, r.DEPRECIACION, r.COSTO_FIN, r.OTROS_GASTOS, r.IMPUESTO); return serieMeses(c, [{ nombre: 'Resultado', valores: ing.map((v, i) => v - gas[i]) }]); } },

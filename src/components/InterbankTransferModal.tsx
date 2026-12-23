@@ -712,7 +712,7 @@ export default function InterbankTransferModal({
           <div className="text-slate-500 flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
             <span>
-              La contabilización es atómica y los saldos de cartola se actualizan de forma inmediata en Firestore.
+              La contabilización es atómica y los saldos de cartola se actualizan de forma inmediata.
             </span>
           </div>
 

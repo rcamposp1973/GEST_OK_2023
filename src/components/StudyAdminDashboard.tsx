@@ -909,6 +909,8 @@ export default function StudyAdminDashboard({
           bankReconciliations={observerBankRecs}
           fiscalYears={observerFiscalYears}
           auxiliaries={[]}
+          nombreUsuario={currentUserObj?.name || currentUserEmail || ''}
+          nombreEstudio={studyData?.name || ''}
           onBack={() => handleSelectCompany(null)}
         />
       );
@@ -966,18 +968,24 @@ export default function StudyAdminDashboard({
               <span className="text-[10px] px-2 py-0.5 rounded font-mono font-semibold bg-slate-100 text-slate-700 border border-slate-200">
                 {isAnalyst ? 'Analista' : isObserver ? 'Cliente Observador' : isAccountant ? 'Contador' : isSuperUser ? 'Super Admin (Lectura)' : 'Administración Estudio'}
               </span>
-              <span className={`text-[10px] font-medium px-2 py-0.5 rounded font-mono flex items-center gap-1 border ${
+              {!isObserver && <span className={`text-[10px] font-medium px-2 py-0.5 rounded font-mono flex items-center gap-1 border ${
                 formatInfo.isAgentic
                   ? 'bg-slate-900 text-white border-slate-800'
                   : 'bg-slate-50 text-slate-700 border-slate-200'
               }`}>
                 {formatInfo.isAgentic && <Sparkles className="w-2.5 h-2.5 text-amber-300" />}
                 <span>{formatInfo.badgeTitle}</span>
-              </span>
+              </span>}
             </div>
             <h2 className="text-xs font-semibold text-slate-600 mt-0.5">
               {isRestrictedWorker ? 'Mis Empresas Asignadas' : 'Panel de Gestión y Operación Contable'}
             </h2>
+            {isObserver ? (
+              <p className="text-slate-500 text-[11px] mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                <span>Usuario: <strong className="text-slate-800">{currentUserObj?.name || currentUserEmail || '—'}</strong></span>
+                <span>Estudio contable: <strong className="text-slate-800">{studyData?.name || '—'}</strong></span>
+              </p>
+            ) : (
             <p className="text-slate-400 text-[11px] mt-0.5 flex items-center gap-1.5">
               <span>Estudio ID:</span>
               <span className="font-mono bg-slate-50 px-1.5 py-0.2 rounded text-slate-700 border border-slate-200 font-medium">{studyId}</span>
@@ -988,6 +996,7 @@ export default function StudyAdminDashboard({
                 </>
               )}
             </p>
+            )}
           </div>
         </div>
 

@@ -522,7 +522,7 @@ export default function AuditLogsViewer({ studies = [], restrictedStudyId }: Aud
         {loading ? (
           <div className="p-12 text-center space-y-3">
             <div className="w-7 h-7 border-3 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto"></div>
-            <p className="text-xs font-medium text-slate-600">Cargando eventos de auditoría desde Firestore...</p>
+            <p className="text-xs font-medium text-slate-600">Cargando eventos de auditoría...</p>
           </div>
         ) : filteredLogs.length === 0 ? (
           <div className="p-12 text-center space-y-2">

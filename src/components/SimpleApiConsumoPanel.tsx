@@ -44,7 +44,7 @@ export default function SimpleApiConsumoPanel() {
         setEstudios(nombres);
       } catch (e: any) {
         setError(e?.code === 'permission-denied'
-          ? 'Sin permiso para leer el consumo. Falta publicar las reglas nuevas de Firebase (firestore.rules).'
+          ? 'Sin permiso para leer el consumo. Falta publicar las reglas de seguridad nuevas de la base de datos.'
           : `No se pudo leer el consumo: ${e?.message || e}`);
       } finally { setCargando(false); }
     })();

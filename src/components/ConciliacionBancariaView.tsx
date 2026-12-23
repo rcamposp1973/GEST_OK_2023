@@ -4309,7 +4309,7 @@ export default function ConciliacionBancariaView({
             `• ${totalAddedAll} nuevos movimientos incorporados a la cartola.\n` +
             (totalDuplicatesAll > 0 ? `• ${totalDuplicatesAll} movimientos duplicados omitidos.\n` : '') +
             `• Movimientos fusionados y ordenados por fecha cronológica.${summaryPeriodsText}\n` +
-            `• Guardado y respaldado automáticamente en Firestore.`
+            `• Guardado y respaldado automáticamente.`
           );
         }}
       />

@@ -220,7 +220,7 @@ export default function VitrinaInformesView({ company, vouchers, accounts, rcvDo
             const r = calcularInforme(i, ctx);
             const ancho = r.tipo === 'tabla' && r.columnas.length > 6 ? 'md:col-span-2 xl:col-span-3' : (r.tipo === 'serie' || r.tipo === 'mapa') ? 'md:col-span-2 xl:col-span-1' : '';
             return (
-              <div key={i.id} className={`bg-white border border-slate-200 rounded-xl p-3 flex flex-col ${ancho}`}>
+              <div key={i.id} data-informe={i.nombre} className={`bg-white border border-slate-200 rounded-xl p-3 flex flex-col break-inside-avoid ${ancho}`}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-[10px] font-semibold text-slate-400">{i.area}</p>

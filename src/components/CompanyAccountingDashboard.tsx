@@ -2912,6 +2912,8 @@ export default function CompanyAccountingDashboard({
       let duplicateCount = 0;
       let impuestosCompletadosApi = 0;
       let newAuxCount = 0;
+      const nuevosAuxPorTipo = { Proveedores: 0, Clientes: 0, Honorarios: 0 };
+      const nuevosDocsPorTipo = { Compras: 0, Ventas: 0, Honorarios: 0 };
 
       const userUid = auth.currentUser?.uid || 'import-api-sii';
       const userEmail = auth.currentUser?.email || '';
@@ -3015,6 +3017,7 @@ export default function CompanyAccountingDashboard({
             const auxRef = await asegurarEnMaestro({ studyId, companyId: company.id }, newAuxData as any);
             currentAuxs.push({ id: auxRef.id, ...newAuxData });
             newAuxCount++;
+            nuevosAuxPorTipo[tipoReg === 'Honorarios' ? 'Honorarios' : isVenta ? 'Clientes' : 'Proveedores']++;
           } else if (existingAux.role !== targetRole && existingAux.role !== 'Ambos') {
             await setDoc(doc(companyRef, 'auxiliaries', existingAux.id), {
               role: 'Ambos',
@@ -3074,6 +3077,7 @@ export default function CompanyAccountingDashboard({
         await addDoc(collection(companyRef, 'rcvDocuments'), safeCleanRcv);
         existingKeys.add(key);
         loadedCount++;
+        nuevosDocsPorTipo[tipoReg === 'Honorarios' ? 'Honorarios' : isVenta ? 'Ventas' : 'Compras']++;
       }
 
       await fetchData();
@@ -3082,11 +3086,14 @@ export default function CompanyAccountingDashboard({
       descargarXmlEnSegundoPlano(fetchedDocs, selectedRcvPeriod);
 
       alert(
-        ` ¡Rescate RCV vía API SII Exitoso!\n\n` +
-        `• Período rescatado: ${selectedRcvPeriod}\n` +
-        `• Nuevos documentos guardados en Firestore: ${loadedCount}\n` +
+        `Rescate RCV + Honorarios exitoso\n\n` +
+        `• Período rescatado: ${selectedRcvPeriod.split('-').reverse().join('/')}\n` +
+        `• Nuevos documentos guardados: ${loadedCount} (Compras ${nuevosDocsPorTipo.Compras} · Ventas ${nuevosDocsPorTipo.Ventas} · Honorarios ${nuevosDocsPorTipo.Honorarios})\n` +
         (boletasPisadasCount > 0 ? `• Boletas de descarga anterior pisadas y actualizadas: ${boletasPisadasCount} (se reemplazaron por el nuevo resumen oficial acumulado)\n` : '') +
-        `• Nuevos auxiliares (Proveedores/Clientes) creados en el Maestro: ${newAuxCount}\n` +
+        `• Nuevos auxiliares: ${newAuxCount}\n` +
+        `   – Proveedores: ${nuevosAuxPorTipo.Proveedores}\n` +
+        `   – Clientes: ${nuevosAuxPorTipo.Clientes}\n` +
+        `   – Honorarios: ${nuevosAuxPorTipo.Honorarios}\n` +
         `• Duplicados ya existentes omitidos: ${duplicateCount}\n` +
         (impuestosCompletadosApi > 0 ? `• Documentos ya cargados a los que se agregó el detalle de otros impuestos: ${impuestosCompletadosApi}\n` : '') +
         (data.message ? `\nDetalle: ${data.message}\n` : '') +
@@ -3095,7 +3102,7 @@ export default function CompanyAccountingDashboard({
 
     } catch (err: any) {
       console.error('Error al rescatar RCV vía API:', err);
-      alert(`Ocurrió un error al intentar rescatar datos desde la API SII: ${err.message || String(err)}`);
+      alert(`No se pudo rescatar el RCV + Honorarios desde el SII: ${err.message || String(err)}`);
     } finally {
       setIsRescatandoRcvApi(false);
     }
@@ -6475,7 +6482,7 @@ export default function CompanyAccountingDashboard({
             <svg className="w-5 h-5 text-rose-600 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
-            <span>Error de sincronización con Firestore: {fetchError}</span>
+            <span>No se pudieron cargar los datos: {fetchError}</span>
           </div>
           <button
             onClick={fetchData}

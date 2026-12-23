@@ -432,6 +432,12 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 ## 1.78.3 — 23/12/2026
 - Vitrina: el estado de resultados muestra los 12 meses (enero a diciembre, hasta el mes de corte) y el total, aperturado por cuenta, a todo el ancho.
 
+## 1.79.0 — 23/12/2026 (limpiezas)
+- Rescate RCV: el mensaje dice "Rescate RCV + Honorarios exitoso", muestra los nuevos documentos por Compras, Ventas y Honorarios, y los nuevos auxiliares por Proveedores, Clientes y Honorarios. Sin "vía API".
+- Se quitó toda mención a "Firestore" en pantallas y mensajes.
+- Observador: arriba dice "Usuario" y "Estudio contable" con los datos reales; ya no ve el ID del estudio, el plan ni la versión. En el portal de la empresa también aparecen usuario y estudio, y el giro solo si la empresa lo tiene.
+- Portal observador: botones "Imprimir / PDF" (lo que se ve en la pestaña, en hoja horizontal) y "Excel" (todas las tablas de la pestaña, una hoja por informe).
+
 ---
 
 ## 1.42.2 — 2026-12-05

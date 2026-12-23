@@ -2,7 +2,9 @@ import ResumenVentasMensual from './ResumenVentasMensual';
 import { formatearRut } from '../utils/rutFormato';
 import { signoDoc } from '../utils/resumenPorRut';
 import { documentosAbiertos } from '../utils/observerReports';
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
+import * as XLSX from 'xlsx';
+import { triggerIframePrint } from '../utils/printUtils';
 import {
   Company,
   Voucher,
@@ -49,6 +51,8 @@ interface ClientExecutiveManagementViewProps {
   bankReconciliations?: BankReconciliation[];
   fiscalYears?: FiscalPeriodYear[];
   auxiliaries?: Auxiliary[];
+  nombreUsuario?: string;
+  nombreEstudio?: string;
   onBack?: () => void;
 }
 
@@ -61,6 +65,8 @@ export default function ClientExecutiveManagementView({
   bankReconciliations = [],
   fiscalYears = [],
   auxiliaries = [],
+  nombreUsuario = '',
+  nombreEstudio = '',
   onBack
 }: ClientExecutiveManagementViewProps) {
   // Period filter: Default to current or latest period
@@ -100,6 +106,39 @@ export default function ClientExecutiveManagementView({
   }, [vouchers, selectedPeriod]);
 
   const tipoDe = (d: any) => d.tipoRegistro || d.tipoOperacion;
+
+  // Imprimir / descargar lo que se ve en la pestaña activa
+  const contenidoRef = useRef<HTMLDivElement>(null);
+  const NOMBRES_PESTANA: Record<string, string> = { VITRINA: 'Mis informes', RESUMEN: 'Panel general', LIBRO_BANCO: 'Libro banco', VENTAS: 'Ventas y clientes', GASTOS: 'Gastos y proveedores', CXC: 'Cuentas por cobrar', CXP: 'Cuentas por pagar', BANCOS: 'Conciliación bancaria', AUDITORIA: 'Auditoría de estados financieros', CUADERNOS: 'Cuadernos' };
+  const periodoTexto = () => selectedPeriod.split('-').reverse().join('/');
+  const imprimirInforme = () => {
+    const el = contenidoRef.current; if (!el) return;
+    const copia = el.cloneNode(true) as HTMLElement;
+    copia.querySelectorAll('button, select, input').forEach(n => n.remove());
+    triggerIframePrint({
+      title: `${company.name} - ${NOMBRES_PESTANA[activeTab] || ''} - ${periodoTexto()}`,
+      useAppStyles: true,
+      // horizontal y sin barras de desplazamiento: las tablas anchas (12 meses) salen completas
+      styles: '@page { size: letter landscape; margin: 8mm; } .overflow-x-auto, .overflow-y-auto { overflow: visible !important; max-height: none !important; } .sticky { position: static !important; } .break-inside-avoid { break-inside: avoid; }',
+      htmlContent: `<div style="margin-bottom:8px"><h2 style="font-size:16px;font-weight:800">${company.name}</h2>` +
+        `<p style="font-size:11px;color:#475569">RUT ${formatearRut(company.rut)} · ${NOMBRES_PESTANA[activeTab] || ''} · Período ${periodoTexto()}${nombreEstudio ? ` · Estudio contable: ${nombreEstudio}` : ''}</p></div>` + copia.innerHTML,
+    });
+  };
+  const descargarExcel = () => {
+    const el = contenidoRef.current; if (!el) return;
+    const tablas = Array.from(el.querySelectorAll('table'));
+    if (!tablas.length) { alert('Esta pestaña no tiene tablas para descargar. Usa "Imprimir / PDF".'); return; }
+    const wb = XLSX.utils.book_new();
+    const usados = new Set<string>();
+    tablas.forEach((t, i) => {
+      const card = t.closest('[data-informe]') as HTMLElement | null;
+      let nombre = (card?.dataset.informe || `${NOMBRES_PESTANA[activeTab] || 'Tabla'} ${i + 1}`).replace(/[\\/?*:[\]]/g, ' ').slice(0, 31);
+      while (usados.has(nombre)) nombre = `${nombre.slice(0, 27)} ${i + 1}`;
+      usados.add(nombre);
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.table_to_sheet(t, { raw: false }), nombre);
+    });
+    XLSX.writeFile(wb, `${(company.name || 'Empresa').replace(/[^\w]+/g, '_')}_${(NOMBRES_PESTANA[activeTab] || 'informe').replace(/\s+/g, '_')}_${selectedPeriod}.xlsx`);
+  };
 
   // Filter RCV documents for selected period
   const periodRcvDocs = useMemo(() => {
@@ -266,8 +305,14 @@ export default function ClientExecutiveManagementView({
             <span>{company.name}</span>
           </h2>
           <p className="text-xs text-slate-400 font-mono mt-0.5">
-            RUT: {formatearRut(company.rut)} | Giro: {company.giro || 'Comercio y Servicios'}
+            RUT: {formatearRut(company.rut)}{company.giro ? ` | Giro: ${company.giro}` : ''}
           </p>
+          {(nombreUsuario || nombreEstudio) && (
+            <p className="text-xs text-slate-300 mt-1 flex flex-wrap gap-x-4">
+              {nombreUsuario && <span>Usuario: <strong className="text-white">{nombreUsuario}</strong></span>}
+              {nombreEstudio && <span>Estudio contable: <strong className="text-white">{nombreEstudio}</strong></span>}
+            </p>
+          )}
         </div>
 
         {/* Period Selector and Back Button */}
@@ -285,6 +330,21 @@ export default function ClientExecutiveManagementView({
               ))}
             </select>
           </div>
+
+          <button
+            onClick={imprimirInforme}
+            title="Imprime lo que se ve en esta pestaña, o guárdalo como PDF desde la ventana de impresión"
+            className="bg-white/10 hover:bg-white/20 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl border border-white/10 transition-colors"
+          >
+            Imprimir / PDF
+          </button>
+          <button
+            onClick={descargarExcel}
+            title="Descarga las tablas de esta pestaña en Excel"
+            className="bg-white/10 hover:bg-white/20 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl border border-white/10 transition-colors"
+          >
+            Excel
+          </button>
 
           {onBack && (
             <button
@@ -424,6 +484,7 @@ export default function ClientExecutiveManagementView({
         </button>
       </div>
 
+      <div ref={contenidoRef}>
       {/* 1. RESUMEN EJECUTIVO (KPIs) */}
       {activeTab === 'VITRINA' && (
         <VitrinaInformesView
@@ -1018,6 +1079,7 @@ export default function ClientExecutiveManagementView({
           auxiliaries={auxiliaries}
         />
       )}
+      </div>
 
     </div>
 

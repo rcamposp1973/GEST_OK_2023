@@ -1926,6 +1926,14 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Portal: por cobrar sale de la contabilidad (FV 1 por 1.000)', ab.some(d => d.tipo === 'Activo' && Math.round(d.saldo) === 1000));
     ok('Portal: por pagar sale de la contabilidad (FC 9 por 300)', ab.some(d => d.tipo === 'Pasivo' && Math.round(d.saldo) === -300));
   }
+  {
+    const L = await import('../src/utils/limitesIndicadores');
+    ok('Indicadores: el 23/12/2026 la UF puede existir hasta el 09/01/2027', L.fechaMaximaIndicador('uf', '2026-12-23') === '2027-01-09');
+    ok('Indicadores: el 05/12/2026 la UF solo hasta el 09/12/2026', L.fechaMaximaIndicador('uf', '2026-12-05') === '2026-12-09');
+    ok('Indicadores: una UF del 10/04/2027 es imposible hoy', !L.esFechaPosible('uf', '2027-04-10', '2026-12-23'));
+    ok('Indicadores: dólar como máximo mañana', L.fechaMaximaIndicador('dolar', '2026-12-31') === '2027-01-01');
+    ok('Indicadores: UTM hasta el mes siguiente', L.fechaMaximaIndicador('utm', '2026-12-23') === '2027-01-01');
+  }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

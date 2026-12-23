@@ -424,6 +424,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Cuentas por cobrar y por pagar del portal salen de la contabilidad (documentos abiertos al cierre del mes), con su cuenta.
 - Vitrina: el estado de resultados viene aperturado por cuenta, con mes, acumulado y subtotales.
 
+## 1.78.2 — 23/12/2026
+- Indicadores UF/dólar: no se guarda ningún valor con fecha imposible (UF solo hasta el 9 del mes siguiente, dólar/euro hasta mañana, UTM hasta el mes siguiente, IPC a mes vencido). La sincronización corrige los que ya estaban guardados con fecha futura.
+- Monitor: muestra "UF publicada hasta" y "dólar al", y avisa si hay fechas imposibles.
+- Centro de indicadores: ya no se cae cuando un día no tiene dólar, euro o UTM (muestra —); sin valores de ejemplo inventados en el formulario manual; fechas dd/mm/aaaa.
+
 ---
 
 ## 1.42.2 — 2026-12-05

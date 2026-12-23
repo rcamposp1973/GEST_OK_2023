@@ -13,6 +13,7 @@ import JuniorAITrainingCenter from './JuniorAITrainingCenter';
 import RutMantenimientoCard from './RutMantenimientoCard';
 import ProtegerClavesSiiCard from './ProtegerClavesSiiCard';
 import { APP_VERSION_FULL } from '../constants/version';
+import { hoyChile, esFechaPosible } from '../utils/limitesIndicadores';
 
 /**
  * Panel de control del Super Administrador.
@@ -115,13 +116,26 @@ async function cargarPanel(): Promise<Panel> {
 
   // Indicadores UF / dólar: fecha del último publicado
   try {
-    const s = await getDocs(query(collection(db, 'globalExchangeRates'), orderBy(documentId(), 'desc'), limit(1)));
-    const d = s.docs[0];
-    if (!d) chequeos.push({ id: 'ind', nombre: 'Indicadores UF/dólar', estado: 'error', detalle: 'No hay valores publicados' });
+    // Últimos 60 registros: UF publicada hasta (puede ir hasta el 9 del mes siguiente) y último dólar observado.
+    // Un valor con fecha posterior a lo que la fuente puede haber publicado se informa como error.
+    const s = await getDocs(query(collection(db, 'globalExchangeRates'), orderBy(documentId(), 'desc'), limit(60)));
+    const hoy = hoyChile();
+    const filas = s.docs.map(x => ({ f: String((x.data() as any).date || x.id), ...(x.data() as any) }));
+    const dd = (f: string) => f.split('-').reverse().join('/');
+    const imposibles = filas.filter(r => (Number(r.uf) > 0 && !esFechaPosible('uf', r.f, hoy)) || (Number(r.dolar) > 0 && !esFechaPosible('dolar', r.f, hoy)));
+    const uf = filas.find(r => Number(r.uf) > 0 && esFechaPosible('uf', r.f, hoy));
+    const dol = filas.find(r => Number(r.dolar) > 0 && esFechaPosible('dolar', r.f, hoy));
+    if (!uf && !dol) chequeos.push({ id: 'ind', nombre: 'Indicadores UF/dólar', estado: 'error', detalle: 'No hay valores publicados' });
     else {
-      const fecha = ((d.data() as any).date || d.id) as string;
-      const dias = Math.floor((Date.now() - new Date(fecha + 'T12:00:00').getTime()) / 86400000);
-      chequeos.push({ id: 'ind', nombre: 'Indicadores UF/dólar', estado: dias > 4 ? 'error' : dias > 2 ? 'aviso' : 'ok', detalle: `Último valor: ${fecha}${dias > 0 ? ` (${dias} d atrás)` : ''}` });
+      const dias = dol ? Math.floor((new Date(hoy + 'T12:00:00').getTime() - new Date(dol.f + 'T12:00:00').getTime()) / 86400000) : 99;
+      const ufAtrasada = !uf || uf.f < hoy;
+      const estado = imposibles.length || ufAtrasada || dias > 4 ? 'error' : dias > 2 ? 'aviso' : 'ok';
+      const partes = [
+        uf ? `UF publicada hasta ${dd(uf.f)}` : 'sin UF publicada',
+        dol ? `dólar al ${dd(dol.f)}${dias > 0 ? ` (${dias} d atrás)` : ''}` : 'sin dólar publicado',
+      ];
+      if (imposibles.length) partes.push(`${imposibles.length} fecha(s) imposible(s), la última ${dd(imposibles[0].f)}: se corrigen en la próxima sincronización`);
+      chequeos.push({ id: 'ind', nombre: 'Indicadores UF/dólar', estado, detalle: partes.join(' · ') });
     }
   } catch { chequeos.push({ id: 'ind', nombre: 'Indicadores UF/dólar', estado: 'error', detalle: 'No se pudo leer' }); }
 

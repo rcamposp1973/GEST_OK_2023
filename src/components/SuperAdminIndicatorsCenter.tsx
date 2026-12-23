@@ -1,3 +1,4 @@
+import { hoyChile, fechaMaximaIndicador } from '../utils/limitesIndicadores';
 import React, { useState, useEffect } from 'react';
 import { InputNumeroEvento } from './ui/NumeroCL';
 import { db } from '../lib/firebase';
@@ -13,6 +14,9 @@ import { generateOfficialChileanIndicators, syncOnlineChileanIndicators } from '
 interface SuperAdminIndicatorsCenterProps {
   studies?: any[];
 }
+
+const valorIndicador = (v: unknown, dec: number) =>
+  typeof v === 'number' && v > 0 ? `$${v.toLocaleString('es-CL', { minimumFractionDigits: dec, maximumFractionDigits: dec })}` : '—';
 
 export const SuperAdminIndicatorsCenter: React.FC<SuperAdminIndicatorsCenterProps> = ({ studies = [] }) => {
   const [activeSubTab, setActiveSubTab] = useState<'previred' | 'currencies'>('previred');
@@ -128,12 +132,13 @@ export const SuperAdminIndicatorsCenter: React.FC<SuperAdminIndicatorsCenterProp
 
   // Formulario de edición rápida para una fecha
   const [selectedRateDate, setSelectedRateDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
-  const [rateUf, setRateUf] = useState<number>(40610.69);
-  const [rateDolar, setRateDolar] = useState<number>(942.50);
-  const [rateEuro, setRateEuro] = useState<number>(1025.30);
-  const [rateUtm, setRateUtm] = useState<number>(70588);
-  const [rateYen, setRateYen] = useState<number>(6.15);
-  const [rateIpc, setRateIpc] = useState<number>(0.3);
+  // Sin valores de ejemplo: se parte en 0 y se completa con "Cargar" desde lo publicado
+  const [rateUf, setRateUf] = useState<number>(0);
+  const [rateDolar, setRateDolar] = useState<number>(0);
+  const [rateEuro, setRateEuro] = useState<number>(0);
+  const [rateUtm, setRateUtm] = useState<number>(0);
+  const [rateYen, setRateYen] = useState<number>(0);
+  const [rateIpc, setRateIpc] = useState<number>(0);
 
   // Cargar tasas del año/mes seleccionado
   useEffect(() => {
@@ -146,7 +151,8 @@ export const SuperAdminIndicatorsCenter: React.FC<SuperAdminIndicatorsCenterProp
         let list = snap.docs.map(d => ({ id: d.id, ...d.data() } as ExchangeRate));
 
         const prefix = `${currencyYear}-${String(currencyMonth).padStart(2, '0')}`;
-        list = list.filter(r => r.date && r.date.startsWith(prefix));
+        const hoy = hoyChile();
+        list = list.filter(r => r.date && r.date.startsWith(prefix) && r.date <= fechaMaximaIndicador('uf', hoy));
 
         if (list.length === 0) {
           // Generar base oficial de banco central
@@ -810,24 +816,24 @@ export const SuperAdminIndicatorsCenter: React.FC<SuperAdminIndicatorsCenterProp
                 <tbody className="divide-y divide-slate-800/60 font-mono">
                   {currencyRates.slice(0, 15).map(r => (
                     <tr key={r.date} className="hover:bg-slate-850/60 transition-colors">
-                      <td className="py-2 px-3 font-bold text-white">{r.date}</td>
-                      <td className="py-2 px-3 text-right text-emerald-400">${r.uf.toLocaleString('es-CL', { minimumFractionDigits: 2 })}</td>
-                      <td className="py-2 px-3 text-right text-sky-400">${r.dolar.toLocaleString('es-CL', { minimumFractionDigits: 2 })}</td>
-                      <td className="py-2 px-3 text-right text-indigo-400">${r.euro.toLocaleString('es-CL', { minimumFractionDigits: 2 })}</td>
-                      <td className="py-2 px-3 text-right text-amber-400">${r.utm.toLocaleString('es-CL')}</td>
-                      <td className="py-2 px-3 text-right text-purple-400">${r.yen}</td>
-                      <td className="py-2 px-3 text-right text-rose-400">{r.ipc}%</td>
+                      <td className="py-2 px-3 font-bold text-white">{String(r.date).split('-').reverse().join('/')}</td>
+                      <td className="py-2 px-3 text-right text-emerald-400">{valorIndicador(r.uf, 2)}</td>
+                      <td className="py-2 px-3 text-right text-sky-400">{valorIndicador(r.dolar, 2)}</td>
+                      <td className="py-2 px-3 text-right text-indigo-400">{valorIndicador(r.euro, 2)}</td>
+                      <td className="py-2 px-3 text-right text-amber-400">{valorIndicador(r.utm, 0)}</td>
+                      <td className="py-2 px-3 text-right text-purple-400">{valorIndicador(r.yen, 2)}</td>
+                      <td className="py-2 px-3 text-right text-rose-400">{typeof r.ipc === 'number' ? `${r.ipc.toLocaleString('es-CL')}%` : '—'}</td>
                       <td className="py-2 px-3 text-center font-sans">
                         <button
                           type="button"
                           onClick={() => {
                             setSelectedRateDate(r.date);
-                            setRateUf(r.uf);
-                            setRateDolar(r.dolar);
-                            setRateEuro(r.euro);
-                            setRateUtm(r.utm);
-                            setRateYen(r.yen);
-                            setRateIpc(r.ipc);
+                            setRateUf(Number(r.uf) || 0);
+                            setRateDolar(Number(r.dolar) || 0);
+                            setRateEuro(Number(r.euro) || 0);
+                            setRateUtm(Number(r.utm) || 0);
+                            setRateYen(Number(r.yen) || 0);
+                            setRateIpc(Number(r.ipc) || 0);
                           }}
                           className="px-2 py-0.5 bg-slate-800 hover:bg-indigo-600 text-slate-300 hover:text-white rounded-md text-[11px] font-semibold transition-colors"
                         >

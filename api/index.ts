@@ -316,6 +316,22 @@ app.get("/api/health", (req, res) => {
 // Copia desde la fuente oficial (mindicador.cl, que replica Banco Central y SII) y publica en
 // Firestore `globalExchangeRates/{fecha}`, único lugar del que leen todas las pantallas.
 // No inventa valores: solo guarda lo que la fuente publica. Se limita a 1 ejecución cada 30 min.
+// Fecha máxima posible de cada indicador (igual que src/utils/limitesIndicadores.ts): nada con fecha imposible se guarda.
+function hoyChileSrv(): string {
+  const p = new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const v = (t: string) => p.find(x => x.type === t)?.value || '';
+  return `${v('year')}-${v('month')}-${v('day')}`;
+}
+function fechaMaximaIndicadorSrv(ind: string, hoy: string): string {
+  const [y, m, d] = hoy.split('-').map(Number);
+  const iso = (a: number, b: number, c: number) => new Date(Date.UTC(a, b - 1, c)).toISOString().slice(0, 10);
+  if (ind === 'uf') return d >= 9 ? iso(y, m + 1, 9) : iso(y, m, 9);
+  if (ind === 'dolar' || ind === 'euro' || ind === 'yen') return iso(y, m, d + 1);
+  if (ind === 'utm') return iso(y, m + 1, 1);
+  if (ind === 'ipc') return iso(y, m - 1, 1);
+  return hoy;
+}
+
 async function sincronizarIndicadoresOficiales(force = false) {
   const metaRef = adminDb.collection('systemMeta').doc('indicadores');
   const metaSnap = await metaRef.get();
@@ -402,7 +418,8 @@ async function sincronizarIndicadoresOficiales(force = false) {
       datos = await desdeMindicador(ind, yr); origen = 'mindicador';
     }
     if (!datos) { errores.push(`${ind}/${yr}: sin datos de ninguna fuente`); return false; }
-    for (const { f, v } of datos) { porFecha[f] = porFecha[f] || {}; porFecha[f][ind] = v; }
+    const maxF = fechaMaximaIndicadorSrv(ind, hoyChileSrv());
+    for (const { f, v } of datos) { if (f > maxF) continue; porFecha[f] = porFecha[f] || {}; porFecha[f][ind] = v; }
     return true;
   }
   for (const yr of years) {
@@ -429,8 +446,26 @@ async function sincronizarIndicadoresOficiales(force = false) {
     }
     await batch.commit();
   }
+  // Corrige lo ya guardado: quita valores con fecha imposible (posterior a lo que la fuente puede haber publicado)
+  let corregidos = 0;
+  try {
+    const hoyC = hoyChileSrv();
+    const futuros = await adminDb.collection('globalExchangeRates').where(FieldPath.documentId(), '>', hoyC).get();
+    const b = adminDb.batch();
+    const IND = ['uf', 'dolar', 'euro', 'utm', 'ipc', 'yen'];
+    for (const d of futuros.docs) {
+      const data: any = d.data();
+      const quitar = IND.filter(k => data[k] !== undefined && d.id > fechaMaximaIndicadorSrv(k, hoyC));
+      if (!quitar.length) continue;
+      const quedan = IND.filter(k => data[k] !== undefined && !quitar.includes(k));
+      if (!quedan.length) b.delete(d.ref);
+      else b.update(d.ref, Object.fromEntries(quitar.map(k => [k, FieldValue.delete()])));
+      corregidos++;
+    }
+    if (corregidos) await b.commit();
+  } catch (e: any) { errores.push('limpieza de fechas imposibles: ' + (e?.message || 'error')); }
   const ahora = new Date().toISOString();
-  await metaRef.set({ ultimoIntentoOk: ahora, ultimaActualizacion: ahora, registros: escritos, errores, aniosHistoricosListosV2: Array.from(new Set([...hechos, ...lote.filter(y => okAnio[y])])) }, { merge: true });
+  await metaRef.set({ fechasImposiblesCorregidas: corregidos, ultimoIntentoOk: ahora, ultimaActualizacion: ahora, registros: escritos, errores, aniosHistoricosListosV2: Array.from(new Set([...hechos, ...lote.filter(y => okAnio[y])])) }, { merge: true });
   return { ok: true, escritos, muestra: ['2026-11-03','2026-12-09','2026-11-01','2025-07-15','2026-01-01'].map(f => ({ f, ...porFecha[f] })), errores, aniosListos: Object.keys(okAnio).filter(y => okAnio[Number(y)]), ultimaActualizacion: ahora };
 }
 
@@ -1366,8 +1401,8 @@ async function evaluarAlertas(baseUrl?: string): Promise<{ alertas: string[]; re
   // 1) Indicadores UF/dólar al día (intenta sincronizar antes de avisar)
   try { await sincronizarIndicadoresOficiales(false); } catch { /* se evalúa con lo publicado */ }
   try {
-    const s = await adminDb.collection('globalExchangeRates').orderBy(FieldPath.documentId(), 'desc').limit(1).get();
-    const d = s.docs[0];
+    const s = await adminDb.collection('globalExchangeRates').where(FieldPath.documentId(), '<=', hoyChileSrv()).orderBy(FieldPath.documentId(), 'desc').limit(10).get();
+    const d = s.docs.find(x => Number((x.data() as any).dolar) > 0) || s.docs[0];
     if (!d) alertas.push('Indicadores UF/dólar: no hay valores publicados.');
     else {
       const fecha = String((d.data() as any).date || d.id);

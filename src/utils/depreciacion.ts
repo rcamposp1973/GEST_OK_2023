@@ -14,6 +14,7 @@
  * año); el reajuste se aplica al ejercicio que se calcula.
  */
 
+import { factorPorPuntos } from './ipcOficial';
 export type MetodoTributario = 'LINEAL' | 'ACELERADA_UN_TERCIO' | 'INSTANTANEA_PROPYME';
 export type CriterioLibros = 'FINANCIERO' | 'TRIBUTARIO';
 
@@ -35,6 +36,8 @@ export interface OpcionesDepreciacion {
   aplicaCM: boolean;
   /** IPC mensual oficial (%), por 'AAAA-MM'. Si está, el reajuste se calcula exacto por meses (Art. 41). */
   ipcMensual?: (periodo: string) => number | undefined;
+  /** Índice IPC en puntos, por 'AAAA-MM'. Si está, el factor es el del SII (variación entre puntos). */
+  ipcPuntos?: (periodo: string) => number | undefined;
 }
 
 /**
@@ -42,7 +45,9 @@ export interface OpcionesDepreciacion {
  * adquisición (o al balance anterior) y el último día del mes anterior al balance (noviembre). Para el saldo inicial son
  * diciembre del año anterior a noviembre; para una compra del año, desde su mes a noviembre. null si falta algún mes.
  */
-export function factorCM(anio: number, mesCompra: number | null, ipcMensual: (p: string) => number | undefined): number | null {
+export function factorCM(anio: number, mesCompra: number | null, ipcMensual: (p: string) => number | undefined, ipcPuntos?: (p: string) => number | undefined): number | null {
+  const oficial = ipcPuntos ? factorPorPuntos(anio, mesCompra ?? 0, ipcPuntos) : undefined;
+  if (oficial !== undefined) return oficial;
   const meses: string[] = [];
   if (mesCompra === null) meses.push(`${anio - 1}-12`);
   for (let m = mesCompra ?? 1; m <= 11; m++) meses.push(`${anio}-${String(m).padStart(2, '0')}`);
@@ -150,7 +155,7 @@ export function calcularDepreciacion(a: ActivoDepreciable, op: OpcionesDepreciac
   // Reajuste: año completo para los bienes del inicio; desde el mes anterior a la compra hasta noviembre para los del año
   let reajuste = 0;
   if (op.aplicaCM && existe) {
-    const exacto = op.ipcMensual ? factorCM(op.anio, compraEnAnio && am ? am.mes : null, op.ipcMensual) : null;
+    const exacto = op.ipcMensual ? factorCM(op.anio, compraEnAnio && am ? am.mes : null, op.ipcMensual, op.ipcPuntos) : null;
     if (exacto !== null) reajuste = Math.round(valorNetoInicial * (exacto - 1));
     else {
       const fraccion = compraEnAnio && am ? Math.max(0, 12 - am.mes) / 12 : 1;

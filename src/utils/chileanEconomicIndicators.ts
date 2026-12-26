@@ -8,6 +8,7 @@
 
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { IPC_MENSUAL_SII, ipcDesdeUtm, ipcPuntosOficial } from './ipcOficial';
 
 export interface DailyIndicator {
   date: string; // YYYY-MM-DD
@@ -73,7 +74,23 @@ export const OFFICIAL_UF_MONTH_END_PREVIRED: { [period: string]: number } = {
   '2025-12': 39727.96, '2026-01': 39706.07, '2026-02': 39790.63, '2026-03': 39841.72,
   '2026-04': 40120.20, '2026-05': 40610.69, '2026-06': 40820.31, '2026-07': 40844.79,
   '2026-08': 40873.77, '2026-09': 41057.20, '2026-10': 41247.63,
+  '2026-11': 41439.89,
 };
+
+/**
+ * Valores oficiales de días que quedaron mal guardados en la base. El 30/11/2026 tenía los valores del 17/12/2026.
+ * Fuente: Banco Central / SII.
+ */
+const VALORES_OFICIALES_DIA: { [date: string]: { uf?: number; dolar?: number; euro?: number } } = {
+  '2026-11-30': { uf: 41439.89, dolar: 1033.62, euro: 1130.63 },
+};
+const esFinDeMes = (f: string) => new Date(Date.parse(f + 'T00:00:00Z') + 86400000).getUTCDate() === 1;
+
+/** Valor oficial fijo de un día ya cerrado (manda sobre lo guardado), o undefined si no hay. */
+export function valorOficialFijo(serie: 'uf' | 'dolar' | 'euro', fecha: string): number | undefined {
+  return VALORES_OFICIALES_DIA[fecha]?.[serie]
+    ?? (serie === 'uf' && esFinDeMes(fecha) ? OFFICIAL_UF_MONTH_END_PREVIRED[fecha.slice(0, 7)] : undefined);
+}
 
 
 
@@ -83,29 +100,31 @@ export const OFFICIAL_UF_MONTH_END_PREVIRED: { [period: string]: number } = {
  * Obtiene el valor oficial de la UTM para un período 'YYYY-MM' (Fuente: SII)
  */
 export function getOfficialUTM(period: string): number {
-  const [yearStr] = period.split('-');
-  const year = parseInt(yearStr, 10);
-  if (dynamicCache[year]?.utm?.[period]) return dynamicCache[year].utm[period];
-  return 0; // Sin dato oficial: NO se inventa. 0 = "no disponible".
+  // Lo publicado por el SII (tabla) manda; los meses nuevos entran con la sincronización diaria
+  return OFFICIAL_MONTHLY_UTM[period] || 0; // Sin dato oficial: NO se inventa. 0 = "no disponible".
 }
 
 /**
  * Obtiene la variación oficial de IPC para un período 'YYYY-MM' (Fuente: INE / SII)
  */
 export function getOfficialIPC(period: string): { monthly: number; accumulated: number } {
-  if (ipcCache[period] === undefined) return { monthly: 0, accumulated: 0 }; // sin dato oficial
+  const mensual = ipcMensualOficial(period);
+  if (mensual === undefined) return { monthly: 0, accumulated: 0 }; // sin dato oficial
   const [y, m] = period.split('-').map(Number);
+  const base = ipcPuntosOficial(`${y - 1}-12`), actual = ipcPuntosOficial(period);
+  if (base && actual) return { monthly: mensual, accumulated: Math.round((actual / base - 1) * 1000) / 10 };
   let factor = 1;
   for (let i = 1; i <= m; i++) {
-    const v = ipcCache[`${y}-${String(i).padStart(2, '0')}`];
+    const v = ipcMensualOficial(`${y}-${String(i).padStart(2, '0')}`);
     if (v !== undefined) factor *= 1 + v / 100;
   }
-  return { monthly: ipcCache[period], accumulated: parseFloat(((factor - 1) * 100).toFixed(2)) };
+  return { monthly: mensual, accumulated: parseFloat(((factor - 1) * 100).toFixed(2)) };
 }
 
 /** IPC mensual oficial (%) de un período 'AAAA-MM', o undefined si aún no está publicado/sincronizado. */
 export function ipcMensualOficial(period: string): number | undefined {
-  return ipcCache[period];
+  // 1) tabla del SII; 2) lo que implica la UTM oficial; 3) lo sincronizado
+  return IPC_MENSUAL_SII[period] ?? ipcDesdeUtm(period, getOfficialUTM) ?? ipcCache[period];
 }
 
 /**
@@ -135,7 +154,7 @@ function buscarConArrastre(serie: 'uf' | 'dolar' | 'euro', dateStr: string, arra
   for (let i = 0; i <= limite; i++) {
     const dt = new Date(Date.UTC(y, m - 1, d - i));
     const k = dt.toISOString().slice(0, 10);
-    const v = dynamicCache[dt.getUTCFullYear()]?.[serie]?.[k];
+    const v = valorOficialFijo(serie, k) ?? dynamicCache[dt.getUTCFullYear()]?.[serie]?.[k];
     if (v) return v;
   }
   return 0;
@@ -170,7 +189,7 @@ export function generateOfficialChileanIndicators(startDateStr = '2020-01-01', e
       if (dateStr < startDateStr) continue;
       if (endDate && dateStr > endDate.toISOString().slice(0, 10)) continue;
       const periodStr = dateStr.slice(0, 7);
-      const ipcData = ipcCache[periodStr] !== undefined ? getOfficialIPC(periodStr) : undefined;
+      const ipcData = ipcMensualOficial(periodStr) !== undefined ? getOfficialIPC(periodStr) : undefined;
       result.push({
         date: dateStr,
         uf: getOfficialUF(dateStr),
@@ -213,11 +232,12 @@ export async function syncOnlineChileanIndicators(targetYear?: number): Promise<
       if (Number(r.uf) > 0) dynamicCache[y].uf[date] = Number(r.uf);
       if (Number(r.dolar) > 0) dynamicCache[y].dolar[date] = Number(r.dolar);
       if (Number(r.euro) > 0) dynamicCache[y].euro[date] = Number(r.euro);
-      if (typeof r.ipc === 'number') ipcCache[date.slice(0, 7)] = r.ipc;
+      // El IPC es mensual y se publica con fecha del día 1: un 0 escrito en otro día no es un dato
+      if (typeof r.ipc === 'number' && (date.endsWith('-01') || (r.ipc !== 0 && ipcCache[date.slice(0, 7)] === undefined))) ipcCache[date.slice(0, 7)] = r.ipc;
       if (Number(r.utm) > 0) {
         const per = date.slice(0, 7);
         dynamicCache[y].utm[per] = Number(r.utm);
-        OFFICIAL_MONTHLY_UTM[per] = Number(r.utm);
+        if (!OFFICIAL_MONTHLY_UTM[per]) OFFICIAL_MONTHLY_UTM[per] = Number(r.utm);
       }
     });
     const todos = Object.keys(dynamicCache).flatMap(y => Object.keys(dynamicCache[Number(y)].uf || {})).sort();

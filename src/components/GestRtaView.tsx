@@ -4,7 +4,8 @@ import GestRtaRegistros from './GestRtaRegistros';
 import { calcularRegistros, MovimientosRegistros, SaldosRegistros, REAJUSTE_CPT_INICIAL_PCT } from '../utils/gestRta/registros';
 import { RegimenRenta, ResultadoRenta, HojaRenta } from '../utils/rentaAnual';
 import { DetalleCmPpm } from './DetalleCmPpm';
-import { getOfficialIPC } from '../utils/chileanEconomicIndicators';
+import { ipcPuntosOficial } from '../utils/ipcOficial';
+import { ipcMensualOficial } from '../utils/chileanEconomicIndicators';
 import { factoresActualizacion, calcularCmPpm } from '../utils/ppmActualizado';
 import { InputNumeroCL } from './ui/NumeroCL';
 import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
@@ -164,7 +165,7 @@ export const GestRtaView: React.FC<Props> = ({ studyId, company, accounts, vouch
   const cptInicialAuto = anterior ? anterior.cptFinal : (saldos && saldos.anioInicio === anio ? saldos.cptInicial : null);
   const cptHoja: CptSimplificado = (hoja.cptInicialManual || cptInicialAuto === null) ? hoja.cpt : { ...hoja.cpt, cptInicial: cptInicialAuto };
   const cpt = calcularCptSimplificado(cptHoja, res.baseImponible);
-  const factoresPpm = useMemo(() => factoresActualizacion(anio, p => { const r = getOfficialIPC(p); return r.monthly || r.accumulated ? r.monthly : undefined; }), [anio]);
+  const factoresPpm = useMemo(() => factoresActualizacion(anio, ipcMensualOficial, ipcPuntosOficial), [anio]);
   const cmPpm = useMemo(() => (hoja.cuentaPpmId ? calcularCmPpm(vouchers as any, accounts as any, hoja.cuentaPpmId, anio, factoresPpm.factores) : null), [hoja.cuentaPpmId, vouchers, accounts, anio, factoresPpm]);
   const [verDetalleCm, setVerDetalleCm] = useState(false);
   const ppmCm = Math.round(cmPpm && !hoja.ppmCmManual ? cmPpm.cmSugerida : (Number(hoja.ppmCm) || 0));

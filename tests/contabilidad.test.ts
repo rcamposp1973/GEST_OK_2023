@@ -1937,6 +1937,32 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Indicadores: dólar como máximo mañana', L.fechaMaximaIndicador('dolar', '2026-12-31') === '2027-01-01');
     ok('Indicadores: UTM hasta el mes siguiente', L.fechaMaximaIndicador('utm', '2026-12-23') === '2027-01-01');
   }
+  {
+    const I = await import('../src/utils/ipcOficial');
+    const E = await import('../src/utils/chileanEconomicIndicators');
+    const D2 = await import('../src/utils/depreciacion');
+    const P = await import('../src/utils/ppmActualizado');
+    ok('IPC: la tabla calza con el IPC que implica la UTM oficial en todos los meses', Object.entries(I.IPC_MENSUAL_SII).every(([p, v]) => { const d = I.ipcDesdeUtm(p, E.getOfficialUTM); return d === undefined || Math.abs(d - v) < 1e-9; }));
+    ok('IPC: noviembre 2026 es 0,6 y el acumulado 5,0', E.ipcMensualOficial('2026-11') === 0.6 && E.getOfficialIPC('2026-11').accumulated === 5);
+    ok('IPC: un mes no publicado queda sin dato', E.ipcMensualOficial('2027-06') === undefined);
+    const f = P.FACTORES_ACTUALIZACION_OFICIALES;
+    ok('CM por puntos: reproduce la tabla oficial del SII 2025 completa', f[2025].every((x, i) => I.factorPorPuntos(2025, i + 1, I.ipcPuntosOficial) === x));
+    ok('CM por puntos: reproduce la tabla oficial del SII 2024 (feb a dic)', f[2024].every((x, i) => i === 0 || I.factorPorPuntos(2024, i + 1, I.ipcPuntosOficial) === x));
+    ok('CM: activo inicial 2026 se reajusta 4,8% (oficial 12 meses a noviembre)', D2.factorCM(2026, null, E.ipcMensualOficial, I.ipcPuntosOficial) === 1.048);
+    ok('UF: el 30/11/2026 es la oficial, 41.439,89', E.getOfficialUF('2026-11-30') === 41439.89);
+    ok('Dólar: el 30/11/2026 es el observado oficial, 1.033,62', E.getOfficialDolar('2026-11-30') === 1033.62);
+  }
+  {
+    const A = await import('../api/indicadores/revisar');
+    const h = "<div class='meses' id='mes_noviembre'><h3>Noviembre</h3><table><tr><th><strong>1</strong></th><td>&nbsp;</td><th>12</th><td>984.49</td><th>30</th><td>1033.62</td></tr><tr><th></th><td></td><th></th><td></td><th>31</th><td></td></tr></table></div><div id='mes_all'><table><tr><th>30</th><td>1,00</td></tr></table></div>";
+    const d = A.leerDiarioSii(h, 2026);
+    ok('Agente: lee la tabla diaria del SII y deja vacíos los días sin valor', Object.keys(d).length === 2 && d['2026-11-30'] === 1033.62 && d['2026-11-12'] === 984.49);
+    const u = A.leerUtmIpcSii('<tr><th>Noviembre</th><td>72.440</td><td>869.280</td><td>114,77</td><td>0,6</td><td>5,0</td><td>4,8</td></tr><tr><th>Diciembre</th><td>72.802</td><td>873.624</td><td></td><td></td></tr>', 2026);
+    ok('Agente: lee UTM e IPC; el IPC no publicado queda sin dato', u.utm['2026-12-01'] === 72802 && u.ipc['2026-11-01'] === 0.6 && u.ipc['2026-12-01'] === undefined);
+    const c = A.comparar({ uf: { '2026-11-30': 41439.89 }, dolar: d, ipc: u.ipc }, { '2026-11-30': { uf: 41566.06, dolar: 1009.79 }, '2026-11-12': { dolar: 984.49 } }, '2026-12-26');
+    ok('Agente: corrige lo errado, agrega lo que falta y no toca lo correcto', c.length === 3 && c.filter(x => x.antes !== null).length === 2);
+    ok('Agente: una UF con salto no se usa', !A.serieConfiable('uf', { '2026-11-29': 41433, '2026-11-30': 41566.06 }) && A.serieConfiable('uf', { '2026-11-29': 41433, '2026-11-30': 41439.89 }));
+  }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

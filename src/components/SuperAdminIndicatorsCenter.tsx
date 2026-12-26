@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { PayrollParameters, PensionSystem, ExchangeRate } from '../types';
 import { DEFAULT_AFP_COMMISSIONS, getPrevisionalParametersForPeriod } from '../utils/payrollCalculator';
-import { generateOfficialChileanIndicators, syncOnlineChileanIndicators } from '../utils/chileanEconomicIndicators';
+import { generateOfficialChileanIndicators, getOfficialIPC, getOfficialUTM, ipcMensualOficial, syncOnlineChileanIndicators, valorOficialFijo } from '../utils/chileanEconomicIndicators';
 
 interface SuperAdminIndicatorsCenterProps {
   studies?: any[];
@@ -139,6 +139,17 @@ export const SuperAdminIndicatorsCenter: React.FC<SuperAdminIndicatorsCenterProp
   const [rateUtm, setRateUtm] = useState<number>(0);
   const [rateYen, setRateYen] = useState<number>(0);
   const [rateIpc, setRateIpc] = useState<number>(0);
+  const [revision, setRevision] = useState<any>(null); // última revisión del agente diario
+  const [guardados, setGuardados] = useState(0); // recarga la tabla después de guardar
+
+  const cargarEnFormulario = (r?: Partial<ExchangeRate>) => {
+    setRateUf(Number(r?.uf) || 0);
+    setRateDolar(Number(r?.dolar) || 0);
+    setRateEuro(Number(r?.euro) || 0);
+    setRateUtm(Number(r?.utm) || 0);
+    setRateYen(Number(r?.yen) || 0);
+    setRateIpc(Number(r?.ipc) || 0);
+  };
 
   // Cargar tasas del año/mes seleccionado
   useEffect(() => {
@@ -148,7 +159,8 @@ export const SuperAdminIndicatorsCenter: React.FC<SuperAdminIndicatorsCenterProp
       try {
         const globalRef = collection(db, 'globalExchangeRates');
         const snap = await getDocs(globalRef);
-        let list = snap.docs.map(d => ({ id: d.id, ...d.data() } as ExchangeRate));
+        if (isMounted) setRevision(snap.docs.find(d => d.id === '_revision')?.data() || null);
+        let list = snap.docs.filter(d => d.id !== '_revision').map(d => ({ id: d.id, ...d.data() } as ExchangeRate));
 
         const prefix = `${currencyYear}-${String(currencyMonth).padStart(2, '0')}`;
         const hoy = hoyChile();
@@ -173,6 +185,17 @@ export const SuperAdminIndicatorsCenter: React.FC<SuperAdminIndicatorsCenterProp
           list = monthGen;
         }
 
+        // UTM e IPC son mensuales: se muestran en todos los días del mes. Los días cerrados usan el valor oficial.
+        const enDia1 = list.find(r => r.date === `${prefix}-01`);
+        const utmMes = getOfficialUTM(prefix) || Number(enDia1?.utm) || 0;
+        const ipcMes = ipcMensualOficial(prefix) ?? enDia1?.ipc;
+        list = list.map(r => {
+          const uf = valorOficialFijo('uf', r.date) ?? r.uf;
+          const dolar = valorOficialFijo('dolar', r.date) ?? r.dolar;
+          const euro = valorOficialFijo('euro', r.date) ?? r.euro;
+          const corregido = ([[uf, r.uf], [dolar, r.dolar], [euro, r.euro]] as const).some(([a, b]) => Number(b) > 0 && Math.abs(Number(a) - Number(b)) > 0.005);
+          return { ...r, uf, dolar, euro, utm: utmMes, ipc: ipcMes, corregido } as ExchangeRate;
+        });
         list.sort((a, b) => b.date.localeCompare(a.date));
         if (isMounted) setCurrencyRates(list);
       } catch (err) {
@@ -184,46 +207,67 @@ export const SuperAdminIndicatorsCenter: React.FC<SuperAdminIndicatorsCenterProp
 
     loadCurrencies();
     return () => { isMounted = false; };
-  }, [currencyYear, currencyMonth]);
+  }, [currencyYear, currencyMonth, guardados]);
 
   const handleSaveSingleRate = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Solo se guarda lo que tiene valor: un 0 no es un dato. UTM e IPC son mensuales y no se graban en un día suelto.
+    const conValor = Object.fromEntries(Object.entries({ uf: rateUf, dolar: rateDolar, euro: rateEuro, yen: rateYen }).filter(([, v]) => v > 0));
+    const dia1 = `${selectedRateDate.slice(0, 7)}-01`;
+    const mensual: Record<string, number> = {};
+    if (rateUtm > 0) mensual.utm = rateUtm;
+    if (rateIpc !== 0) mensual.ipc = rateIpc;
+    if (!Object.keys(conValor).length && !Object.keys(mensual).length) { alert('No hay valores para guardar: todos están en 0.'); return; }
+    // La UF cambia muy poco de un día a otro: un salto grande indica que se está guardando en la fecha equivocada
+    const vecina = currencyRates.filter(r => r.date !== selectedRateDate && Number(r.uf) > 0)
+      .map(r => ({ uf: Number(r.uf), dias: Math.abs(Date.parse(r.date) - Date.parse(selectedRateDate)) / 86400000 }))
+      .sort((a, b) => a.dias - b.dias)[0];
+    if (rateUf > 0 && vecina && vecina.dias <= 31 && Math.abs(rateUf / vecina.uf - 1) > 0.0008 * vecina.dias
+      && !window.confirm('La UF ingresada no calza con la de los días cercanos. ¿Seguro que corresponde a esa fecha?')) return;
     setSavingGlobalRates(true);
     try {
-      const payload: ExchangeRate = {
-        id: selectedRateDate,
-        date: selectedRateDate,
-        uf: rateUf,
-        dolar: rateDolar,
-        euro: rateEuro,
-        utm: rateUtm,
-        yen: rateYen,
-        ipc: rateIpc,
-        ipcAcomulado: 0
+      // Un valor oficial ya publicado no se puede cambiar a mano
+      const [dDia, dMes] = await Promise.all([getDoc(doc(db, 'globalExchangeRates', selectedRateDate)), getDoc(doc(db, 'globalExchangeRates', dia1))]);
+      const gDia: any = dDia.data() || {}, gMes: any = dMes.data() || {}, per = selectedRateDate.slice(0, 7);
+      const publicados: [string, number, number | undefined][] = [
+        ['UF', rateUf, valorOficialFijo('uf', selectedRateDate) ?? gDia.uf],
+        ['Dólar', rateDolar, valorOficialFijo('dolar', selectedRateDate) ?? gDia.dolar],
+        ['Euro', rateEuro, valorOficialFijo('euro', selectedRateDate) ?? gDia.euro],
+        ['UTM', rateUtm, getOfficialUTM(per) || gMes.utm],
+      ];
+      const choques = publicados.filter(([, v, of]) => v > 0 && Number(of) > 0 && Math.abs(v - Number(of)) > 0.005)
+        .map(([n, , of]) => `• ${n}: $${Number(of).toLocaleString('es-CL', { maximumFractionDigits: 2 })}`);
+      const ipcOf = ipcMensualOficial(per) ?? gMes.ipc;
+      if (rateIpc !== 0 && ipcOf !== undefined && Math.abs(rateIpc - ipcOf) > 0.001) choques.push(`• IPC: ${Number(ipcOf).toLocaleString('es-CL')}%`);
+      if (choques.length) {
+        alert(`No se puede cambiar: la fuente oficial ya publicó estos valores para el ${selectedRateDate.split('-').reverse().join('/')}:\n\n${choques.join('\n')}`);
+        return;
+      }
+      const payload = { id: selectedRateDate, date: selectedRateDate, ...conValor };
+      const payloadMes = { id: dia1, date: dia1, ...mensual };
+      const guardarEn = async (ruta: string[]) => {
+        const [raiz, ...resto] = ruta;
+        if (Object.keys(conValor).length) await setDoc(doc(db, raiz, ...resto, selectedRateDate), payload, { merge: true });
+        if (Object.keys(mensual).length) await setDoc(doc(db, raiz, ...resto, dia1), payloadMes, { merge: true });
       };
 
       // Guardar en colección global de referencia
-      await setDoc(doc(db, 'globalExchangeRates', selectedRateDate), payload, { merge: true });
+      await guardarEn(['globalExchangeRates']);
 
       // Replicar a todos los estudios existentes para que tengan los datos en vivo de forma transparente
       try {
         const studiesSnap = await getDocs(collection(db, 'studies'));
         for (const stDoc of studiesSnap.docs) {
-          await setDoc(doc(db, 'studies', stDoc.id, 'exchangeRates', selectedRateDate), payload, { merge: true });
+          await guardarEn(['studies', stDoc.id, 'exchangeRates']);
         }
       } catch (err) {
         console.warn('Replicación a estudios individuales con advertencia:', err);
       }
 
       // Actualizar estado local
-      setCurrencyRates(prev => {
-        const filtered = prev.filter(r => r.date !== selectedRateDate);
-        const updated = [...filtered, payload];
-        updated.sort((a, b) => b.date.localeCompare(a.date));
-        return updated;
-      });
+      setGuardados(n => n + 1);
 
-      setCurrencyStatusMsg(`Tasa para ${selectedRateDate} guardada y propagada a todos los estudios.`);
+      setCurrencyStatusMsg(`Valores del ${selectedRateDate.split('-').reverse().join('/')} guardados y propagados a todos los estudios.`);
       setTimeout(() => setCurrencyStatusMsg(null), 4000);
     } catch (err: any) {
       console.error(err);
@@ -705,14 +749,8 @@ export const SuperAdminIndicatorsCenter: React.FC<SuperAdminIndicatorsCenterProp
                       const d = e.target.value;
                       setSelectedRateDate(d);
                       const existing = currencyRates.find(r => r.date === d);
-                      if (existing) {
-                        setRateUf(existing.uf);
-                        setRateDolar(existing.dolar);
-                        setRateEuro(existing.euro);
-                        setRateUtm(existing.utm);
-                        setRateYen(existing.yen);
-                        setRateIpc(existing.ipc);
-                      }
+                      // Si la fecha no está en la tabla, el formulario se limpia: no debe arrastrar los valores de otro día
+                      cargarEnFormulario(existing);
                     }}
                     required
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white font-mono font-bold"
@@ -798,6 +836,28 @@ export const SuperAdminIndicatorsCenter: React.FC<SuperAdminIndicatorsCenterProp
               </div>
             </form>
 
+            {revision?.revisadoEn && (
+              <p className={`text-xs ${revision.errores?.length ? 'text-amber-300' : 'text-emerald-300'}`}>
+                Última revisión automática con el SII y el Banco Central: {new Date(revision.revisadoEn).toLocaleString('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' })}. Agregados: {revision.agregados || 0}. Corregidos: {revision.corregidos || 0}.
+                {revision.errores?.length ? ` No se pudo revisar: ${revision.errores.join('; ')}.` : ''}
+              </p>
+            )}
+
+            {/* Valores mensuales */}
+            {(() => {
+              const per = `${currencyYear}-${String(currencyMonth).padStart(2, '0')}`;
+              const utm = getOfficialUTM(per);
+              const ipc = ipcMensualOficial(per);
+              return (
+                <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-300">
+                  <span>UTM del mes: <strong className="text-amber-300">{utm > 0 ? `$${utm.toLocaleString('es-CL')}` : 'no publicada'}</strong></span>
+                  <span>IPC del mes: <strong className="text-rose-300">{ipc !== undefined ? `${ipc.toLocaleString('es-CL')}%` : 'no publicado'}</strong></span>
+                  {ipc !== undefined && <span>IPC acumulado del año: <strong className="text-rose-300">{getOfficialIPC(per).accumulated.toLocaleString('es-CL')}%</strong></span>}
+                  <span className="text-slate-400">{currencyRates.length} días. Sin dólar ni euro en fines de semana y feriados: rige el último día hábil.</span>
+                </div>
+              );
+            })()}
+
             {/* Tabla con los valores del mes */}
             <div className="overflow-x-auto rounded-2xl border border-slate-800">
               <table className="w-full text-xs text-left">
@@ -814,9 +874,9 @@ export const SuperAdminIndicatorsCenter: React.FC<SuperAdminIndicatorsCenterProp
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60 font-mono">
-                  {currencyRates.slice(0, 15).map(r => (
+                  {currencyRates.map(r => (
                     <tr key={r.date} className="hover:bg-slate-850/60 transition-colors">
-                      <td className="py-2 px-3 font-bold text-white">{String(r.date).split('-').reverse().join('/')}</td>
+                      <td className="py-2 px-3 font-bold text-white">{String(r.date).split('-').reverse().join('/')}{(r as any).corregido && <span className="block text-[10px] font-sans font-semibold text-amber-300">Se usa el oficial: lo guardado está errado</span>}</td>
                       <td className="py-2 px-3 text-right text-emerald-400">{valorIndicador(r.uf, 2)}</td>
                       <td className="py-2 px-3 text-right text-sky-400">{valorIndicador(r.dolar, 2)}</td>
                       <td className="py-2 px-3 text-right text-indigo-400">{valorIndicador(r.euro, 2)}</td>
@@ -828,12 +888,7 @@ export const SuperAdminIndicatorsCenter: React.FC<SuperAdminIndicatorsCenterProp
                           type="button"
                           onClick={() => {
                             setSelectedRateDate(r.date);
-                            setRateUf(Number(r.uf) || 0);
-                            setRateDolar(Number(r.dolar) || 0);
-                            setRateEuro(Number(r.euro) || 0);
-                            setRateUtm(Number(r.utm) || 0);
-                            setRateYen(Number(r.yen) || 0);
-                            setRateIpc(Number(r.ipc) || 0);
+                            cargarEnFormulario(r);
                           }}
                           className="px-2 py-0.5 bg-slate-800 hover:bg-indigo-600 text-slate-300 hover:text-white rounded-md text-[11px] font-semibold transition-colors"
                         >

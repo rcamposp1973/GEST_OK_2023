@@ -13,6 +13,7 @@
  *    RUT sin DV; DV; renta neta; IUSC; mayor retención; no gravada; exenta; zonas extremas; Ene..Dic; N° certificado.
  *    Separador ";", sin títulos, números sin puntos, meses vacíos cuando no hubo renta.
  */
+import { factorPorPuntos } from './ipcOficial';
 import type { Employee, PayrollSlip, RCVDocument } from '../types';
 
 export type Factores = (number | null)[]; // 12, índice 0 = enero
@@ -25,7 +26,11 @@ export { MESES as MESES_DJ };
  * Factores de actualización del año a partir de la variación mensual oficial del IPC (%).
  * Mes m (1..12): producto de (1 + IPC_k) para k = m .. noviembre. Diciembre = 1. Redondeo a 3 decimales (como la tabla del SII).
  */
-export function factoresDesdeIpc(anio: number, ipcMes: (period: string) => number | undefined): Factores {
+export function factoresDesdeIpc(anio: number, ipcMes: (period: string) => number | undefined, ipcPuntos?: (period: string) => number | undefined): Factores {
+  if (ipcPuntos) {
+    const xs = Array.from({ length: 12 }, (_, i) => factorPorPuntos(anio, i + 1, ipcPuntos));
+    if (xs.every(x => x !== undefined)) return xs as Factores;
+  }
   const out: Factores = new Array(12).fill(null);
   out[11] = 1;
   for (let m = 1; m <= 11; m++) {

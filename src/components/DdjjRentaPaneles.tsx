@@ -4,6 +4,7 @@ import { Download, Save, AlertTriangle, FileSpreadsheet } from 'lucide-react';
 import { db } from '../lib/firebase';
 import type { Company, Employee, PayrollSlip, RCVDocument } from '../types';
 import { formatearRut } from '../utils/rutFormato';
+import { ipcPuntosOficial } from '../utils/ipcOficial';
 import { ipcMensualOficial } from '../utils/chileanEconomicIndicators';
 import { factoresOficialesSii } from '../utils/factoresActualizacionSii';
 import {
@@ -24,7 +25,7 @@ function descargar(nombre: string, contenido: string, tipo = 'text/csv;charset=w
 export function useFactores(company: Company, anio: number) {
   // Primero la tabla oficial del SII del año; si aún no se publica, la propuesta con el IPC.
   const oficial = useMemo(() => factoresOficialesSii(anio), [anio]);
-  const propuesta = useMemo(() => oficial || factoresDesdeIpc(anio, ipcMensualOficial), [anio, oficial]);
+  const propuesta = useMemo(() => oficial || factoresDesdeIpc(anio, ipcMensualOficial, ipcPuntosOficial), [anio, oficial]);
   const guardados = company.factoresActualizacion?.[String(anio)];
   const [factores, setFactores] = useState<Factores>(guardados && guardados.length === 12 ? guardados : propuesta);
   const [anioCargado, setAnioCargado] = useState(anio);

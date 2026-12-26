@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { DetalleCmPpm } from './DetalleCmPpm';
-import { getOfficialIPC } from '../utils/chileanEconomicIndicators';
+import { ipcPuntosOficial } from '../utils/ipcOficial';
+import { ipcMensualOficial } from '../utils/chileanEconomicIndicators';
 import { factoresActualizacion, calcularCmPpm } from '../utils/ppmActualizado';
 import { InputNumeroCL } from './ui/NumeroCL';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
@@ -73,7 +74,7 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
     [hoja.cuentaPpmId, vouchers, accounts, anio]
   );
   // CM de PPM: factores de actualización del SII (o estimados con IPC) aplicados a cada PPM según el mes de pago
-  const factoresPpm = useMemo(() => factoresActualizacion(anio, p => { const r = getOfficialIPC(p); return r.monthly || r.accumulated ? r.monthly : undefined; }), [anio]);
+  const factoresPpm = useMemo(() => factoresActualizacion(anio, ipcMensualOficial, ipcPuntosOficial), [anio]);
   const cmPpm = useMemo(() => (hoja.cuentaPpmId ? calcularCmPpm(vouchers as any, accounts as any, hoja.cuentaPpmId, anio, factoresPpm.factores) : null), [hoja.cuentaPpmId, vouchers, accounts, anio, factoresPpm]);
   const [verDetalleCm, setVerDetalleCm] = useState(false);
   const hojaEfectiva = useMemo(() => ({

@@ -14,6 +14,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { StandardModuleHeader } from './StandardModuleHeader';
 import { calcularDepreciacion, depreciacionContable, regimenAplicaCM, CriterioLibros, factorCM } from '../utils/depreciacion';
+import { ipcPuntosOficial } from '../utils/ipcOficial';
 import { ipcMensualOficial } from '../utils/chileanEconomicIndicators';
 
 export interface FixedAsset {
@@ -105,7 +106,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
   // Cuadro del ejercicio: las dos miradas, cada una con su acumulado y tope de vida útil
   const calculatedTable = useMemo(() => {
     return assets.map(asset => {
-      const c = calcularDepreciacion(asset, { anio: calculationYear, ipcPorcentaje: ipcAccumulatedRate, aplicaCM, ...(usarIpcOficial ? { ipcMensual: ipcMensualOficial } : {}) });
+      const c = calcularDepreciacion(asset, { anio: calculationYear, ipcPorcentaje: ipcAccumulatedRate, aplicaCM, ...(usarIpcOficial ? { ipcMensual: ipcMensualOficial, ipcPuntos: ipcPuntosOficial } : {}) });
       return {
         ...asset,
         calculo: c,
@@ -364,7 +365,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
           <div>
             <label className="block text-[11px] font-bold text-slate-600">Corrección monetaria (IPC):</label>
             {(() => {
-              const f = factorCM(calculationYear, null, ipcMensualOficial);
+              const f = factorCM(calculationYear, null, ipcMensualOficial, ipcPuntosOficial);
               return usarIpcOficial && f !== null ? (
                 <div className="text-xs font-bold text-slate-900 py-1">
                   Oficial INE: {((f - 1) * 100).toLocaleString('es-CL', { maximumFractionDigits: 2 })}%

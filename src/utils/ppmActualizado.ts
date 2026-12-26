@@ -6,6 +6,7 @@
  * Los factores son los "porcentajes y factores de actualización directos" que el SII publica cada enero.
  * Si el año aún no tiene tabla oficial, se estiman con el IPC mensual (variación entre el mes anterior al pago y noviembre).
  */
+import { factorPorPuntos } from './ipcOficial';
 import { VoucherMin, CuentaMin } from './rentaAnual';
 
 /** Factores oficiales del SII (enero..diciembre) por año comercial. */
@@ -22,9 +23,13 @@ export interface FactoresAnio { factores: number[]; oficial: boolean; faltanIpc:
  * Factores del año. Sin tabla oficial, se estima: factor(mes p) = Π (1 + IPC_k) para k = p .. noviembre (redondeado a 3 decimales).
  * ipcMensual(periodo 'YYYY-MM') devuelve la variación mensual en % o undefined si no se conoce.
  */
-export function factoresActualizacion(anio: number, ipcMensual?: (periodo: string) => number | undefined): FactoresAnio {
+export function factoresActualizacion(anio: number, ipcMensual?: (periodo: string) => number | undefined, ipcPuntos?: (periodo: string) => number | undefined): FactoresAnio {
   const of = FACTORES_ACTUALIZACION_OFICIALES[anio];
   if (of) return { factores: of, oficial: true, faltanIpc: [] };
+  if (ipcPuntos) {
+    const xs = Array.from({ length: 12 }, (_, i) => factorPorPuntos(anio, i + 1, ipcPuntos));
+    if (xs.every(x => x !== undefined)) return { factores: xs as number[], oficial: false, faltanIpc: [] };
+  }
   const faltan: string[] = [];
   const v = Array.from({ length: 12 }, (_, i) => {
     const p = `${anio}-${String(i + 1).padStart(2, '0')}`;

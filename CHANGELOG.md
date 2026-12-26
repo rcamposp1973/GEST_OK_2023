@@ -438,6 +438,13 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Observador: arriba dice "Usuario" y "Estudio contable" con los datos reales; ya no ve el ID del estudio, el plan ni la versión. En el portal de la empresa también aparecen usuario y estudio, y el giro solo si la empresa lo tiene.
 - Portal observador: botones "Imprimir / PDF" (lo que se ve en la pestaña, en hoja horizontal) y "Excel" (todas las tablas de la pestaña, una hoja por informe).
 
+## 1.80.0 — 26/12/2026
+- Agente diario de indicadores (8:30 en horario de verano): compara UF, dólar, UTM e IPC con el SII y el euro con el Banco Central, y corrige lo que falte o difiera, para todos los estudios.
+- Un valor oficial ya publicado no se puede cambiar a mano: el sistema avisa cuál es el oficial.
+- 30/11/2026: tenía guardados la UF, el dólar y el euro del 17/12/2026. Se usan los oficiales. El IPC de noviembre es 0,6% (figuraba 0%).
+- Corrección monetaria: se calcula con los puntos del IPC, igual que el SII (2026: 4,8% para el activo inicial).
+- Centro de indicadores: muestra el mes completo, con UTM, IPC mensual y acumulado. El formulario ya no arrastra valores de otra fecha ni guarda ceros.
+
 ---
 
 ## 1.42.2 — 2026-12-05

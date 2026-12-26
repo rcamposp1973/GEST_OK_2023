@@ -1,0 +1,162 @@
+/**
+ * Activo fijo ↔ contabilidad: cada bien tiene su cuenta de balance, su depreciación acumulada y su cuenta de gasto.
+ * El sistema no adivina cuentas: lo que falte se informa y no se contabiliza.
+ */
+import { ChartOfAccount, Voucher, VoucherLine } from '../types';
+import { ActivoDepreciable, CalculoDepreciacion, CriterioLibros, depreciacionContable } from './depreciacion';
+import { ORIGEN_APERTURA } from './cierreAnio';
+
+export const CATEGORIAS_AF: Record<string, string> = {
+  CONSTRUCCIONES: 'Construcciones y obras de infraestructura',
+  MAQUINARIAS: 'Maquinarias y equipos',
+  VEHICULOS: 'Vehículos',
+  EQUIPOS_COMPUTACIONALES: 'Equipos computacionales',
+  MUEBLES_UTILES: 'Muebles y útiles',
+  SOFTWARE: 'Software y hardware',
+  INVERSIONES_ACTIVO_FIJO: 'Inversiones en activo fijo',
+  OTROS: 'Otros activos fijos',
+  TERRENOS: 'Terrenos',
+};
+
+export interface CuentasActivo { accountAssetId?: string; accountDepreciationId?: string; accountExpenseId?: string; costCenter?: string; expenseItem?: string }
+export type ActivoContable = ActivoDepreciable & CuentasActivo & { id: string; code: string; name: string };
+export interface ActivoCalculado { activo: ActivoContable; calculo: CalculoDepreciacion }
+
+const linea = (acc: ChartOfAccount, debit: number, credit: number, gloss: string, a?: CuentasActivo): VoucherLine => ({
+  accountId: acc.id, accountCode: acc.code, accountName: acc.name, debit, credit, gloss,
+  ...(acc.requiereCentroCosto && a?.costCenter ? { costCenter: a.costCenter } : {}),
+  ...(acc.requiereItemGasto && a?.expenseItem ? { expenseItem: a.expenseItem } : {}),
+});
+/** Une líneas de la misma cuenta, lado y análisis. */
+function unir(ls: VoucherLine[]): VoucherLine[] {
+  const m = new Map<string, VoucherLine>();
+  ls.filter(l => l.debit || l.credit).forEach(l => {
+    const k = [l.accountId, l.debit ? 'D' : 'H', l.costCenter || '', l.expenseItem || ''].join('|');
+    const x = m.get(k);
+    if (x) { x.debit += l.debit; x.credit += l.credit; } else m.set(k, { ...l });
+  });
+  return [...m.values()].map((l, i) => ({ ...l, id: `l${i + 1}` }));
+}
+export interface Asiento { lineas: VoucherLine[]; total: number; faltan: string[] }
+const cerrar = (lineas: VoucherLine[], faltan: string[]): Asiento => { const l = unir(lineas); return { lineas: l, total: l.reduce((t, x) => t + x.debit, 0), faltan }; };
+const falta = (a: ActivoContable, que: string) => `${a.code} ${a.name}: falta ${que}`;
+
+/** Depreciación del año: gasto contra depreciación acumulada, cada bien en sus cuentas. */
+export function asientoDepreciacion(filas: ActivoCalculado[], accounts: ChartOfAccount[], criterio: CriterioLibros, anio: number): Asiento {
+  const cta = (id?: string) => accounts.find(a => a.id === id);
+  const faltan: string[] = []; const ls: VoucherLine[] = [];
+  const g = `Depreciación ${criterio === 'TRIBUTARIO' ? 'tributaria' : 'financiera (NIC 16)'} ejercicio ${anio}`;
+  filas.forEach(({ activo: a, calculo }) => {
+    const m = depreciacionContable(calculo, criterio);
+    if (m <= 0) return;
+    const gasto = cta(a.accountExpenseId), acum = cta(a.accountDepreciationId);
+    if (!gasto) faltan.push(falta(a, 'la cuenta de gasto por depreciación'));
+    if (!acum) faltan.push(falta(a, 'la cuenta de depreciación acumulada'));
+    if (gasto?.requiereCentroCosto && !a.costCenter) faltan.push(falta(a, 'el centro de costo'));
+    if (gasto?.requiereItemGasto && !a.expenseItem) faltan.push(falta(a, 'el ítem de gasto'));
+    if (gasto && acum) ls.push(linea(gasto, m, 0, g, a), linea(acum, 0, m, g, a));
+  });
+  return cerrar(ls, faltan);
+}
+
+/** Corrección monetaria del año (Art. 41 LIR): actualiza el bien y su depreciación acumulada contra la cuenta de C.M. */
+export function asientoCorreccion(filas: ActivoCalculado[], accounts: ChartOfAccount[], cuentaCMId: string | undefined, anio: number): Asiento {
+  const cta = (id?: string) => accounts.find(a => a.id === id);
+  const cm = cta(cuentaCMId);
+  const faltan: string[] = cm ? [] : ['Falta elegir la cuenta de corrección monetaria']; const ls: VoucherLine[] = [];
+  const g = `Corrección monetaria activo fijo ejercicio ${anio}`;
+  filas.forEach(({ activo: a, calculo }) => {
+    const { cmBruto: b, cmDepAcumulada: d } = calculo.tributario;
+    if (!b && !d) return;
+    const bien = cta(a.accountAssetId), acum = cta(a.accountDepreciationId);
+    if (b && !bien) faltan.push(falta(a, 'la cuenta de balance del activo'));
+    if (d && !acum) faltan.push(falta(a, 'la cuenta de depreciación acumulada'));
+    if (bien && b) ls.push(linea(bien, b, 0, g, a));
+    if (acum && d) ls.push(linea(acum, 0, d, g, a));
+    if (cm && b !== d) ls.push(b > d ? linea(cm, 0, b - d, g, a) : linea(cm, d - b, 0, g, a));
+  });
+  return cerrar(ls, faltan);
+}
+
+export const esCorreccionAF = (v: Voucher) => (v as any).tipoActivoFijo === 'CORRECCION_MONETARIA';
+
+export interface FilaCuadratura { accountId: string; code: string; name: string; tipo: 'Activo' | 'Dep. acumulada'; bienes: number; contabilidad: number; diferencia: number }
+/**
+ * Por cuenta: lo que suman los bienes contra el saldo contable del año, antes de la depreciación y C.M. del mismo año
+ * (así cuadra igual antes y después de contabilizarlas).
+ */
+export function cuadraturaActivoFijo(filas: ActivoCalculado[], accounts: ChartOfAccount[], vouchers: Voucher[], anio: number): FilaCuadratura[] {
+  const validos = vouchers.filter(v => v.status !== 'Anulado' && v.date && v.date <= `${anio}-12-31`);
+  const saldo = (id: string) => validos.reduce((t, v) => {
+    if (v.origin === 'ACTIVO_FIJO' && v.date.startsWith(String(anio))) return t;
+    // La apertura automática repite saldos que ya están en los años anteriores cargados
+    if (v.origin === ORIGEN_APERTURA && validos.some(x => x.date < v.date)) return t;
+    return t + (v.lines || []).reduce((s, l) => s + (l.accountId === id ? (Number(l.debit) || 0) - (Number(l.credit) || 0) : 0), 0);
+  }, 0);
+  const m = new Map<string, FilaCuadratura>();
+  const sumar = (id: string | undefined, tipo: FilaCuadratura['tipo'], monto: number) => {
+    const acc = accounts.find(a => a.id === id);
+    if (!acc) return;
+    const k = `${acc.id}|${tipo}`;
+    const x = m.get(k) || { accountId: acc.id, code: acc.code, name: acc.name, tipo, bienes: 0, contabilidad: 0, diferencia: 0 };
+    x.bienes += monto; m.set(k, x);
+  };
+  filas.forEach(({ activo: a, calculo: c }) => {
+    sumar(a.accountAssetId, 'Activo', c.tributario.brutoInicial);
+    sumar(a.accountDepreciationId, 'Dep. acumulada', c.tributario.depAcumuladaInicial);
+  });
+  return [...m.values()].map(x => {
+    const s = Math.round(saldo(x.accountId)); const contabilidad = x.tipo === 'Activo' ? s : -s;
+    return { ...x, contabilidad, diferencia: x.bienes - contabilidad };
+  }).sort((a, b) => a.code.localeCompare(b.code));
+}
+
+// ── Carga desde Excel ──────────────────────────────────────────────────────────────────────────────────────────
+
+export interface FilaImportada { fila: number; codigo: string; nombre: string; grupo: string; category: string; fecha: string; valor: number; depAcumulada: number; mesesRestantes: number; errores: string[] }
+const plano = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim().replace(/\s+/g, ' ');
+
+/** Fecha de Excel (número de serie), dd/mm/aaaa o aaaa-mm-dd → AAAA-MM-DD; '' si no se entiende. */
+export function fechaDeCelda(v: unknown): string {
+  if (typeof v === 'number' && v > 20000 && v < 80000) return new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 86400000).toISOString().slice(0, 10);
+  const t = String(v ?? '').trim();
+  let m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(t); let y = 0, me = 0, d = 0;
+  if (m) { d = +m[1]; me = +m[2]; y = +m[3]; } else if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t))) { y = +m[1]; me = +m[2]; d = +m[3]; } else return '';
+  const f = new Date(Date.UTC(y, me - 1, d));
+  return f.getUTCMonth() === me - 1 && f.getUTCDate() === d ? f.toISOString().slice(0, 10) : '';
+}
+const montoDe = (v: unknown): number => {
+  if (typeof v === 'number') return Math.round(v);
+  const t = String(v ?? '').replace(/[$\s]/g, '');
+  return /^-?\d{1,3}(\.\d{3})*(,\d+)?$|^-?\d+(,\d+)?$/.test(t) ? Math.round(Number(t.replace(/\./g, '').replace(',', '.'))) : NaN;
+};
+export const categoriaDeGrupo = (g: string): string => {
+  const p = plano(g);
+  return Object.keys(CATEGORIAS_AF).find(k => k === p.replace(/ /g, '_') || plano(CATEGORIAS_AF[k]) === p) || 'OTROS';
+};
+
+export const COLUMNAS_AF = ['Código', 'Descripción', 'Grupo', 'Fecha compra', 'Valor al cierre', 'Dep. acumulada al cierre', 'Meses por depreciar'];
+/** Interpreta la planilla (matriz de celdas). Cada fila mala dice por qué. */
+export function leerPlanillaActivos(celdas: unknown[][], codigosExistentes: string[], anioCierre: number): { filas: FilaImportada[]; error?: string } {
+  const nCab = celdas.findIndex(f => { const c = (f || []).map(plano); return COLUMNAS_AF.every(x => c.includes(plano(x))); });
+  if (nCab < 0) return { filas: [], error: `La planilla debe tener estas columnas: ${COLUMNAS_AF.join(', ')}.` };
+  const cab = celdas[nCab].map(plano); const col = COLUMNAS_AF.map(x => cab.indexOf(plano(x)));
+  const usados = new Set(codigosExistentes.map(plano));
+  const filas: FilaImportada[] = [];
+  celdas.slice(nCab + 1).forEach((f, i) => {
+    const v = col.map(c => (f || [])[c]);
+    if (v.every(x => x === undefined || x === null || String(x).trim() === '')) return;
+    const errores: string[] = [];
+    const codigo = String(v[0] ?? '').trim(), nombre = plano(v[1]), grupo = String(v[2] ?? '').trim(), fecha = fechaDeCelda(v[3]);
+    const valor = montoDe(v[4]), dep = montoDe(v[5]), meses = montoDe(v[6]);
+    if (!codigo) errores.push('sin código'); else if (usados.has(plano(codigo))) errores.push('el código ya existe'); else usados.add(plano(codigo));
+    if (!nombre) errores.push('sin descripción');
+    if (!grupo) errores.push('sin grupo');
+    if (!fecha) errores.push('fecha no válida'); else if (fecha > `${anioCierre}-12-31`) errores.push(`comprado después del cierre ${anioCierre}`);
+    if (!(valor > 0)) errores.push('valor no válido');
+    if (!(dep >= 0)) errores.push('depreciación no válida'); else if (dep > valor) errores.push('la depreciación supera el valor');
+    if (!(meses >= 0)) errores.push('meses no válidos');
+    filas.push({ fila: nCab + 2 + i, codigo, nombre, grupo, category: categoriaDeGrupo(grupo), fecha, valor, depAcumulada: dep, mesesRestantes: meses, errores });
+  });
+  return { filas };
+}

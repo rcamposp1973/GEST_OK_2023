@@ -72,7 +72,7 @@ const depreciacion: Habilidad = {
   ejecutar(c) {
     if (c.periodo.slice(5, 7) !== '12' || !c.activosFijos?.length) return [];
     const anio = c.periodo.slice(0, 4);
-    const v = c.vouchers.find(x => x.status !== 'Anulado' && x.origin === 'ACTIVO_FIJO' && String(x.date || '').startsWith(anio));
+    const v = c.vouchers.find(x => x.status !== 'Anulado' && x.origin === 'ACTIVO_FIJO' && (x as any).tipoActivoFijo !== 'CORRECCION_MONETARIA' && String(x.date || '').startsWith(anio));
     return [v
       ? { ...base(depreciacion, 'anio', c), estado: 'OK', titulo: `Depreciación ${anio} contabilizada`, detalle: `Comprobante N° ${v.voucherNumber}.`, cifras: [], evidencia: [{ tipo: 'COMPROBANTE', ref: `Comprobante N° ${v.voucherNumber}`, modulo: 'vouchers' }], devolverA: 'tributario', modulo: 'activoFijo' }
       : { ...base(depreciacion, 'anio', c), estado: 'OBSERVACION', titulo: `Depreciación ${anio} sin contabilizar`, detalle: 'Calcúlala y centralízala desde Propiedad, planta y equipos antes de cerrar el año.', cifras: [{ cantidad: true, etiqueta: 'Bienes registrados', valor: c.activosFijos.length, fuente: 'Activo fijo' }], evidencia: [], devolverA: 'tributario', modulo: 'activoFijo' }];

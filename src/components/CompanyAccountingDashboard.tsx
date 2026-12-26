@@ -10877,7 +10877,7 @@ export default function CompanyAccountingDashboard({
             const { voucherNumber: _sinNumero, ...resto } = voucherData as any;
             const r = await registrarAsiento({ studyId, companyId: company.id, maxNumeroLocal: vouchers.reduce((m, x) => Math.max(m, x.voucherNumber || 0), 0) }, {
               comprobante: { ...resto, lines: sanitizeVoucherLines((voucherData.lines || []) as VoucherLine[], accounts), status: 'Valido', origin: 'ACTIVO_FIJO' },
-              reemplaza: reemplazaIds.length ? { ids: reemplazaIds, motivo: `Depreciación ${String(voucherData.period || '').slice(0, 4)} recalculada.` } : undefined,
+              reemplaza: reemplazaIds.length ? { ids: reemplazaIds, motivo: `${(voucherData as any).tipoActivoFijo === 'CORRECCION_MONETARIA' ? 'Corrección monetaria del activo fijo' : 'Depreciación'} ${String(voucherData.period || '').slice(0, 4)} recalculada.` } : undefined,
             });
             await fetchData();
             return r.id;
@@ -10885,6 +10885,11 @@ export default function CompanyAccountingDashboard({
           onGuardarCriterio={async (criterio) => {
             await handleSaveMasterAccountingParams({ ...(rcvParams || {}), activoFijoCriterioLibros: criterio } as any);
           }}
+          onGuardarCuentaCM={async (accountId) => {
+            await handleSaveMasterAccountingParams({ ...(rcvParams || {}), correccionMonetariaAccountId: accountId } as any);
+          }}
+          costCenters={costCenters}
+          expenseItems={expenseItems}
           onNavigateToLibroDiario={() => setActiveTab('libroDiario')}
           onNavigateToVoucher={(vId) => {
             const v = vouchers.find(x => x.id === vId);

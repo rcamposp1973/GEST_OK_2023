@@ -445,6 +445,13 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Corrección monetaria: se calcula con los puntos del IPC, igual que el SII (2026: 4,8% para el activo inicial).
 - Centro de indicadores: muestra el mes completo, con UTM, IPC mensual y acumulado. El formulario ya no arrastra valores de otra fecha ni guarda ceros.
 
+## 1.81.0 — 26/12/2026
+- Activo fijo: cada bien tiene categoría, cuenta de balance, depreciación acumulada y gasto. Se puede editar.
+- Carga desde Excel de bienes que vienen de años anteriores, con valor, depreciación acumulada y meses por depreciar. No genera comprobantes y compara con la apertura.
+- La depreciación se contabiliza separada por cuenta y ya no busca cuentas por código o nombre: si falta alguna, avisa y no contabiliza.
+- Corrección monetaria del activo fijo y de su depreciación acumulada, en comprobante aparte (libros con criterio tributario y régimen que la aplica).
+- Cuadratura por cuenta entre los bienes y la contabilidad.
+
 ---
 
 ## 1.42.2 — 2026-12-05

@@ -26,6 +26,14 @@ export interface ActivoDepreciable {
   usefulLifeTributariaMonths?: number;
   tipoDepreciacionTributaria?: MetodoTributario;
   usefulLifeIFRSMonths?: number;
+  /**
+   * Saldos de apertura: para bienes que vienen de otra contabilidad. Son las cifras al 31/12 de aperturaAnio, tal como
+   * quedaron en los libros; desde el año siguiente se sigue calculando sobre ellas y no se reconstruye la historia.
+   */
+  aperturaAnio?: number;
+  aperturaValor?: number;            // valor del bien, ya actualizado
+  aperturaDepAcumulada?: number;     // depreciación acumulada, ya actualizada
+  aperturaMesesRestantes?: number;   // vida útil que queda por depreciar
 }
 
 export interface OpcionesDepreciacion {
@@ -76,6 +84,11 @@ export interface MiradaTributaria {
   valorNetoActualizado: number;
   ejercicio: number;
   valorNetoFinal: number;
+  /** Detalle bruto, para contabilizar: valor del bien, depreciación acumulada y corrección monetaria de cada uno. */
+  brutoInicial: number;
+  depAcumuladaInicial: number;
+  cmBruto: number;
+  cmDepAcumulada: number;
 }
 
 export interface CalculoDepreciacion {
@@ -125,7 +138,41 @@ export function regimenAplicaCM(regimen?: string): boolean {
   return !/D3|D8|PRO\s*_?PYME/i.test(String(regimen || ''));
 }
 
+/** Bien con saldos de apertura: sigue desde las cifras de los libros al 31/12 de aperturaAnio. */
+function calcularDesdeApertura(a: ActivoDepreciable, op: OpcionesDepreciacion): CalculoDepreciacion {
+  const noDepreciable = String(a.category || '').toUpperCase() === 'TERRENOS';
+  const valor0 = Math.max(0, entero(a.aperturaValor));
+  const dep0 = Math.min(valor0, Math.max(0, entero(a.aperturaDepAcumulada)));
+  const restantes0 = noDepreciable ? 0 : Math.max(0, entero(a.aperturaMesesRestantes));
+  const desde = Number(a.aperturaAnio);
+  const existe = op.anio >= desde;
+  const enAnio = op.anio > desde ? 12 : 0;
+  const previos = Math.max(0, (op.anio - desde - 1) * 12);
+
+  // Financiera: sin corrección monetaria, lineal sobre los meses que quedan
+  const pend = restantes0 > 0 ? Math.max(0, valor0 - dep0 - Math.max(0, entero(a.residualValue))) : 0;
+  const acum = (m: number) => dep0 + (restantes0 === 0 ? 0 : m >= restantes0 ? pend : Math.round((pend / restantes0) * m));
+  const fIni = existe ? acum(previos) : 0, fFin = existe ? acum(previos + enAnio) : 0;
+  const financiero: MiradaFinanciera = { base: pend, vidaMeses: restantes0, acumuladaInicial: fIni, ejercicio: fFin - fIni, acumuladaFinal: fFin, valorLibros: existe ? valor0 - fFin : 0 };
+
+  // Tributaria: año a año, reajustando por separado el bien y su depreciación acumulada
+  let bruto = valor0, dep = dep0, rest = restantes0;
+  let t: MiradaTributaria = { vidaMeses: restantes0, valorNetoInicial: existe ? bruto - dep : 0, reajuste: 0, valorNetoActualizado: existe ? bruto - dep : 0, ejercicio: 0, valorNetoFinal: existe ? bruto - dep : 0, brutoInicial: existe ? bruto : 0, depAcumuladaInicial: existe ? dep : 0, cmBruto: 0, cmDepAcumulada: 0 };
+  for (let y = desde + 1; y <= op.anio; y++) {
+    const neto = bruto - dep;
+    const exacto = op.ipcMensual ? factorCM(y, null, op.ipcMensual, op.ipcPuntos) : null;
+    const f = !op.aplicaCM || neto <= 1 ? 1 : exacto !== null ? exacto : y === op.anio ? 1 + (Number(op.ipcPorcentaje) || 0) / 100 : 1;
+    const cmBruto = Math.round(bruto * (f - 1)), cmDep = Math.round(dep * (f - 1));
+    const actualizado = neto + cmBruto - cmDep;
+    const ejercicio = rest <= 0 ? 0 : rest <= 12 ? Math.max(0, actualizado - 1) : Math.round((actualizado / rest) * 12);
+    t = { vidaMeses: restantes0, valorNetoInicial: neto, reajuste: cmBruto - cmDep, valorNetoActualizado: actualizado, ejercicio, valorNetoFinal: actualizado - ejercicio, brutoInicial: bruto, depAcumuladaInicial: dep, cmBruto, cmDepAcumulada: cmDep };
+    bruto += cmBruto; dep += cmDep + ejercicio; rest = Math.max(0, rest - 12);
+  }
+  return { mesesPrevios: previos, mesesEjercicio: Math.min(enAnio, Math.max(0, restantes0 - previos)), noDepreciable, financiero, tributario: t, diferenciaTemporaria: financiero.valorLibros - t.valorNetoFinal, ajusteRLI: financiero.ejercicio - t.ejercicio };
+}
+
 export function calcularDepreciacion(a: ActivoDepreciable, op: OpcionesDepreciacion): CalculoDepreciacion {
+  if (Number(a.aperturaAnio) > 0) return calcularDesdeApertura(a, op);
   const hist = Math.max(0, entero(a.acquisitionValue));
   const { previos, enAnio } = mesesDeUso(a.acquisitionDate, op.anio);
   const noDepreciable = String(a.category || '').toUpperCase() === 'TERRENOS';
@@ -154,11 +201,13 @@ export function calcularDepreciacion(a: ActivoDepreciable, op: OpcionesDepreciac
   const am = anioMes(a.acquisitionDate);
   // Reajuste: año completo para los bienes del inicio; desde el mes anterior a la compra hasta noviembre para los del año
   let reajuste = 0;
+  let factor = 1;
   if (op.aplicaCM && existe) {
     const exacto = op.ipcMensual ? factorCM(op.anio, compraEnAnio && am ? am.mes : null, op.ipcMensual, op.ipcPuntos) : null;
-    if (exacto !== null) reajuste = Math.round(valorNetoInicial * (exacto - 1));
+    if (exacto !== null) { factor = exacto; reajuste = Math.round(valorNetoInicial * (exacto - 1)); }
     else {
       const fraccion = compraEnAnio && am ? Math.max(0, 12 - am.mes) / 12 : 1;
+      factor = 1 + (Number(op.ipcPorcentaje) || 0) / 100 * fraccion;
       reajuste = Math.round(valorNetoInicial * (Number(op.ipcPorcentaje) || 0) / 100 * fraccion);
     }
   }
@@ -170,7 +219,9 @@ export function calcularDepreciacion(a: ActivoDepreciable, op: OpcionesDepreciac
     const porDepreciar = Math.max(0, valorNetoActualizado - piso);
     ejercicioT = enAnio >= restantes ? porDepreciar : Math.round((porDepreciar / restantes) * enAnio);
   }
+  const cmBruto = reajuste === 0 ? 0 : Math.round(hist * (factor - 1));
   const tributario: MiradaTributaria = {
+    brutoInicial: existe ? hist : 0, depAcumuladaInicial: existe ? hist - valorNetoInicial : 0, cmBruto, cmDepAcumulada: cmBruto - reajuste,
     vidaMeses: vidaT, valorNetoInicial, reajuste, valorNetoActualizado,
     ejercicio: ejercicioT,
     valorNetoFinal: valorNetoActualizado - ejercicioT,

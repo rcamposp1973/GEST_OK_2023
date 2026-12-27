@@ -1,3 +1,4 @@
+import * as AP from '../src/utils/gestRta/apertura';
 import * as C from '../src/utils/compras';
 import * as V from '../src/utils/ventas';
 let fallos=0; const ok=(n:string,v:boolean)=>{console.log((v?'OK   ':'FALLA ')+n); if(!v) fallos++;};
@@ -839,22 +840,22 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
   const op = { anio: 2026, ipcPorcentaje: 4, aplicaCM: true };
   ok('PPE: meses por texto, sin corrimiento de zona horaria (compra 1 de enero = 12 meses)', D.mesesDeUso('2026-01-01', 2026).enAnio === 12 && D.mesesDeUso('2024-07-15', 2026).previos === 18 && D.mesesDeUso('2027-02-01', 2026).enAnio === 0);
   const a = D.calcularDepreciacion({ acquisitionDate: '2024-07-15', acquisitionValue: 12000000, usefulLifeIFRSMonths: 84, usefulLifeTributariaMonths: 84, tipoDepreciacionTributaria: 'LINEAL' }, op);
-  ok('PPE financiera: acumula años anteriores y deprecia el año sobre costo histórico', a.financiero.acumuladaInicial === 2571429 && a.financiero.ejercicio === 1714285 && a.financiero.valorLibros === 7714286);
-  ok('PPE tributaria: valor neto reajustado / vida útil restante', a.tributario.valorNetoInicial === 9428572 && a.tributario.reajuste === 377143 && a.tributario.ejercicio === 1782857 && a.tributario.valorNetoFinal === 8022858);
-  ok('PPE: diferencia temporaria y ajuste RLI', a.diferenciaTemporaria === 7714286 - 8022858 && a.ajusteRLI === 1714285 - 1782857);
+  ok('PPE libros: lineal con corrección monetaria; con la misma vida útil es igual a la tributaria', a.financiero.acumuladaInicial === 2571429 && a.financiero.ejercicio === 1782857 && a.financiero.cmBruto === 480000 && a.financiero.valorLibros === a.tributario.valorNetoFinal);
+  ok('PPE tributaria: valor neto reajustado / vida útil restante', a.tributario.valorNetoInicial === 9428571 && a.tributario.reajuste === 377143 && a.tributario.ejercicio === 1782857 && a.tributario.valorNetoFinal === 8022857);
+  const ac = D.calcularDepreciacion({ acquisitionDate: '2026-01-10', acquisitionValue: 12000000, usefulLifeIFRSMonths: 72, usefulLifeTributariaMonths: 72, tipoDepreciacionTributaria: 'ACELERADA_UN_TERCIO' }, { ...op, aplicaCM: false });
+  ok('PPE: sin diferencia de método no hay ajuste; con acelerada, el ajuste a la RLI es libros menos tributaria', a.diferenciaTemporaria === 0 && a.ajusteRLI === 0 && ac.financiero.ejercicio === 2000000 && ac.tributario.ejercicio === 6000000 && ac.ajusteRLI === -4000000 && ac.diferenciaTemporaria === 4000000);
   const b = D.calcularDepreciacion({ acquisitionDate: '2026-10-01', acquisitionValue: 3600000, usefulLifeIFRSMonths: 36, usefulLifeTributariaMonths: 36 }, op);
-  ok('PPE: compra del año (3 meses) con reajuste proporcional', b.financiero.ejercicio === 300000 && b.tributario.reajuste === 24000 && b.tributario.ejercicio === 302000);
+  ok('PPE: compra del año (3 meses) con reajuste proporcional', b.financiero.ejercicio === 302000 && b.tributario.reajuste === 24000 && b.tributario.ejercicio === 302000);
   const c = D.calcularDepreciacion({ acquisitionDate: '2020-01-01', acquisitionValue: 1200000, usefulLifeIFRSMonths: 36, usefulLifeTributariaMonths: 36 }, op);
-  ok('PPE: se detiene al término de la vida útil (libros en 0, tributario en $1)', c.financiero.ejercicio === 0 && c.financiero.valorLibros === 0 && c.tributario.ejercicio === 0 && c.tributario.valorNetoFinal === 1);
+  ok('PPE: se detiene al término de la vida útil (queda en $1)', c.financiero.ejercicio === 0 && c.financiero.valorLibros === 1 && c.tributario.ejercicio === 0 && c.tributario.valorNetoFinal === 1);
   const t = D.calcularDepreciacion({ category: 'TERRENOS', acquisitionDate: '2022-05-01', acquisitionValue: 50000000 }, op);
-  ok('PPE: terrenos no se deprecian', t.financiero.ejercicio === 0 && t.tributario.ejercicio === 0 && t.financiero.valorLibros === 50000000);
+  ok('PPE: terrenos no se deprecian, pero sí se corrigen', t.financiero.ejercicio === 0 && t.tributario.ejercicio === 0 && t.financiero.valorLibros === 52000000);
   const e = D.calcularDepreciacion({ acquisitionDate: '2026-03-05', acquisitionValue: 5000000, usefulLifeIFRSMonths: 60, tipoDepreciacionTributaria: 'INSTANTANEA_PROPYME' }, { ...op, aplicaCM: false });
   ok('PPE: instantánea Pro Pyme deja $1 y sin corrección monetaria; la financiera sigue su vida útil', e.tributario.ejercicio === 4999999 && e.tributario.reajuste === 0 && e.tributario.valorNetoFinal === 1 && e.financiero.ejercicio === 833333);
   ok('PPE: acelerada = un tercio en años enteros', D.vidaTributariaMeses({ acquisitionDate: '', acquisitionValue: 0, usefulLifeTributariaMonths: 84, tipoDepreciacionTributaria: 'ACELERADA_UN_TERCIO' }) === 24);
   ok('PPE: Pro Pyme no aplica corrección monetaria; 14 A sí', !D.regimenAplicaCM('14_D3_PROPYME_GENERAL') && !D.regimenAplicaCM('14 D8 Pro Pyme Transparente') && D.regimenAplicaCM('14_A_SEMI_INTEGRADO') && D.regimenAplicaCM(undefined));
-  ok('PPE: el libro usa la financiera salvo que se elija la tributaria', D.depreciacionContable(a, 'FINANCIERO') === 1714285 && D.depreciacionContable(a, 'TRIBUTARIO') === 1782857);
   const vista = readFileSync('src/components/ActivoFijoView.tsx', 'utf8');
-  ok('PPE: la pantalla procesa por mes según el criterio y no procesa si hay bloqueos', /depreciacionContable\(c, criterioLibros\)/.test(vista) && /onProcesarMes\(proceso\.comprobantes, nombreMes\)/.test(vista) && /proceso\.bloqueos\.length\) return/.test(vista) && !/new Date\(asset\.acquisitionDate\)/.test(vista));
+  ok('PPE: la pantalla procesa por mes la financiera y no procesa si hay bloqueos', !/criterioLibros/.test(vista) && /depreciacionLibros: c\.financiero\.ejercicio/.test(vista) && /onProcesarMes\(proceso\.comprobantes, /.test(vista) && /proceso\.bloqueos\.length\) return/.test(vista) && !/new Date\(asset\.acquisitionDate\)/.test(vista));
 }
 { // Operaciones: costo de ventas automático (PMP) y aviso de compra
   const K = await import('../src/utils/costoVentas');
@@ -1219,7 +1220,7 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
   ok('CM: compra de octubre se reajusta con octubre y noviembre; compra de diciembre no se reajusta', fo !== null && Math.abs(fo - 1.004 * 1.002) < 1e-12 && D.factorCM(2026, 12, p => ipc[p]) === 1);
   ok('CM: si falta un mes oficial no se inventa (se pide el %)', D.factorCM(2026, null, p => (p === '2026-11' ? undefined : ipc[p])) === null);
   const c = D.calcularDepreciacion({ acquisitionDate: '2024-07-15', acquisitionValue: 12000000, usefulLifeIFRSMonths: 84, usefulLifeTributariaMonths: 84 }, { anio: 2026, ipcPorcentaje: 0, aplicaCM: true, ipcMensual: p => ipc[p] });
-  ok('CM: el reajuste usa el IPC oficial exacto', c.tributario.reajuste === Math.round(9428572 * (esperado - 1)));
+  ok('CM: el reajuste usa el IPC oficial exacto', c.tributario.reajuste === Math.round(12000000 * (esperado - 1)) - Math.round(2571429 * (esperado - 1)));
 }
 { // LRE (Dirección del Trabajo): formato del Suplemento, códigos oficiales y totales cuadrados
   const E = await import('../src/utils/lre');
@@ -1978,9 +1979,9 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const fila = (id: string, extra: any) => { const activo = { id, code: id, name: id, ...bien(1000000, 200000, 60), ...extra }; return { activo, calculo: D.calcularDepreciacion(activo, op(2025)) }; };
     const f1 = fila('A', { accountAssetId: 'v', accountDepreciationId: 'd', accountExpenseId: 'g', costCenter: 'ADM' }), f2 = fila('B', { accountAssetId: 'm', accountDepreciationId: 'd', accountExpenseId: 'g', costCenter: 'VTA' });
     const cuadraA = (x: any) => x.lineas.reduce((t: number, l: any) => t + l.debit - l.credit, 0) === 0;
-    const dep = F.asientoDepreciacion([f1, f2], accs, 'TRIBUTARIO', 'diciembre 2025');
+    const dep = F.asientoDepreciacion([f1, f2], accs, 'diciembre 2025');
     ok('Activo fijo: la depreciación se separa por cuenta y centro de costo, y cuadra', dep.faltan.length === 0 && dep.lineas.length === 3 && cuadraA(dep) && dep.total === f1.calculo.tributario.ejercicio * 2);
-    ok('Activo fijo: sin cuenta no se adivina (no usa la 4102 HONORARIOS)', (() => { const x = F.asientoDepreciacion([fila('A', { accountAssetId: 'v' })], accs, 'TRIBUTARIO', 'diciembre 2025'); return x.faltan.length === 2 && x.lineas.length === 0; })());
+    ok('Activo fijo: sin cuenta no se adivina (no usa la 4102 HONORARIOS)', (() => { const x = F.asientoDepreciacion([fila('A', { accountAssetId: 'v' })], accs, 'diciembre 2025'); return x.faltan.length === 2 && x.lineas.length === 0; })());
     const cmA = F.asientoCorreccion([f1, f2], accs, 'c', 'diciembre 2025');
     ok('Activo fijo: C.M. separada por cuenta de balance, contra la cuenta de C.M., y cuadra', cmA.faltan.length === 0 && cuadraA(cmA) && cmA.lineas.some(l => l.accountId === 'v' && l.debit === 34000) && cmA.lineas.some(l => l.accountId === 'c' && l.credit === 54400));
     const ap: any = { id: 'x', status: 'Valido', date: '2025-01-01', lines: [{ accountId: 'v', debit: 1000000, credit: 0 }, { accountId: 'm', debit: 900000, credit: 0 }, { accountId: 'd', debit: 0, credit: 400000 }] };
@@ -1997,7 +1998,7 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const libro: any[] = []; let nro = 0; const resumen: string[] = [];
     for (let mes = 1; mes <= 12; mes++) {
       const fs = filaM(mes);
-      const pl = F.planProcesoMensual({ vouchers: libro, anio: 2025, mes, depreciacion: F.asientoDepreciacion(fs, accs, 'TRIBUTARIO', 'x'), correccion: F.asientoCorreccion(fs, accs, 'c', 'x') });
+      const pl = F.planProcesoMensual({ vouchers: libro, anio: 2025, mes, depreciacion: F.asientoDepreciacion(fs, accs, 'x'), correccion: F.asientoCorreccion(fs, accs, 'c', 'x') });
       resumen.push(`${pl.comprobantes.filter(c => c.clase === 'REVERSA').length}/${pl.comprobantes.filter(c => c.clase === 'PROCESO').length}/${pl.bloqueos.length}`);
       pl.comprobantes.forEach(c => { nro++; libro.push({ id: 'p' + nro, voucherNumber: nro, status: 'Valido', origin: 'ACTIVO_FIJO', date: c.fecha, lines: c.lineas, tipoActivoFijo: c.tipo, reversaDe: c.reversaDe }); });
     }
@@ -2005,7 +2006,30 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Activo fijo mensual: enero (C.M. de enero 2025 es 0) sin reversa; de marzo en adelante reversa y contabiliza ambos', resumen[0] === '0/1/0' && resumen[1] === '1/2/0' && resumen.slice(2).every(x => x === '2/2/0'));
     ok('Activo fijo mensual: el saldo de cada mes es el acumulado y diciembre queda con el año completo', saldoDe('g', '2025-06-30') === filaM(6).reduce((t, x) => t + x.calculo.tributario.ejercicio, 0) && saldoDe('g', '2025-12-31') === dep.total && saldoDe('v', '2025-12-31') === f1.calculo.tributario.cmBruto);
     const vacio = { lineas: [], total: 0, faltan: [] };
-    ok('Activo fijo mensual: no deja procesar un mes anterior a uno ya procesado', F.planProcesoMensual({ vouchers: libro, anio: 2025, mes: 5, depreciacion: dep, correccion: null }).bloqueos.some(t => t.includes('junio 2025')));
+    {
+      const vac = F.asientoDepreciacion([], accs, ''); const asi = (n: number) => ({ ...vac, lineas: [{ id: 'l1', accountId: 'g', debit: n, credit: 0 }, { id: 'l2', accountId: 'd', debit: 0, credit: n }] as any[], total: n });
+      let lib: any[] = []; let num = 0;
+      const correr = (mes: number, n: number, deshacer = false) => {
+        const pl = F.planProcesoMensual({ vouchers: lib, anio: 2026, mes, depreciacion: asi(n), correccion: null, deshacer });
+        const ids = new Map(pl.comprobantes.map(c => [c.clave, `x${++num}`])); const fuera = [...pl.comprobantes.flatMap(c => c.reemplaza), ...pl.anular];
+        lib = [...lib.map(v => fuera.includes(v.id) ? { ...v, status: 'Anulado' } : v), ...pl.comprobantes.map(c => ({ id: ids.get(c.clave), voucherNumber: num, status: 'Valido', origin: 'ACTIVO_FIJO', tipoActivoFijo: c.tipo, date: c.fecha, lines: c.lineas, reversaDe: c.reversaDe ? ids.get(c.reversaDe) || c.reversaDe : undefined }))];
+        return pl;
+      };
+      const vivos = () => lib.filter(v => v.status !== 'Anulado').map(v => `${v.date.slice(5)}${v.reversaDe ? 'R' : ''}${v.lines.reduce((t: number, l: any) => t + l.debit, 0)}`).sort().join(' ');
+      correr(1, 10); correr(2, 20); correr(3, 30);
+      const base = vivos();
+      correr(1, 11);
+      ok('Activo fijo mensual: reprocesar enero reemplaza su comprobante y su reversa de febrero, y nada más', base === '01-3110 02-01R10 02-2820 03-01R20 03-3130' && vivos() === '01-3111 02-01R11 02-2820 03-01R20 03-3130');
+      // Eliminó enero y febrero, pero quedaron las reversas
+      lib = lib.filter(v => v.status !== 'Anulado' && (v.reversaDe || v.date === '2026-03-31')); correr(1, 12);
+      ok('Activo fijo mensual: si se eliminaron los comprobantes, se contabiliza de nuevo y se anulan las reversas sueltas', vivos() === '01-3112 03-01R12 03-3130');
+      correr(2, 22);
+      ok('Activo fijo mensual: un mes intermedio mueve la reversa del anterior', vivos() === '01-3112 02-01R12 02-2822 03-01R22 03-3130');
+      correr(2, 0, true);
+      ok('Activo fijo mensual: deshacer un mes quita su comprobante y acomoda las reversas', vivos() === '01-3112 03-01R12 03-3130');
+      correr(3, 0, true);
+      ok('Activo fijo mensual: deshacer el último mes quita también la reversa que creó', vivos() === '01-3112' && (correr(1, 0, true), vivos() === ''));
+    }
     const re = F.planProcesoMensual({ vouchers: libro, anio: 2025, mes: 12, depreciacion: dep, correccion: cmA });
     ok('Activo fijo mensual: reprocesar reemplaza el del mes y no vuelve a reversar', re.comprobantes.length === 2 && re.comprobantes.every(c => c.clase === 'PROCESO' && c.reemplaza.length === 1));
     ok('Activo fijo mensual: enero del año siguiente no reversa diciembre', F.planProcesoMensual({ vouchers: libro, anio: 2026, mes: 1, depreciacion: vacio, correccion: null }).comprobantes.length === 0);
@@ -2021,6 +2045,34 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const movs = (as: any[], mes: number) => F.movimientosDelMes([f1.activo, f2.activo, ...as], accs, [ap2, compra, venta], 2025, mes);
     ok('Activo fijo: los registros del mes muestran lo que falta llevar al auxiliar, solo de ese mes', movs([], 4).length === 0 && movs([], 5).length === 1 && movs([], 5)[0].pendiente === 500000 && movs([], 8).length === 1 && movs([], 8)[0].tipo === 'BAJA');
     ok('Activo fijo: un registro se puede dividir en varios bienes; sin vínculo se reconoce por cuenta, mes y monto', movs([{ ...alta, acquisitionValue: 200000, origenLinea: 'co|0' }], 5)[0].pendiente === 300000 && movs([alta], 5)[0].pendiente === 0);
+    // Ajuste a la RLI propuesto
+    const acel = { ...f1.activo, aperturaDepAcumuladaTrib: 400000, aperturaMesesRestantesTrib: 24 };
+    const fr = [{ activo: acel, calculo: D.calcularDepreciacion(acel, op(2025)) }, f2];
+    const depR = F.asientoDepreciacion(fr, accs, 'x');
+    const dic: any = { id: 'dic', status: 'Valido', origin: 'ACTIVO_FIJO', date: '2025-12-31', lines: depR.lineas, tipoActivoFijo: 'DEPRECIACION' };
+    const pr = F.propuestaRLI(fr, [dic], 2025), sinDic = F.propuestaRLI(fr, [], 2025);
+    const c0 = fr[0].calculo;
+    ok('RLI: agrega la depreciación de los libros y deduce la tributaria, con la diferencia de C.M.', pr.lista && pr.ajustes.find(x => x.id === 'af-fin')!.monto === depR.total && pr.ajustes.find(x => x.id === 'af-trib')!.tipo === 'DEDUCCION' && pr.neto === c0.ajusteRLI + c0.tributario.reajuste - c0.financiero.reajuste && c0.ajusteRLI < 0);
+    ok('RLI: el neto es la variación de la diferencia temporaria', pr.neto === (c0.tributario.valorNetoFinal - c0.financiero.valorLibros) - (c0.tributario.valorNetoInicial - c0.financiero.valorNetoInicial));
+    ok('RLI: sin diciembre procesado, o si cambió el cálculo, se propone pero no se aplica', !sinDic.lista && sinDic.motivo.includes('diciembre') && !F.propuestaRLI(fr, [{ ...dic, lines: [{ debit: 1, credit: 0 }, { debit: 0, credit: 1 }] }], 2025).lista);
+    // Vida útil: inicial, transcurrida y saldo; cambio solo financiero; agotada no corrige ni deprecia
+    const bienVU = { acquisitionDate: '2024-01-01', acquisitionValue: 1200000, aperturaAnio: 2025, aperturaValor: 1200000, aperturaDepAcumulada: 0, aperturaMesesRestantes: 24 } as any;
+    const sinCM = { anio: 2026, mes: 6, ipcPorcentaje: 10, aplicaCM: false }, cv = D.calcularDepreciacion({ ...bienVU, cambiosVidaFinanciera: [{ desde: '2026-04', meses: 42 }] }, sinCM);
+    ok('Vida útil: el cambio rige hacia adelante, solo en libros', cv.financiero.ejercicio === 150000 + 75000 && cv.financiero.vidaInicial === 24 && cv.financiero.vidaTranscurrida === 6 && cv.financiero.vidaSaldo === 39 && cv.tributario.ejercicio === 300000 && cv.tributario.vidaSaldo === 18);
+    ok('Vida útil: antes del mes del cambio no se altera lo ya procesado', D.calcularDepreciacion({ ...bienVU, cambiosVidaFinanciera: [{ desde: '2026-04', meses: 42 }] }, { ...sinCM, mes: 3 }).financiero.ejercicio === D.calcularDepreciacion(bienVU, { ...sinCM, mes: 3 }).financiero.ejercicio);
+    const ago = D.calcularDepreciacion({ ...bienVU, aperturaMesesRestantes: 0, aperturaDepAcumulada: 1000000 }, { ...sinCM, aplicaCM: true });
+    ok('Vida útil agotada: ni corrige ni deprecia', ago.tributario.cmBruto === 0 && ago.tributario.ejercicio === 0 && ago.tributario.valorNetoFinal === 200000 && ago.diferenciaTemporaria === 0);
+    const vt = D.calcularDepreciacion({ ...bienVU, aperturaValorTrib: 2400000 }, sinCM);
+    ok('Saldos tributarios propios al inicio', vt.financiero.brutoInicial === 1200000 && vt.tributario.brutoInicial === 2400000 && vt.tributario.ejercicio === 600000);
+    ok('Año anterior: arrastra la pérdida y revierte los ajustes temporales; no duplica la pérdida escrita a mano', (() => {
+      const sa = { anioInicio: 2026, cptInicial: 5, perdidaArrastre: 1000, ajustesTemporales: [{ id: 'v', concepto: 'Provisión vacaciones', tipo: 'AGREGADO' as const, monto: 300 }] };
+      const x = AP.propuestaAnioAnterior({ anio: 2026, base: null, saldos: sa, factor: 1.05, perdidaManual: false });
+      return x.length === 2 && x[0].monto === 1050 && x[1].tipo === 'DEDUCCION' && x[1].monto === 300
+        && AP.propuestaAnioAnterior({ anio: 2026, base: null, saldos: sa, factor: 1, perdidaManual: true }).length === 1
+        && AP.propuestaAnioAnterior({ anio: 2027, base: -70, saldos: sa, factor: 1, perdidaManual: false })[0].monto === 70
+        && AP.propuestaAnioAnterior({ anio: 2027, base: 70, saldos: sa, factor: 1, perdidaManual: false }).length === 0;
+    })());
+    ok('Año anterior: se pide si no está en el sistema ni en los saldos', AP.faltaAnioAnterior(2026, false, null) && !AP.faltaAnioAnterior(2026, true, null) && !AP.faltaAnioAnterior(2026, false, { anioInicio: 2026, cptInicial: 0, perdidaArrastre: 0 }));
     const lee = F.leerPlanillaActivos([['x'], F.COLUMNAS_AF, ['AF-1', 'Camión', 'VEHICULOS', '31/01/2024', 1000, 200, 48], ['AF-1', 'Otro', 'Muebles y útiles', 45322, '1.500', 2000, 0]], [], 2025);
     ok('Activo fijo: lee la planilla, fechas y montos chilenos, e informa las filas malas', lee.filas.length === 2 && lee.filas[0].errores.length === 0 && lee.filas[0].fecha === '2024-01-31' && lee.filas[0].category === 'VEHICULOS' && lee.filas[1].valor === 1500 && lee.filas[1].category === 'MUEBLES_UTILES' && lee.filas[1].errores.length === 2);
     const conCtas = F.leerPlanillaActivos([[...F.COLUMNAS_AF, ...F.COLUMNAS_CUENTAS_AF], ['AF-1', 'A', 'VEHICULOS', '31/01/2024', 1000, 200, 48, 1201, '1209', '4105 DEPRECIACION', 'ADM', 'X1'], ['AF-2', 'B', 'VEHICULOS', '31/01/2024', 1000, 200, 48, 9999, 1209, 4102002, 'ADM', '']], [], 2025);

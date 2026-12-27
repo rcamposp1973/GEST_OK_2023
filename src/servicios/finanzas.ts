@@ -37,6 +37,8 @@ export interface ContextoFinanzas {
 export interface PedidoAsiento {
   /** El comprobante armado por el área. Si trae número, debe venir del contador único (reserva previa). */
   comprobante: Omit<Voucher, 'id' | 'voucherNumber' | 'totalDebit' | 'totalCredit'> & { voucherNumber?: number; totalDebit?: number; totalCredit?: number };
+  /** Id nuevo ya reservado, para que otro comprobante de la misma operación pueda referirse a éste. */
+  id?: string;
   /** Comprobantes que éste reemplaza: se anulan en la misma operación. */
   reemplaza?: { ids: string[]; motivo: string };
   /** Documentos del área que quedan enlazados al comprobante (misma operación). `coleccion` es relativa a la empresa. */
@@ -90,6 +92,9 @@ async function validarConPlanVigente(companyRef: ReturnType<typeof doc>, v: Para
   }
   return { errores, periodoCerrado: reglas.periodoCerrado };
 }
+
+/** Reserva el id de un comprobante que todavía no se graba. */
+export const nuevoIdAsiento = (ctx: ContextoFinanzas): string => doc(collection(db, 'studies', ctx.studyId, 'companies', ctx.companyId, 'vouchers')).id;
 
 export async function registrarAsiento(ctx: ContextoFinanzas, pedido: PedidoAsiento): Promise<AsientoRegistrado> {
   return (await registrarAsientos(ctx, [pedido]))[0];
@@ -148,7 +153,7 @@ export async function registrarAsientos(ctx: ContextoFinanzas, pedidos: PedidoAs
   const salida: AsientoRegistrado[] = [];
   for (const { v, lines, reemplazados, p } of preparados) {
     const numero = Number(v.voucherNumber) > 0 ? Number(v.voucherNumber) : siguiente++;
-    const ref = doc(collection(companyRef, 'vouchers'));
+    const ref = p.id ? doc(companyRef, 'vouchers', p.id) : doc(collection(companyRef, 'vouchers'));
     lote.set(ref, sinIndefinidos({
       ...v, lines, voucherNumber: numero, period: v.period || String(v.date).slice(0, 7),
       totalDebit: lines.reduce((t, l) => t + (Number(l.debit) || 0), 0), totalCredit: lines.reduce((t, l) => t + (Number(l.credit) || 0), 0),

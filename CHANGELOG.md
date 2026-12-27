@@ -480,6 +480,15 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 ## 1.82.2 — 27/12/2026
 - Activo fijo: el informe separa la corrección monetaria del activo y la de su depreciación acumulada (antes mostraba solo el neto), con valor inicial, valor actualizado, depreciación del período, acumulada y valor neto. Se puede ver la mirada tributaria o la financiera sin cambiar el criterio de los libros. El Excel sale con las mismas columnas.
 
+## 1.83.0 — 27/12/2026
+- Activo fijo: a los libros va una sola depreciación, la financiera: lineal y con corrección monetaria si el régimen la aplica. Se eliminó la elección de criterio. La tributaria (normal, acelerada o instantánea) corre en paralelo y no se contabiliza.
+- Renta anual: propone sola el ajuste a la RLI del activo fijo (agrega la de los libros, deduce la tributaria). Se aplica cuando diciembre está procesado y se puede excluir.
+- Informe de activo fijo: vistas Libros, Tributaria y Comparación RLI, con vida útil inicial, transcurrida y saldo.
+- Activo fijo: cambios de vida útil financiera desde un mes, saldos de apertura tributarios propios (también en la planilla) y aviso de si libros y tributario cuadran. Agotada la vida útil, no se corrige ni se deprecia.
+- Activo fijo: cualquier mes se puede volver a procesar. Reemplaza su comprobante y su reversa del mes siguiente, y si fueron eliminados los contabiliza de nuevo. Botón para deshacer un mes.
+- Renta: si falta el año anterior, se piden sus determinaciones (RLI o pérdida, CPT, registros y ajustes temporales) o se marca empresa nueva; sin eso no se cierra el año. La pérdida y las reversas se proponen solas. Gest_Rta parte con el régimen de la empresa.
+- Ventanas: eliminar, anular, reactivar y duplicar comprobante quedan sobre el comprobante. En todo el sistema, la última ventana abierta queda encima.
+
 ---
 
 ## 1.42.2 — 2026-12-05

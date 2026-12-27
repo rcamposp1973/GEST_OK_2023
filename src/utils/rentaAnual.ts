@@ -128,6 +128,12 @@ export interface HojaRenta {
   regimen: RegimenRenta;
   tasaIdpc: number;
   ajustes: AjusteRenta[];
+  /** true: el contador decidió no usar el ajuste que propone Activo Fijo. */
+  excluirActivoFijo?: boolean;
+  /** true: el contador decidió no usar los ajustes que vienen del año anterior. */
+  excluirAnterior?: boolean;
+  /** Ajustes propuestos que se están aplicando (no se guardan como manuales). */
+  ajustesAuto?: AjusteRenta[];
   ppmPagados: number;
   /** Corrección monetaria (reajuste) de los PPM al 31-12, si no está contabilizada en la cuenta de PPM. */
   ppmCm?: number;
@@ -175,13 +181,15 @@ export function calcularRenta(datos: DatosContablesAnio, hoja: HojaRenta): Resul
   const idpc = transparente ? 0 : Math.round(rli * (Number(hoja.tasaIdpc) || 0) / 100);
   const saldoImpuesto = idpc - (Number(hoja.ppmPagados) || 0) - (Number(hoja.ppmCm) || 0) - (Number(hoja.otrosCreditos) || 0);
 
+  // La pérdida de arrastre propuesta ya está en los resultados de años anteriores: no rebaja el capital propio otra vez
+  const perdidaAnterior = (hoja.ajustesAuto || []).filter(a => a.id === 'ant-perdida').reduce((s, a) => s + a.monto, 0);
   let cpt: number;
   if (hoja.regimen === '14_A_SEMI_INTEGRADO') {
     cpt = datos.activos - datos.pasivos + hoja.ajustesCpt.reduce((s, a) => s + (Number(a.monto) || 0), 0);
   } else {
     // CPT simplificado: capital aportado ± aumentos/disminuciones + utilidades tributarias + resultado tributario del año − retiros
     cpt = (Number(hoja.capitalAportado) || 0) + (Number(hoja.aumentosCapital) || 0) - (Number(hoja.disminucionesCapital) || 0)
-      + (Number(hoja.utilidadesTributariasAnteriores) || 0) + base - (Number(hoja.retirosDelAnio) || 0);
+      + (Number(hoja.utilidadesTributariasAnteriores) || 0) + base + perdidaAnterior - (Number(hoja.retirosDelAnio) || 0);
   }
   return {
     agregados, deducciones, rli, perdidaTributaria, idpc, saldoImpuesto, cpt: Math.round(cpt),

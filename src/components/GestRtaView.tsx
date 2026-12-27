@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { RentaAnualView } from './RentaAnualView';
+import { MontoConSigno, PedirAnioAnterior, SaldosAperturaForm } from './SaldosAperturaForm';
+import { SaldosApertura, faltaAnioAnterior } from '../utils/gestRta/apertura';
 import GestRtaRegistros from './GestRtaRegistros';
 import { calcularRegistros, MovimientosRegistros, SaldosRegistros, REAJUSTE_CPT_INICIAL_PCT } from '../utils/gestRta/registros';
-import { RegimenRenta, ResultadoRenta, HojaRenta } from '../utils/rentaAnual';
+import { AjusteRenta, RegimenRenta, ResultadoRenta, HojaRenta, normalizarRegimen } from '../utils/rentaAnual';
 import { DetalleCmPpm } from './DetalleCmPpm';
 import { ipcPuntosOficial } from '../utils/ipcOficial';
 import { ipcMensualOficial } from '../utils/chileanEconomicIndicators';
@@ -54,40 +56,15 @@ interface HojaGestRta {
   propietarios: Propietario[];
   /** 14 D N° 3 y 14 A: movimientos de los registros RAI, DDAN, REX y SAC */
   registros?: MovimientosRegistros;
+  /** Ajustes automáticos con que se cerró el año: un año cerrado no cambia aunque cambien las propuestas. */
+  ajustesAuto?: AjusteRenta[];
   estado: 'BORRADOR' | 'CERRADO';
   historial: { fecha: string; usuario: string; accion: string }[];
 }
 
-interface SaldosApertura {
-  anioInicio: number; cptInicial: number; perdidaArrastre: number; notas?: string;
-  /** Registros empresariales al inicio (14 D N° 3 y 14 A) */
-  rai?: number; ddan?: number; rex?: number; sacConDevolucion?: number; sacSinDevolucion?: number; capitalAportado?: number;
-}
 const MOV_VACIO = (anio: number): MovimientosRegistros => ({ reajusteInicialPct: REAJUSTE_CPT_INICIAL_PCT[anio] ?? 0, aumentosCapital: 0, disminucionesCapital: 0, rexDelAnio: 0, ddanDelAnio: 0, retiros: 0 });
 
 const pesos = (n: number) => (n < 0 ? '-$' : '$') + Math.abs(Math.round(n || 0)).toLocaleString('es-CL');
-
-/** Monto con signo (los ajustes pueden ser negativos). */
-const MontoConSigno: React.FC<{ value: number; onChange: (n: number) => void; disabled?: boolean }> = ({ value, onChange, disabled }) => {
-  const [txt, setTxt] = useState(value ? value.toLocaleString('es-CL') : '');
-  const [foco, setFoco] = useState(false);
-  useEffect(() => { if (!foco) setTxt(value ? value.toLocaleString('es-CL') : ''); }, [value, foco]);
-  return (
-    <input
-      type="text" inputMode="numeric" disabled={disabled} value={txt} placeholder="0"
-      onFocus={() => setFoco(true)}
-      onBlur={() => setFoco(false)}
-      onChange={e => {
-        const neg = e.target.value.trim().startsWith('-');
-        const dig = e.target.value.replace(/\D/g, '');
-        const n = dig ? parseInt(dig, 10) * (neg ? -1 : 1) : 0;
-        setTxt(dig ? (neg ? '-' : '') + parseInt(dig, 10).toLocaleString('es-CL') : (neg ? '-' : ''));
-        onChange(n);
-      }}
-      className="w-32 border border-slate-300 rounded-md px-2 py-1 text-right font-mono text-xs disabled:bg-slate-50"
-    />
-  );
-};
 
 const hojaVacia = (): HojaGestRta => ({
   regimen: '14_D8', ajustes: {}, notas: {}, incluirSupermercado: false, ppmManual: 0,
@@ -101,6 +78,7 @@ export const GestRtaView: React.FC<Props> = ({ studyId, company, accounts, vouch
   const [hoja, setHoja] = useState<HojaGestRta>(hojaVacia);
   const [anterior, setAnterior] = useState<{ cptFinal: number; base: number } | null>(null);
   const [saldos, setSaldos] = useState<SaldosApertura | null>(null);
+  const [leidos, setLeidos] = useState({ anterior: '', saldos: '' }); // año ya leído, para no pedir datos antes de tiempo
   const [tab, setTab] = useState<'base' | 'cpt' | 'propietarios' | 'apertura' | 'renta' | 'registros'>('base');
   const [rentaRes, setRentaRes] = useState<{ res: ResultadoRenta; hoja: HojaRenta; anio: number } | null>(null);
   const [anteriorRegistros, setAnteriorRegistros] = useState<SaldosRegistros | null>(null);
@@ -120,8 +98,9 @@ export const GestRtaView: React.FC<Props> = ({ studyId, company, accounts, vouch
       const prev = p.exists() ? (p.data() as any) : null;
       setAnterior(prev ? { cptFinal: Number(prev.resumen?.cptFinal) || 0, base: Number(prev.resumen?.baseImponible) || 0 } : null);
       setAnteriorRegistros(prev?.resumen?.registrosFinales || null);
+      setLeidos(l => ({ ...l, anterior: refAnterior.path }));
     }, () => {});
-    const u2 = onSnapshot(refSaldos, s => setSaldos(s.exists() ? (s.data() as SaldosApertura) : null), () => {});
+    const u2 = onSnapshot(refSaldos, s => { setSaldos(s.exists() ? (s.data() as SaldosApertura) : null); setLeidos(l => ({ ...l, saldos: refSaldos.path })); }, () => {});
     return () => { u1(); u2(); };
   }, [refAnterior, refSaldos]);
 
@@ -135,6 +114,7 @@ export const GestRtaView: React.FC<Props> = ({ studyId, company, accounts, vouch
       else {
         const h = hojaVacia();
         h.cuentaPpmId = sugerirCuentaPpm(accounts);
+        if (company.regimenTributario) h.regimen = ({ '14_A_SEMI_INTEGRADO': '14_A', '14_D3_PROPYME_GENERAL': '14_D3', '14_D8_PROPYME_TRANSPARENTE': '14_D8' } as const)[normalizarRegimen(company.regimenTributario)];
         h.cpt.cptInicial = prev ? Number(prev.resumen?.cptFinal) || 0 : (sal && sal.anioInicio === anio ? sal.cptInicial : 0);
         if (prev?.hoja?.propietarios) h.propietarios = prev.hoja.propietarios;
         setHoja(h);
@@ -145,6 +125,7 @@ export const GestRtaView: React.FC<Props> = ({ studyId, company, accounts, vouch
   }, [refAnio]);
 
   const cerrado = hoja.estado === 'CERRADO';
+  const falta = leidos.anterior === refAnterior.path && leidos.saldos === refSaldos.path && faltaAnioAnterior(anio, !!anterior, saldos);
   const bloqueado = soloLectura || cerrado;
   const set = (p: Partial<HojaGestRta>) => setHoja(h => ({ ...h, ...p }));
 
@@ -265,7 +246,7 @@ export const GestRtaView: React.FC<Props> = ({ studyId, company, accounts, vouch
           {!soloLectura && !cerrado && (
             <>
               <button onClick={() => guardar(hoja, 'Guardado')} disabled={guardando} className="inline-flex items-center gap-1.5 bg-slate-900 text-white rounded-lg px-3 py-1.5 text-sm disabled:opacity-60"><Save className="w-4 h-4" /> Guardar</button>
-              <button onClick={() => guardar({ ...hoja, estado: 'CERRADO' }, 'Cerrado')} disabled={guardando || !asignacion.cuadra && hoja.propietarios.length > 0} className="inline-flex items-center gap-1.5 border border-emerald-600 text-emerald-700 rounded-lg px-3 py-1.5 text-sm hover:bg-emerald-50 disabled:opacity-50"><Lock className="w-4 h-4" /> Cerrar año</button>
+              <button onClick={() => guardar({ ...hoja, estado: 'CERRADO', ajustesAuto: rentaRes?.hoja.ajustesAuto || [] }, 'Cerrado')} title={falta ? `Faltan las determinaciones de ${anio - 1}` : undefined} disabled={guardando || falta || !asignacion.cuadra && hoja.propietarios.length > 0} className="inline-flex items-center gap-1.5 border border-emerald-600 text-emerald-700 rounded-lg px-3 py-1.5 text-sm hover:bg-emerald-50 disabled:opacity-50"><Lock className="w-4 h-4" /> Cerrar año</button>
             </>
           )}
           {!soloLectura && cerrado && (confirmarReabrir ? (
@@ -281,6 +262,8 @@ export const GestRtaView: React.FC<Props> = ({ studyId, company, accounts, vouch
 
       {aviso && <div className="text-sm bg-slate-100 text-slate-700 rounded-lg px-3 py-2">{aviso}</div>}
       {cerrado && <div className="text-sm bg-emerald-50 text-emerald-800 rounded-lg px-3 py-2 flex items-center gap-2"><Lock className="w-4 h-4" /> Año cerrado. Para modificar, reábrelo (queda en el historial).</div>}
+
+      {falta && !cerrado && tab !== 'apertura' && <PedirAnioAnterior anio={anio} saldos={saldos} soloLectura={soloLectura} onIngresar={() => setTab('apertura')} onEmpresaNueva={guardarSaldos} />}
 
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
         {(general
@@ -428,7 +411,7 @@ export const GestRtaView: React.FC<Props> = ({ studyId, company, accounts, vouch
       {general && (
         <div className={tab === 'renta' ? '' : 'hidden'}>
           <RentaAnualView studyId={studyId} company={company} accounts={accounts} vouchers={vouchers} soloLectura={bloqueado}
-            anioControlado={anio} regimenControlado={regimenRenta} embebido onResultado={setRentaRes} />
+            anioControlado={anio} regimenControlado={regimenRenta} embebido onResultado={setRentaRes} ajustesFijados={cerrado ? hoja.ajustesAuto || [] : undefined} />
         </div>
       )}
       {general && tab === 'registros' && (registrosRes && rentaRes
@@ -446,34 +429,6 @@ export const GestRtaView: React.FC<Props> = ({ studyId, company, accounts, vouch
           <ul className="mt-1 space-y-0.5">{[...hoja.historial].reverse().map((h, i) => <li key={i}>{new Date(h.fecha).toLocaleString('es-CL')} · {h.usuario} · {h.accion}</li>)}</ul>
         </details>
       )}
-    </div>
-  );
-};
-
-const SaldosAperturaForm: React.FC<{ saldos: SaldosApertura | null; anio: number; disabled?: boolean; onGuardar: (s: SaldosApertura) => void; general?: boolean; regimen?: Regimen }> = ({ saldos, anio, disabled, onGuardar, general, regimen }) => {
-  const [s, setS] = useState<SaldosApertura>(saldos || { anioInicio: anio, cptInicial: 0, perdidaArrastre: 0, notas: '' });
-  useEffect(() => { if (saldos) setS(saldos); }, [saldos]);
-  return (
-    <div className="border border-slate-200 rounded-xl bg-white p-4 max-w-xl space-y-3 text-sm">
-      <p className="text-slate-600">Saldos tributarios con que la empresa parte en Gest_Rta (los del último F22 presentado antes de usar el sistema). Desde el año siguiente se arrastran solos.</p>
-      <label className="flex items-center justify-between gap-3"><span>Primer año comercial en Gest_Rta</span>
-        <input disabled={disabled} type="number" value={s.anioInicio} onChange={e => setS({ ...s, anioInicio: Number(e.target.value) || anio })} className="w-24 border border-slate-300 rounded-md px-2 py-1 text-right" /></label>
-      <label className="flex items-center justify-between gap-3"><span>CPT inicial (F22 anterior, cód. 1545/1581)</span>
-        <MontoConSigno value={s.cptInicial} disabled={disabled} onChange={n => setS({ ...s, cptInicial: n })} /></label>
-      <label className="flex items-center justify-between gap-3"><span>Pérdida tributaria de arrastre</span>
-        <MontoConSigno value={s.perdidaArrastre} disabled={disabled} onChange={n => setS({ ...s, perdidaArrastre: Math.abs(n) })} /></label>
-      {general && (
-        <div className="border-t border-slate-200 pt-2 space-y-2">
-          <p className="text-xs font-semibold text-slate-700">Registros empresariales al 31-12 del año anterior (F22 / DJ 1948)</p>
-          {([['RAI', 'rai'], ...(regimen === '14_A' ? [['DDAN', 'ddan']] : []), ['REX', 'rex'], ['SAC con derecho a devolución', 'sacConDevolucion'], ['SAC sin derecho a devolución', 'sacSinDevolucion'], ['Capital aportado (reajustado al 31-12)', 'capitalAportado']] as [string, keyof SaldosApertura][]).map(([t, k]) => (
-            <label key={k} className="flex items-center justify-between gap-3"><span>{t}</span>
-              <MontoConSigno value={Number(s[k]) || 0} disabled={disabled} onChange={n => setS({ ...s, [k]: Math.abs(n) })} /></label>
-          ))}
-        </div>
-      )}
-      <textarea disabled={disabled} value={s.notas || ''} onChange={e => setS({ ...s, notas: e.target.value })} placeholder="Notas / respaldo" className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs" rows={2} />
-      {!disabled && <button onClick={() => onGuardar(s)} className="inline-flex items-center gap-1.5 bg-slate-900 text-white rounded-lg px-3 py-1.5 text-sm"><Save className="w-4 h-4" /> Guardar saldos</button>}
-      <p className="text-[11px] text-slate-400">Desde el año siguiente, el CPT, la pérdida y los registros se arrastran solos desde Gest_Rta.</p>
     </div>
   );
 };

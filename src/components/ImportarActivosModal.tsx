@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { ChartOfAccount, CostCenterMaster, ExpenseItemMaster } from '../types';
 import { SearchableAccountSelect } from './SearchableAccountSelect';
-import { pesosAF as pesos, esCuentaActivoFijo, CATEGORIAS_AF, COLUMNAS_AF, COLUMNAS_CUENTAS_AF, CuentasActivo, FilaImportada, leerPlanillaActivos, resolverCuentasPlanilla } from '../utils/activoFijoContable';
+import { pesosAF as pesos, esCuentaActivoFijo, CATEGORIAS_AF, COLUMNAS_AF, COLUMNAS_CUENTAS_AF, COLUMNAS_TRIB_AF, CuentasActivo, FilaImportada, leerPlanillaActivos, resolverCuentasPlanilla } from '../utils/activoFijoContable';
 
 interface Props {
   accounts: ChartOfAccount[];
@@ -86,12 +86,12 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
   /** Plantilla con todas las columnas y las listas de la empresa. Si ya hay activos leídos, los incluye con lo avanzado. */
   const plantilla = () => {
     const wb = XLSX.utils.book_new();
-    const cab = [...COLUMNAS_AF, ...COLUMNAS_CUENTAS_AF];
+    const cab = [...COLUMNAS_AF, ...COLUMNAS_CUENTAS_AF, ...COLUMNAS_TRIB_AF];
     const hoja = (nombre: string, m: unknown[][], anchos: number[]) => { const ws = XLSX.utils.aoa_to_sheet(m); ws['!cols'] = anchos.map(wch => ({ wch })); XLSX.utils.book_append_sheet(wb, ws, nombre); };
     hoja('Activos', [cab, ...filas.map(f => {
       const c = gastos[f.codigo] || {};
-      return [f.codigo, f.nombre, f.grupo, f.fecha.split('-').reverse().join('/'), f.valor, f.depAcumulada, f.mesesRestantes, cta(c.accountAssetId)?.code || f.cuentas.activo, cta(c.accountDepreciationId)?.code || f.cuentas.depreciacion, cta(c.accountExpenseId)?.code || f.cuentas.gasto, c.costCenter || f.cuentas.centro, c.expenseItem || f.cuentas.item];
-    })], [10, 44, 42, 13, 16, 24, 20, 15, 22, 14, 16, 14]);
+      return [f.codigo, f.nombre, f.grupo, f.fecha.split('-').reverse().join('/'), f.valor, f.depAcumulada, f.mesesRestantes, cta(c.accountAssetId)?.code || f.cuentas.activo, cta(c.accountDepreciationId)?.code || f.cuentas.depreciacion, cta(c.accountExpenseId)?.code || f.cuentas.gasto, c.costCenter || f.cuentas.centro, c.expenseItem || f.cuentas.item, f.valorTrib ?? '', f.depTrib ?? '', f.mesesTrib ?? ''];
+    })], [10, 44, 42, 13, 16, 24, 20, 15, 22, 14, 16, 14, 16, 24, 30]);
     const sino = (v?: boolean) => (v ? 'SI' : '');
     hoja('Plan de cuentas', [['Código', 'Cuenta', 'Tipo', 'Activo fijo', 'Pide centro de costo', 'Pide ítem'], ...accounts.filter(a => a.isImputable !== false).slice().sort((a, b) => a.code.localeCompare(b.code)).map(a => [a.code, a.name, a.type, sino(a.esActivoFijo), sino(a.requiereCentroCosto), sino(a.requiereItemGasto)])], [14, 46, 12, 12, 20, 12]);
     hoja('Centros de costo', [['Código', 'Centro de costo'], ...costCenters.filter(c => c.estado !== 'Inactivo').map(c => [c.code, c.name])], [14, 46]);
@@ -115,7 +115,7 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
             <input type="file" accept=".xlsx,.xls" aria-label="Planilla de activos" onChange={e => leer(e.target.files?.[0])} className="text-xs" />
             <button onClick={plantilla} className="px-3 py-1.5 border rounded-lg font-semibold text-slate-700 hover:bg-slate-50">{filas.length ? 'Descargar planilla con lo avanzado' : 'Descargar plantilla'}</button>
           </div>
-          <p className="text-slate-500">No genera ningún comprobante: la contabilidad ya tiene la apertura. Solo registra el detalle de cada bien.</p>
+          <p className="text-slate-500">No genera ningún comprobante: la contabilidad ya tiene la apertura. Solo registra el detalle de cada bien. Las columnas tributarias se llenan solo si difieren de los libros.</p>
           {!cuentasAF.length && <p className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-semibold">Ninguna cuenta está marcada como activo fijo. Márcalas en Plan de Cuentas, columna “Activo fijo”.</p>}
           {(errorLectura || lectura?.error) && <p className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-semibold">{errorLectura || lectura?.error}</p>}
           {malas.length > 0 && (

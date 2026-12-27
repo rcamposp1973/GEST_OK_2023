@@ -3,7 +3,8 @@
  * El sistema no adivina cuentas: lo que falte se informa y no se contabiliza.
  */
 import { ChartOfAccount, Voucher, VoucherLine } from '../types';
-import { ActivoDepreciable, CalculoDepreciacion, CriterioLibros, depreciacionContable } from './depreciacion';
+import { ActivoDepreciable, CalculoDepreciacion } from './depreciacion';
+import type { AjusteRenta } from './rentaAnual';
 import { ORIGEN_APERTURA } from './cierreAnio';
 
 export const CATEGORIAS_AF: Record<string, string> = {
@@ -50,12 +51,12 @@ const falta = (a: ActivoContable, que: string) => `${a.code} ${a.name}: falta ${
 const noMarcada = (a: ActivoContable, c: ChartOfAccount) => `${a.code} ${a.name}: la cuenta ${c.code} ${c.name} no está marcada como activo fijo en el plan de cuentas`;
 
 /** Depreciación del año: gasto contra depreciación acumulada, cada bien en sus cuentas. */
-export function asientoDepreciacion(filas: ActivoCalculado[], accounts: ChartOfAccount[], criterio: CriterioLibros, periodo: string): Asiento {
+export function asientoDepreciacion(filas: ActivoCalculado[], accounts: ChartOfAccount[], periodo: string): Asiento {
   const cta = (id?: string) => accounts.find(a => a.id === id);
   const faltan: string[] = []; const ls: VoucherLine[] = [];
-  const g = `Depreciación ${criterio === 'TRIBUTARIO' ? 'tributaria' : 'financiera (NIC 16)'} acumulada enero a ${periodo}`;
+  const g = `Depreciación acumulada enero a ${periodo}`;
   filas.forEach(({ activo: a, calculo }) => {
-    const m = depreciacionContable(calculo, criterio);
+    const m = calculo.financiero.ejercicio;
     if (m <= 0) return;
     const gasto = cta(a.accountExpenseId), acum = cta(a.accountDepreciationId);
     if (!gasto) faltan.push(falta(a, 'la cuenta de gasto por depreciación'));
@@ -75,7 +76,7 @@ export function asientoCorreccion(filas: ActivoCalculado[], accounts: ChartOfAcc
   const faltan: string[] = cm ? [] : ['Falta elegir la cuenta de corrección monetaria']; const ls: VoucherLine[] = [];
   const g = `Corrección monetaria activo fijo acumulada enero a ${periodo}`;
   filas.forEach(({ activo: a, calculo }) => {
-    const { cmBruto: b, cmDepAcumulada: d } = calculo.tributario;
+    const { cmBruto: b, cmDepAcumulada: d } = calculo.financiero;
     if (!b && !d) return;
     const bien = cta(a.accountAssetId), acum = cta(a.accountDepreciationId);
     if (b && !bien) faltan.push(falta(a, 'la cuenta de balance del activo'));
@@ -107,33 +108,51 @@ export function procesosDelAnio(vouchers: Voucher[], anio: number): ProcesoAF[] 
     .map(v => ({ v, tipo: esCorreccionAF(v) ? 'CORRECCION_MONETARIA' as const : 'DEPRECIACION' as const, mes: Number(v.date.slice(5, 7)), reversaDe: (v as any).reversaDe }));
 }
 
-export interface ComprobanteProceso { clase: 'REVERSA' | 'PROCESO'; tipo: TipoProcesoAF; fecha: string; glosa: string; lineas: VoucherLine[]; total: number; reversaDe?: string; reemplaza: string[] }
+/** `clave` identifica al comprobante nuevo; una reversa puede apuntar a él (`reversaDe` = clave) antes de que tenga id. */
+export interface ComprobanteProceso { clave: string; clase: 'REVERSA' | 'PROCESO'; tipo: TipoProcesoAF; fecha: string; glosa: string; lineas: VoucherLine[]; total: number; reversaDe?: string; reemplaza: string[] }
 /**
- * Proceso del mes: reversa lo que esté contabilizado de meses anteriores del mismo año y contabiliza el acumulado de enero
- * al mes. En enero no hay reversa. En diciembre queda el año completo. Si el mes ya estaba procesado, lo reemplaza.
+ * Proceso del mes, en cualquier orden y las veces que sea necesario: contabiliza el acumulado de enero al mes y deja las
+ * reversas donde corresponden. Cada proceso se reversa el día 1 del siguiente mes procesado del mismo año; el último queda
+ * sin reversa. Reprocesar reemplaza el comprobante del mes y su reversa en el mes siguiente; si ya no existen, los crea.
+ * Con `deshacer` se quita el proceso del mes. `anular` son comprobantes que sobran y no tienen reemplazo directo.
  */
-export function planProcesoMensual(o: { vouchers: Voucher[]; anio: number; mes: number; depreciacion: Asiento; correccion: Asiento | null }): { comprobantes: ComprobanteProceso[]; bloqueos: string[]; notas: string[] } {
-  const { anio, mes } = o; const mm = String(mes).padStart(2, '0'); const nombre = nombrePeriodoAF(anio, mes).toUpperCase();
+export function planProcesoMensual(o: { vouchers: Voucher[]; anio: number; mes: number; depreciacion: Asiento; correccion: Asiento | null; deshacer?: boolean }): { comprobantes: ComprobanteProceso[]; anular: string[]; bloqueos: string[]; notas: string[] } {
+  const { anio, mes } = o; const nombre = nombrePeriodoAF(anio, mes).toUpperCase();
   const ps = procesosDelAnio(o.vouchers, anio);
-  const bloqueos: string[] = [], notas: string[] = [], comprobantes: ComprobanteProceso[] = [];
-  const posteriores = [...new Set(ps.filter(p => p.mes > mes).map(p => p.mes))].sort((a, b) => a - b);
-  if (posteriores.length) bloqueos.push(`Ya está procesado ${posteriores.map(m => nombrePeriodoAF(anio, m)).join(', ')}. Los meses se procesan en orden: anula primero los comprobantes posteriores.`);
-  const reversados = new Set(ps.filter(p => p.reversaDe).map(p => p.reversaDe));
-  const huerfanos: string[] = [];
-  ([['DEPRECIACION', o.depreciacion, 'DEPRECIACION'], ['CORRECCION_MONETARIA', o.correccion, 'CORRECCION MONETARIA']] as [TipoProcesoAF, Asiento | null, string][]).forEach(([tipo, asiento, texto]) => {
-    const propios = ps.filter(p => p.tipo === tipo && !p.reversaDe);
-    propios.filter(p => p.mes < mes && !reversados.has(p.v.id)).sort((a, b) => a.mes - b.mes).forEach(p => {
-      const lineas = (p.v.lines || []).map((l, i) => ({ ...l, id: `l${i + 1}`, debit: Number(l.credit) || 0, credit: Number(l.debit) || 0, gloss: `Reversa ${l.gloss || ''}`.trim() }));
-      comprobantes.push({ clase: 'REVERSA', tipo, fecha: `${anio}-${mm}-01`, glosa: `REVERSA ${texto} ACTIVO FIJO ${nombrePeriodoAF(anio, p.mes).toUpperCase()} (COMPROBANTE N° ${p.v.voucherNumber})`, lineas, total: lineas.reduce((t, l) => t + l.debit, 0), reversaDe: p.v.id, reemplaza: [] });
-    });
+  const bloqueos: string[] = [], notas: string[] = [], anular: string[] = [];
+  const previas: ComprobanteProceso[] = [], proceso: ComprobanteProceso[] = [], siguientes: ComprobanteProceso[] = [];
+  const nuevos: [TipoProcesoAF, Asiento | null, string][] = [['DEPRECIACION', o.deshacer ? null : o.depreciacion, 'DEPRECIACION'], ['CORRECCION_MONETARIA', o.deshacer ? null : o.correccion, 'CORRECCION MONETARIA']];
+  const meses = [...new Set([...ps.filter(p => !p.reversaDe && p.mes !== mes).map(p => p.mes), ...(nuevos.some(([, a]) => a?.lineas.length) ? [mes] : [])])].sort((a, b) => a - b);
+  nuevos.forEach(([tipo, asiento, texto]) => {
+    const propios = ps.filter(p => p.tipo === tipo && !p.reversaDe), reversas = ps.filter(p => p.tipo === tipo && p.reversaDe);
     const delMes = propios.filter(p => p.mes === mes).map(p => p.v.id);
-    if (asiento?.lineas.length) comprobantes.push({ clase: 'PROCESO', tipo, fecha: finDeMes(anio, mes), glosa: `${texto} ACTIVO FIJO ACUMULADA A ${nombre}`, lineas: asiento.lineas, total: asiento.total, reemplaza: delMes });
-    else huerfanos.push(...delMes);
+    const cadena: { id: string; mes: number; numero?: number; lineas: VoucherLine[] }[] = propios.filter(p => p.mes !== mes).map(p => ({ id: p.v.id, mes: p.mes, numero: p.v.voucherNumber, lineas: p.v.lines || [] }));
+    if (asiento?.lineas.length) {
+      proceso.push({ clave: `nuevo-${tipo}`, clase: 'PROCESO', tipo, fecha: finDeMes(anio, mes), glosa: `${texto} ACTIVO FIJO ACUMULADA A ${nombre}`, lineas: asiento.lineas, total: asiento.total, reemplaza: delMes });
+      cadena.push({ id: `nuevo-${tipo}`, mes, lineas: asiento.lineas });
+    } else anular.push(...delMes);
+    const usadas = new Set<string>();
+    cadena.sort((a, b) => a.mes - b.mes).forEach(e => {
+      const sigue = meses.find(m => m > e.mes);
+      const suyas = reversas.filter(r => r.reversaDe === e.id);
+      const buena = suyas.find(r => r.mes === sigue);
+      if (buena) { usadas.add(buena.v.id); return; }
+      if (!sigue) return;
+      const lineas = e.lineas.map((l, i) => ({ ...l, id: `l${i + 1}`, debit: Number(l.credit) || 0, credit: Number(l.debit) || 0, gloss: `Reversa ${l.gloss || ''}`.trim() }));
+      // La reversa que se rehace reemplaza a la anterior: la del mismo comprobante, o la del que se está reprocesando
+      const viejas = reversas.filter(r => r.reversaDe === e.id || (e.id.startsWith('nuevo-') && delMes.includes(r.reversaDe!))).map(r => r.v.id);
+      viejas.forEach(id => usadas.add(id));
+      (sigue <= mes ? previas : siguientes).push({ clave: `reversa-${tipo}-${e.mes}`, clase: 'REVERSA', tipo, fecha: `${anio}-${String(sigue).padStart(2, '0')}-01`, glosa: `REVERSA ${texto} ACTIVO FIJO ${nombrePeriodoAF(anio, e.mes).toUpperCase()}${e.numero ? ` (COMPROBANTE N° ${e.numero})` : ''}`, lineas, total: lineas.reduce((t, l) => t + l.debit, 0), reversaDe: e.id, reemplaza: viejas });
+    });
+    anular.push(...reversas.filter(r => !usadas.has(r.v.id)).map(r => r.v.id));
   });
-  if (huerfanos.length && comprobantes.length) comprobantes[comprobantes.length - 1].reemplaza.push(...huerfanos);
-  if (mes > 1 && !ps.some(p => p.mes === mes - 1 && !p.reversaDe)) notas.push(`No hay proceso de ${nombrePeriodoAF(anio, mes - 1)}${comprobantes.some(c => c.clase === 'REVERSA') ? '; se reversa el último contabilizado' : ', así que no hay nada que reversar'}.`);
-  if (!comprobantes.length) bloqueos.push('No hay depreciación ni corrección monetaria que contabilizar en este mes.');
-  return { comprobantes, bloqueos, notas };
+  const comprobantes = [...previas, ...proceso, ...siguientes];
+  if (!o.deshacer) {
+    if (mes > 1 && !ps.some(p => p.mes === mes - 1 && !p.reversaDe)) notas.push(`No hay proceso de ${nombrePeriodoAF(anio, mes - 1)}${previas.length ? '; se reversa el último contabilizado' : ', así que no hay nada que reversar'}.`);
+    if (siguientes.length) notas.push(`También se rehace la reversa en ${[...new Set(siguientes.map(c => nombrePeriodoAF(anio, Number(c.fecha.slice(5, 7)))))].join(', ')}.`);
+    if (!proceso.length) bloqueos.push('No hay depreciación ni corrección monetaria que contabilizar en este mes.');
+  }
+  return { comprobantes, anular, bloqueos, notas };
 }
 
 // ── Cuadratura del auxiliar con la contabilidad ────────────────────────────────────────────────────────────────
@@ -147,7 +166,7 @@ export const TOLERANCIA_AF = 5;
  * según la contabilidad, sin contar los comprobantes del propio proceso. Los saldos acreedores van en negativo.
  * `filas` trae TODOS los bienes, también los dados de baja.
  */
-export function cuadraturaActivoFijo(filas: ActivoCalculado[], accounts: ChartOfAccount[], vouchers: Voucher[], anio: number, mes = 12, criterio: CriterioLibros = 'TRIBUTARIO'): FilaCuadratura[] {
+export function cuadraturaActivoFijo(filas: ActivoCalculado[], accounts: ChartOfAccount[], vouchers: Voucher[], anio: number, mes = 12): FilaCuadratura[] {
   const inicio = `${anio}-01-01`, fin = finDeMes(anio, mes);
   const validos = vouchers.filter(v => v.status !== 'Anulado' && v.date && v.date <= fin);
   const cero = (): Tramo => ({ inicial: 0, altas: 0, bajas: 0, saldo: 0 });
@@ -174,8 +193,8 @@ export function cuadraturaActivoFijo(filas: ActivoCalculado[], accounts: ChartOf
     if (compra > fin || (baja && baja < inicio)) return;
     const delAnio = compra >= inicio && !(Number(a.aperturaAnio) > 0);
     const bruto = delAnio ? Math.round(Number(a.acquisitionValue) || 0)
-      : criterio === 'TRIBUTARIO' ? c.tributario.brutoInicial : Math.round(Number(a.aperturaAnio ? a.aperturaValor : a.acquisitionValue) || 0);
-    const dep = delAnio ? 0 : criterio === 'TRIBUTARIO' ? c.tributario.depAcumuladaInicial : c.financiero.acumuladaInicial;
+      : c.financiero.brutoInicial;
+    const dep = delAnio ? 0 : c.financiero.depAcumuladaInicial;
     sumar(a.accountAssetId, 'Activo', delAnio ? 'altas' : 'inicial', bruto);
     sumar(a.accountDepreciationId, 'Dep. acumulada', 'inicial', -dep);
     if (baja && baja <= fin) { sumar(a.accountAssetId, 'Activo', 'bajas', -bruto); sumar(a.accountDepreciationId, 'Dep. acumulada', 'altas', dep); }
@@ -189,6 +208,35 @@ export function cuadraturaActivoFijo(filas: ActivoCalculado[], accounts: ChartOf
     const auxiliar = cerrarTramo(aux), contabilidad = cerrarTramo(libros.get(acc.id) || cero());
     return { accountId: acc.id, code: acc.code, name: acc.name, tipo, auxiliar, contabilidad, diferencia: auxiliar.saldo - contabilidad.saldo };
   }).sort((a, b) => a.code.localeCompare(b.code));
+}
+
+// ── Ajuste a la RLI ────────────────────────────────────────────────────────────────────────────────────────────
+
+export interface PropuestaRLI { ajustes: AjusteRenta[]; neto: number; contabilizado: number; calculado: number; lista: boolean; motivo: string }
+/**
+ * Ajuste a la RLI que propone el activo fijo: agrega lo que los libros llevaron a resultado y deduce lo tributario.
+ * `filas` son TODOS los bienes calculados al año completo. Solo está lista cuando diciembre está procesado y lo
+ * contabilizado coincide con el cálculo: no se puede agregar una depreciación que no está en los libros.
+ */
+export function propuestaRLI(filas: ActivoCalculado[], vouchers: Voucher[], anio: number): PropuestaRLI {
+  const fin = finDeMes(anio, 12), inicio = `${anio}-01-01`;
+  const vig = filas.filter(f => estaVigente(f.activo, fin));
+  const suma = (fs: ActivoCalculado[], g: (c: CalculoDepreciacion) => number) => fs.reduce((t, f) => t + g(f.calculo), 0);
+  const financiera = suma(vig, c => c.financiero.ejercicio), tributaria = suma(vig, c => c.tributario.ejercicio);
+  const cm = suma(vig, c => c.tributario.reajuste - c.financiero.reajuste);
+  const bajas = filas.filter(f => f.activo.bajaFecha && f.activo.bajaFecha >= inicio && f.activo.bajaFecha <= fin && (String(f.activo.acquisitionDate).slice(0, 10) < inicio || Number(f.activo.aperturaAnio) > 0));
+  const costo = suma(bajas, c => (c.financiero.brutoInicial - c.financiero.depAcumuladaInicial) - (c.tributario.brutoInicial - c.tributario.depAcumuladaInicial));
+  const ajustes: AjusteRenta[] = [];
+  const poner = (id: string, concepto: string, monto: number) => { if (monto) ajustes.push({ id: `af-${id}`, concepto, tipo: monto > 0 ? 'AGREGADO' : 'DEDUCCION', monto: Math.abs(monto) }); };
+  poner('fin', 'Depreciación financiera (activo fijo)', financiera);
+  poner('trib', 'Depreciación tributaria (activo fijo)', -tributaria);
+  poner('cm', 'Diferencia de corrección monetaria del activo fijo', cm);
+  poner('baja', 'Diferencia de costo de activos dados de baja', costo);
+  const dep = procesosDelAnio(vouchers, anio).filter(p => p.tipo === 'DEPRECIACION');
+  const contabilizado = dep.reduce((t, p) => t + (p.reversaDe ? -1 : 1) * (p.v.lines || []).reduce((n, l) => n + (Number(l.debit) || 0), 0), 0);
+  const diciembre = dep.some(p => p.mes === 12 && !p.reversaDe);
+  const motivo = !ajustes.length ? '' : !diciembre && financiera ? `Falta procesar diciembre ${anio} en Activo Fijo.` : contabilizado !== financiera ? 'Lo contabilizado no coincide con el cálculo actual: vuelve a procesar diciembre en Activo Fijo.' : '';
+  return { ajustes, neto: financiera - tributaria + cm + costo, contabilizado, calculado: financiera, lista: ajustes.length > 0 && !motivo, motivo };
 }
 
 // ── Movimientos del mes en las cuentas de activo fijo ──────────────────────────────────────────────────────────
@@ -226,7 +274,7 @@ export function movimientosDelMes(activos: (ActivoContable & { origenLinea?: str
 // ── Carga desde Excel ──────────────────────────────────────────────────────────────────────────────────────────
 
 type ColumnaCuenta = 'activo' | 'depreciacion' | 'gasto' | 'centro' | 'item';
-export interface FilaImportada { fila: number; codigo: string; nombre: string; grupo: string; category: string; fecha: string; valor: number; depAcumulada: number; mesesRestantes: number; cuentas: Record<ColumnaCuenta, string>; errores: string[] }
+export interface FilaImportada { fila: number; codigo: string; nombre: string; grupo: string; category: string; fecha: string; valor: number; depAcumulada: number; mesesRestantes: number; valorTrib?: number; depTrib?: number; mesesTrib?: number; cuentas: Record<ColumnaCuenta, string>; errores: string[] }
 const plano = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim().replace(/\s+/g, ' ');
 
 /** Fecha de Excel (número de serie), dd/mm/aaaa o aaaa-mm-dd → AAAA-MM-DD; '' si no se entiende. */
@@ -251,6 +299,8 @@ export const categoriaDeGrupo = (g: string): string => {
 export const COLUMNAS_AF = ['Código', 'Descripción', 'Grupo', 'Fecha compra', 'Valor al cierre', 'Dep. acumulada al cierre', 'Meses por depreciar'];
 /** Columnas de cuentas: van en la plantilla. Si alguna viene vacía, se completa en pantalla. */
 export const COLUMNAS_CUENTAS_AF = ['Cuenta activo', 'Cuenta dep. acumulada', 'Cuenta gasto', 'Centro de costo', 'Ítem de gasto'];
+/** Solo si la parte tributaria viene distinta de los libros. Vacías = igual a libros. */
+export const COLUMNAS_TRIB_AF = ['Valor tributario', 'Dep. acumulada tributaria', 'Meses tributarios por depreciar'];
 const CLAVES_CUENTA: ColumnaCuenta[] = ['activo', 'depreciacion', 'gasto', 'centro', 'item'];
 
 /**
@@ -294,6 +344,7 @@ export function leerPlanillaActivos(celdas: unknown[][], codigosExistentes: stri
   if (nCab < 0) return { filas: [], error: `La planilla debe tener estas columnas: ${COLUMNAS_AF.join(', ')}.` };
   const cab = celdas[nCab].map(plano); const col = COLUMNAS_AF.map(x => cab.indexOf(plano(x)));
   const colCuenta = COLUMNAS_CUENTAS_AF.map(x => cab.indexOf(plano(x)));
+  const colTrib = COLUMNAS_TRIB_AF.map(x => cab.indexOf(plano(x)));
   const usados = new Set(codigosExistentes.map(plano));
   const filas: FilaImportada[] = [];
   celdas.slice(nCab + 1).forEach((f, i) => {
@@ -309,7 +360,10 @@ export function leerPlanillaActivos(celdas: unknown[][], codigosExistentes: stri
     if (!(valor > 0)) errores.push('valor no válido');
     if (!(dep >= 0)) errores.push('depreciación no válida'); else if (dep > valor) errores.push('la depreciación supera el valor');
     if (!(meses >= 0)) errores.push('meses no válidos');
-    filas.push({ fila: nCab + 2 + i, codigo, nombre, grupo, category: categoriaDeGrupo(grupo), fecha, valor, depAcumulada: dep, mesesRestantes: meses, cuentas: Object.fromEntries(CLAVES_CUENTA.map((k, j) => [k, colCuenta[j] < 0 ? '' : String((f || [])[colCuenta[j]] ?? '').trim()])) as FilaImportada['cuentas'], errores });
+    const [valorTrib, depTrib, mesesTrib] = colTrib.map(c => { const x = c < 0 ? '' : String((f || [])[c] ?? '').trim(); return x ? montoDe((f || [])[c]) : undefined; });
+    if ([valorTrib, depTrib, mesesTrib].some(n => n !== undefined && !(n >= 0))) errores.push('datos tributarios no válidos');
+    else if ((valorTrib !== undefined || depTrib !== undefined) && (depTrib ?? dep) > (valorTrib ?? valor)) errores.push('la depreciación tributaria supera el valor tributario');
+    filas.push({ fila: nCab + 2 + i, codigo, nombre, grupo, category: categoriaDeGrupo(grupo), fecha, valor, depAcumulada: dep, mesesRestantes: meses, valorTrib, depTrib, mesesTrib, cuentas: Object.fromEntries(CLAVES_CUENTA.map((k, j) => [k, colCuenta[j] < 0 ? '' : String((f || [])[colCuenta[j]] ?? '').trim()])) as FilaImportada['cuentas'], errores });
   });
   return { filas };
 }

@@ -75,7 +75,7 @@ import { validarNaturalezaParametros } from '../utils/validarParametros';
 import { puedeUsarAgente, AGENTE_FASE_PILOTO } from '../utils/agenteAcceso';
 import { crearComprobante, reversarLineas, type ContextoContable } from '../utils/capaContable';
 import { nuevoPmp } from '../utils/costoVentas';
-import { registrarAsiento, registrarAsientos, actualizarAsiento, anularAsiento, reactivarAsiento, eliminarAsientos, exigirPeriodosAbiertos } from '../servicios/finanzas';
+import { nuevoIdAsiento, registrarAsiento, registrarAsientos, actualizarAsiento, anularAsiento, anularAsientos, reactivarAsiento, eliminarAsientos, exigirPeriodosAbiertos } from '../servicios/finanzas';
 import { asegurarEnMaestro } from '../servicios/maestroRut';
 import MaestroRutPanel from './MaestroRutPanel';
 import EstadoCuentaRutPanel from './EstadoCuentaRutPanel';
@@ -9100,7 +9100,7 @@ export default function CompanyAccountingDashboard({
 
           {/* Duplicar comprobante con otra fecha */}
           {duplicando && (
-            <div className="fixed inset-0 z-[80] bg-slate-900/50 flex items-center justify-center p-4" onClick={() => !duplicando.guardando && setDuplicando(null)}>
+            <div className="fixed inset-0 z-[95] bg-slate-900/50 flex items-center justify-center p-4" onClick={() => !duplicando.guardando && setDuplicando(null)}>
               <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-5 space-y-3" onClick={e => e.stopPropagation()}>
                 <h3 className="text-sm font-bold text-slate-900">Duplicar comprobante N° {duplicando.v.voucherNumber}</h3>
                 <p className="text-xs text-slate-600">Se crea un comprobante nuevo con las mismas cuentas, montos y análisis. No copia calces ni conciliación. Finanzas lo valida y le da el número siguiente.</p>
@@ -9122,7 +9122,7 @@ export default function CompanyAccountingDashboard({
 
           {/* Modal de Acción sobre Comprobante (Anular / Reactivar / Eliminar) */}
           {voucherActionModal && (
-            <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+            <div className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
               <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200">
                 <div className={`p-5 border-b flex items-center justify-between ${
                   voucherActionModal.type === 'eliminar' ? 'bg-rose-50 border-rose-100' :
@@ -10873,20 +10873,20 @@ export default function CompanyAccountingDashboard({
           vouchers={vouchers}
           masterParams={rcvParams as any}
           periodoInicial={selectedRcvPeriod}
-          onProcesarMes={async (comprobantes, nombreMes) => {
+          onProcesarMes={async (comprobantes, motivo, anular) => {
+            if (!comprobantes.length) { await anularAsientos({ studyId, companyId: company.id }, anular, motivo); await fetchData(); return []; }
+            const ids = new Map(comprobantes.map(c => [c.clave, nuevoIdAsiento({ studyId, companyId: company.id })]));
             // Reversas y proceso del mes en UNA operación: Finanzas valida todo antes de grabar; si algo no cumple, no graba nada
-            const r = await registrarAsientos({ studyId, companyId: company.id, maxNumeroLocal: vouchers.reduce((m, x) => Math.max(m, x.voucherNumber || 0), 0) }, comprobantes.map(c => ({
+            const r = await registrarAsientos({ studyId, companyId: company.id, maxNumeroLocal: vouchers.reduce((m, x) => Math.max(m, x.voucherNumber || 0), 0) }, comprobantes.map((c, i) => ({
+              id: ids.get(c.clave),
               comprobante: {
                 companyId: company.id, type: 'Traspaso', date: c.fecha, period: c.fecha.slice(0, 7), gloss: c.glosa, lines: sanitizeVoucherLines(c.lineas, accounts), status: 'Valido', origin: 'ACTIVO_FIJO',
-                tipoActivoFijo: c.tipo, ...(c.reversaDe ? { reversaDe: c.reversaDe } : {}),
+                tipoActivoFijo: c.tipo, ...(c.reversaDe ? { reversaDe: ids.get(c.reversaDe) || c.reversaDe } : {}),
               } as any,
-              reemplaza: c.reemplaza.length ? { ids: c.reemplaza, motivo: `Proceso de activo fijo de ${nombreMes} recalculado.` } : undefined,
+              reemplaza: { ids: i === comprobantes.length - 1 ? [...c.reemplaza, ...anular] : c.reemplaza, motivo },
             })));
             await fetchData();
             return r.map(x => x.voucherNumber);
-          }}
-          onGuardarCriterio={async (criterio) => {
-            await handleSaveMasterAccountingParams({ ...(rcvParams || {}), activoFijoCriterioLibros: criterio } as any);
           }}
           onGuardarCuentaCM={async (accountId) => {
             await handleSaveMasterAccountingParams({ ...(rcvParams || {}), correccionMonetariaAccountId: accountId } as any);

@@ -4,13 +4,17 @@ import { ipcPuntosOficial } from '../utils/ipcOficial';
 import { ipcMensualOficial } from '../utils/chileanEconomicIndicators';
 import { factoresActualizacion, calcularCmPpm } from '../utils/ppmActualizado';
 import { InputNumeroCL } from './ui/NumeroCL';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, onSnapshot, setDoc } from 'firebase/firestore';
+import { calcularDepreciacion, factorCM, regimenAplicaCM } from '../utils/depreciacion';
+import { ActivoContable, propuestaRLI } from '../utils/activoFijoContable';
+import { SaldosApertura, faltaAnioAnterior, propuestaAnioAnterior } from '../utils/gestRta/apertura';
+import { PedirAnioAnterior, SaldosAperturaForm } from './SaldosAperturaForm';
 import { Plus, Trash2, Save, Download, AlertTriangle } from 'lucide-react';
 import { db, auth } from '../lib/firebase';
 import type { Company, ChartOfAccount, Voucher } from '../types';
 import { getNaturaleza } from '../utils/ifrsClassification';
 import {
-  AJUSTES_SUGERIDOS, NOMBRE_REGIMEN, TASA_IDPC_SUGERIDA, RegimenRenta, HojaRenta, ResultadoRenta, tasaIdpcSugerida,
+  AjusteRenta, AJUSTES_SUGERIDOS, NOMBRE_REGIMEN, TASA_IDPC_SUGERIDA, RegimenRenta, HojaRenta, ResultadoRenta, tasaIdpcSugerida,
   calcularRenta, datosContablesDelAnio, hojaInicial, normalizarRegimen, movimientoCuentaDelAnio, sugerirCuentaPpm, esquemaAnexo2,
 } from '../utils/rentaAnual';
 
@@ -25,6 +29,8 @@ interface Props {
   regimenControlado?: RegimenRenta;
   embebido?: boolean;
   /** Entrega el resultado (RLI, IDPC, CPT…) a quien lo contiene, para los registros empresariales. */
+  /** Año cerrado: ajustes automáticos con que se cerró; no se vuelven a calcular. */
+  ajustesFijados?: AjusteRenta[];
   onResultado?: (r: { res: ResultadoRenta; hoja: HojaRenta; anio: number }) => void;
 }
 
@@ -42,7 +48,7 @@ const Monto: React.FC<{ value: number; onChange: (n: number) => void; disabled?:
   <InputNumeroCL value={Number.isFinite(value) ? value : 0} onChange={onChange} disabled={disabled} permitirNegativo />
 );
 
-export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vouchers, soloLectura, anioControlado, regimenControlado, embebido, onResultado }) => {
+export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vouchers, soloLectura, anioControlado, regimenControlado, embebido, onResultado, ajustesFijados }) => {
   const anioDefecto = new Date().getMonth() >= 9 ? new Date().getFullYear() : new Date().getFullYear() - 1;
   const [anio, setAnio] = useState<number>(anioControlado ?? anioDefecto);
   useEffect(() => { if (anioControlado !== undefined && anioControlado !== anio) setAnio(anioControlado); }, [anioControlado]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -77,12 +83,53 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
   const factoresPpm = useMemo(() => factoresActualizacion(anio, ipcMensualOficial, ipcPuntosOficial), [anio]);
   const cmPpm = useMemo(() => (hoja.cuentaPpmId ? calcularCmPpm(vouchers as any, accounts as any, hoja.cuentaPpmId, anio, factoresPpm.factores) : null), [hoja.cuentaPpmId, vouchers, accounts, anio, factoresPpm]);
   const [verDetalleCm, setVerDetalleCm] = useState(false);
+  // Activo fijo: ajuste propuesto (libros contra tributaria). Entra solo cuando diciembre está procesado, y el contador lo puede excluir
+  const [activos, setActivos] = useState<ActivoContable[]>([]);
+  useEffect(() => {
+    let vivo = true;
+    getDocs(collection(db, 'studies', studyId, 'companies', company.id, 'fixedAssets')).then(s => { if (vivo) setActivos(s.docs.map(d => ({ id: d.id, ...(d.data() as any) }))); }).catch(() => { if (vivo) setActivos([]); });
+    return () => { vivo = false; };
+  }, [studyId, company.id, vouchers]);
+  const propuestaAF = useMemo(() => {
+    const aplicaCM = regimenAplicaCM(company.regimenTributario);
+    return propuestaRLI(activos.map(a => ({ activo: a, calculo: calcularDepreciacion(a, { anio, ipcPorcentaje: 0, aplicaCM, ipcMensual: ipcMensualOficial, ipcPuntos: ipcPuntosOficial }) })), vouchers, anio);
+  }, [activos, vouchers, anio, company.regimenTributario]);
+  /** Ajustes de depreciación escritos a mano: si existen, no se suma la propuesta para no duplicar. */
+  const depManual = hoja.ajustes.some(a => /depreciaci[oó]n/i.test(a.concepto) && Number(a.monto));
+  const aplicaAF = propuestaAF.lista && !hoja.excluirActivoFijo && !depManual;
+  // Año anterior: lo determinado en Gest_Rta o, si la empresa viene de otro sistema, sus saldos de apertura
+  const [previo, setPrevio] = useState<{ clave: string; base: number | null; cpt: number }>({ clave: '', base: null, cpt: 0 });
+  const [saldos, setSaldos] = useState<{ clave: string; datos: SaldosApertura | null }>({ clave: '', datos: null });
+  const [verApertura, setVerApertura] = useState(false);
+  const claveAnterior = `${studyId}/${company.id}/AT${anio}`, claveSaldos = `${studyId}/${company.id}`;
+  const refSaldos = useMemo(() => doc(db, 'studies', studyId, 'companies', company.id, 'gestRta', 'saldosApertura'), [studyId, company.id]);
+  useEffect(() => {
+    const u1 = onSnapshot(doc(db, 'studies', studyId, 'companies', company.id, 'gestRta', `AT${anio}`), s => { const r = s.exists() ? (s.data() as any).resumen || {} : null; setPrevio({ clave: claveAnterior, base: r ? Number(r.baseImponible) || 0 : null, cpt: Number(r?.cptFinal) || 0 }); }, () => {});
+    const u2 = onSnapshot(refSaldos, s => setSaldos({ clave: claveSaldos, datos: s.exists() ? (s.data() as SaldosApertura) : null }), () => {});
+    return () => { u1(); u2(); };
+  }, [studyId, company.id, anio, refSaldos]); // eslint-disable-line react-hooks/exhaustive-deps
+  const leidoAnterior = previo.clave === claveAnterior && saldos.clave === claveSaldos;
+  const faltaAnterior = leidoAnterior && faltaAnioAnterior(anio, previo.base !== null, saldos.datos);
+  const saldosDelAnio = previo.base === null && saldos.datos?.anioInicio === anio ? saldos.datos : null;
+  const propuestaAnterior = useMemo(() => (leidoAnterior ? propuestaAnioAnterior({
+    anio, base: previo.base, saldos: saldos.datos, perdidaManual: hoja.ajustes.some(a => /p[eé]rdida/i.test(a.concepto) && /arrastre|anterior/i.test(a.concepto) && Number(a.monto)),
+    factor: hoja.regimen === '14_A_SEMI_INTEGRADO' ? factorCM(anio, null, ipcMensualOficial, ipcPuntosOficial) ?? 1 : 1,
+  }) : []), [leidoAnterior, previo, saldos, hoja.ajustes, hoja.regimen, anio]);
+  const guardarSaldos = async (x: SaldosApertura) => {
+    try { await setDoc(refSaldos, { ...x, actualizadoPor: auth.currentUser?.email || '', actualizadoEn: new Date().toISOString() }); setVerApertura(false); setAviso('Datos del año anterior guardados.'); }
+    catch (e: any) { setAviso('No se pudo guardar: ' + (e?.message || e)); }
+    setTimeout(() => setAviso(''), 4000);
+  };
+  const claveFijados = ajustesFijados ? JSON.stringify(ajustesFijados) : '';
+  const ajustesAuto = useMemo<AjusteRenta[]>(() => (claveFijados ? JSON.parse(claveFijados) : [...(aplicaAF ? propuestaAF.ajustes : []), ...(hoja.excluirAnterior ? [] : propuestaAnterior)]), [claveFijados, aplicaAF, propuestaAF, propuestaAnterior, hoja.excluirAnterior]);
   const hojaEfectiva = useMemo(() => ({
     ...hoja,
+    ajustesAuto,
+    ajustes: [...hoja.ajustes, ...ajustesAuto],
     ...(cmPpm && !hoja.ppmCmManual ? { ppmCm: cmPpm.cmSugerida } : {}),
     ...(ppmDesdeCuenta === null ? {} : { ppmPagados: ppmDesdeCuenta }),
     ...(hoja.capitalManual ? {} : { capitalAportado: datos.capitalSugerido }),
-  }), [hoja, ppmDesdeCuenta, datos.capitalSugerido, cmPpm]);
+  }), [hoja, ppmDesdeCuenta, datos.capitalSugerido, cmPpm, ajustesAuto]);
   const cuentasActivo = useMemo(() => accounts.filter(a => getNaturaleza(a as any) === 'ACTIVO' && a.isImputable !== false), [accounts]);
   const res = useMemo(() => calcularRenta(datos, hojaEfectiva), [datos, hojaEfectiva]);
   const anexo2 = useMemo(() => esquemaAnexo2(datos, hojaEfectiva, anio), [datos, hojaEfectiva, anio]);
@@ -97,7 +144,8 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
   const guardar = async () => {
     setGuardando(true);
     try {
-      await setDoc(ref, { hoja: hojaEfectiva, anioComercial: anio, actualizadoPor: auth.currentUser?.email || '', actualizadoEn: new Date().toISOString() });
+      const { ajustesAuto: _auto, ...paraGuardar } = hojaEfectiva;
+      await setDoc(ref, { hoja: { ...paraGuardar, ajustes: hoja.ajustes }, anioComercial: anio, actualizadoPor: auth.currentUser?.email || '', actualizadoEn: new Date().toISOString() });
       setGuardadaEnBD(true);
       setAviso('Hoja guardada.');
     } catch (e: any) {
@@ -112,7 +160,7 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
     const filas: (string | number)[][] = [
       ['Empresa', company.name], ['RUT', company.rut], ['Año comercial', anio], ['Año tributario', anio + 1], ['Régimen', NOMBRE_REGIMEN[hoja.regimen]], [],
       ['Ingresos del ejercicio', datos.ingresos], ['Costos y gastos del ejercicio', datos.gastos], ['Resultado contable', datos.utilidadContable], [],
-      ...hoja.ajustes.map(a => [`${a.tipo === 'AGREGADO' ? 'Agregado' : 'Deducción'}: ${a.concepto}`, a.tipo === 'AGREGADO' ? a.monto : -a.monto]),
+      ...hojaEfectiva.ajustes.map(a => [`${a.tipo === 'AGREGADO' ? 'Agregado' : 'Deducción'}: ${a.concepto}`, a.tipo === 'AGREGADO' ? a.monto : -a.monto]),
       [], [transparente ? 'Base imponible' : 'Renta líquida imponible', res.rli], ['Pérdida tributaria', res.perdidaTributaria],
       ['Tasa IDPC %', transparente ? 0 : hoja.tasaIdpc], ['Impuesto de Primera Categoría', res.idpc], ['PPM pagados', hojaEfectiva.ppmPagados], ['Corrección monetaria PPM', Number(hojaEfectiva.ppmCm) || 0], ['PPM actualizados', (Number(hojaEfectiva.ppmPagados) || 0) + (Number(hojaEfectiva.ppmCm) || 0)],
       ['Otros créditos', hoja.otrosCreditos], ['Saldo (a pagar + / a devolver -)', res.saldoImpuesto], [], ['Capital propio tributario', res.cpt],
@@ -137,7 +185,7 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
     URL.revokeObjectURL(url);
   };
 
-  const sugeridosPendientes = AJUSTES_SUGERIDOS[hoja.regimen].filter(s => !hoja.ajustes.some(a => a.concepto === s.concepto));
+  const sugeridosPendientes = AJUSTES_SUGERIDOS[hoja.regimen].filter(s => !hoja.ajustes.some(a => a.concepto === s.concepto) && !(aplicaAF && /^Depreciación/.test(s.concepto)) && !(ajustesAuto.some(a => a.id === 'ant-perdida') && /arrastre/.test(s.concepto)));
 
   return (
     <div className={embebido ? 'space-y-5' : 'p-4 md:p-6 space-y-5 max-w-5xl'}>
@@ -173,6 +221,14 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
       </div>
 
       {aviso && <div className="text-sm text-slate-700 bg-slate-100 rounded-lg px-3 py-2">{aviso}</div>}
+      {!embebido && faltaAnterior && !verApertura && <PedirAnioAnterior anio={anio} saldos={saldos.datos} soloLectura={soloLectura} onIngresar={() => setVerApertura(true)} onEmpresaNueva={guardarSaldos} />}
+      {!embebido && saldosDelAnio && !verApertura && !saldosDelAnio.empresaNueva && <button type="button" onClick={() => setVerApertura(true)} className="text-sm text-indigo-700 underline">Ver los datos ingresados de {anio - 1}</button>}
+      {!embebido && verApertura && (
+        <div className="space-y-2">
+          <button type="button" onClick={() => setVerApertura(false)} className="text-sm text-slate-600 underline">Volver a la hoja</button>
+          <SaldosAperturaForm saldos={saldos.datos} anio={anio} disabled={soloLectura} onGuardar={guardarSaldos} general={!transparente} regimen={pyme ? '14_D3' : '14_A'} />
+        </div>
+      )}
       {datos.comprobantesDescuadrados > 0 && (
         <div className="flex items-start gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
           <AlertTriangle className="w-4 h-4 mt-0.5" />
@@ -195,6 +251,33 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
             ? 'Pro Pyme tributa sobre ingresos percibidos y gastos pagados: ajusta lo devengado que no se cobró o no se pagó al 31-12.'
             : 'Agrega lo que la contabilidad rebajó y la ley no acepta; deduce lo que la ley permite y la contabilidad no registró.'}
         </p>
+        {ajustesFijados && ajustesAuto.length > 0 && (
+          <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+            <p className="font-semibold text-slate-900">Ajustes propuestos con que se cerró el año</p>
+            {ajustesAuto.map(a => <Fila key={a.id} label={`${a.tipo === 'AGREGADO' ? 'Agregado' : 'Deducción'}: ${a.concepto}`} value={a.tipo === 'AGREGADO' ? a.monto : -a.monto} />)}
+          </div>
+        )}
+        {!ajustesFijados && propuestaAnterior.length > 0 && (
+          <div data-propuesta-anterior className={`mb-3 rounded-lg border p-3 text-sm ${hoja.excluirAnterior ? 'border-slate-200 bg-slate-50' : 'border-emerald-300 bg-emerald-50/50'}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-semibold text-slate-900">Viene de {anio - 1}{saldosDelAnio ? ' (saldos de apertura)' : ''}</p>
+              <label className="flex items-center gap-1.5 text-slate-700"><input type="checkbox" checked={!hoja.excluirAnterior} disabled={soloLectura} onChange={e => set({ excluirAnterior: !e.target.checked })} />Aplicar a la RLI</label>
+            </div>
+            {propuestaAnterior.map(a => <Fila key={a.id} label={`${a.tipo === 'AGREGADO' ? 'Agregado' : 'Deducción'}: ${a.concepto}`} value={a.tipo === 'AGREGADO' ? a.monto : -a.monto} />)}
+          </div>
+        )}
+        {!ajustesFijados && propuestaAF.ajustes.length > 0 && (
+          <div data-propuesta-af className={`mb-3 rounded-lg border p-3 text-sm ${aplicaAF ? 'border-emerald-300 bg-emerald-50/50' : 'border-slate-200 bg-slate-50'}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-semibold text-slate-900">Propuesto por Activo Fijo</p>
+              <label className="flex items-center gap-1.5 text-slate-700"><input type="checkbox" checked={!hoja.excluirActivoFijo} disabled={soloLectura} onChange={e => set({ excluirActivoFijo: !e.target.checked })} />Aplicar a la RLI</label>
+            </div>
+            {propuestaAF.ajustes.map(a => <Fila key={a.id} label={`${a.tipo === 'AGREGADO' ? 'Agregado' : 'Deducción'}: ${a.concepto}`} value={a.tipo === 'AGREGADO' ? a.monto : -a.monto} />)}
+            <Fila label="Efecto neto en la RLI" value={propuestaAF.neto} strong />
+            {propuestaAF.motivo && <p className="mt-1 text-amber-800">Todavía no se aplica. {propuestaAF.motivo}</p>}
+            {!propuestaAF.motivo && depManual && <p className="mt-1 text-amber-800">No se aplica porque ya hay un ajuste de depreciación escrito a mano. Quítalo para usar esta propuesta.</p>}
+          </div>
+        )}
         <div className="space-y-2">
           {hoja.ajustes.map(a => (
             <div key={a.id} className="flex flex-wrap items-center gap-2">
@@ -378,6 +461,10 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
           </>
         )}
         <Fila label="Capital propio tributario" value={res.cpt} strong />
+        {(previo.base !== null || saldosDelAnio) && leidoAnterior && (() => { const ant = previo.base !== null ? previo.cpt : saldosDelAnio!.cptInicial; return <>
+          <Fila label={`Capital propio tributario al 31-12-${anio - 1}`} value={ant} />
+          <Fila label="Variación del año" value={res.cpt - ant} />
+        </>; })()}
       </section>
     </div>
   );

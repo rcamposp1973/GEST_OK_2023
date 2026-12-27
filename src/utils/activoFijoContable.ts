@@ -191,6 +191,38 @@ export function cuadraturaActivoFijo(filas: ActivoCalculado[], accounts: ChartOf
   }).sort((a, b) => a.code.localeCompare(b.code));
 }
 
+// ── Movimientos del mes en las cuentas de activo fijo ──────────────────────────────────────────────────────────
+
+export interface MovimientoAF { clave: string; v: Voucher; linea: VoucherLine; cuenta: ChartOfAccount; tipo: 'ALTA' | 'BAJA'; monto: number; registrado: number; pendiente: number; bienes: string[] }
+/**
+ * Registros del mes en las cuentas de los bienes (sin el proceso ni la apertura) y cuánto de cada uno ya está en el
+ * auxiliar: primero los bienes creados desde ese registro; después, los que calzan en cuenta, mes y monto.
+ */
+export function movimientosDelMes(activos: (ActivoContable & { origenLinea?: string; bajaLinea?: string })[], accounts: ChartOfAccount[], vouchers: Voucher[], anio: number, mes: number): MovimientoAF[] {
+  const desde = `${anio}-${String(mes).padStart(2, '0')}-01`, fin = finDeMes(anio, mes);
+  const deDepreciacion = new Set(activos.map(a => a.accountDepreciationId).filter(Boolean));
+  const cuentas = new Map(accounts.filter(a => esCuentaActivoFijo(a) && !deDepreciacion.has(a.id)).map(a => [a.id, a]));
+  const movs: MovimientoAF[] = [];
+  vouchers.filter(v => v.status !== 'Anulado' && v.date && v.date >= desde && v.date <= fin && v.date !== `${anio}-01-01` && v.origin !== 'ACTIVO_FIJO' && v.origin !== ORIGEN_APERTURA).forEach(v => {
+    (v.lines || []).forEach((l, i) => {
+      const cuenta = cuentas.get(l.accountId); const d = Math.round(Number(l.debit) || 0), c = Math.round(Number(l.credit) || 0);
+      if (!cuenta || d === c) return;
+      movs.push({ clave: `${v.id}|${i}`, v, linea: l, cuenta, tipo: d > c ? 'ALTA' : 'BAJA', monto: Math.abs(d - c), registrado: 0, pendiente: Math.abs(d - c), bienes: [] });
+    });
+  });
+  movs.sort((a, b) => a.v.date.localeCompare(b.v.date) || (a.v.voucherNumber || 0) - (b.v.voucherNumber || 0));
+  const usar = (m: MovimientoAF, a: ActivoContable, monto: number) => { m.registrado += monto; m.pendiente = Math.max(0, m.monto - m.registrado); m.bienes.push(a.code); };
+  const delMes = (f?: string) => !!f && f >= desde && f <= fin;
+  const valor = (a: ActivoContable) => Math.round(Number(a.acquisitionValue) || 0);
+  const altas = activos.filter(a => !(Number(a.aperturaAnio) > 0) && delMes(String(a.acquisitionDate || '').slice(0, 10)));
+  const bajas = activos.filter(a => delMes(a.bajaFecha));
+  activos.forEach(a => { const m = a.origenLinea && movs.find(x => x.clave === a.origenLinea); if (m) usar(m, a, valor(a)); });
+  bajas.forEach(a => { const m = a.bajaLinea && movs.find(x => x.clave === a.bajaLinea); if (m) usar(m, a, m.pendiente); });
+  altas.filter(a => !a.origenLinea).forEach(a => { const m = movs.find(x => x.tipo === 'ALTA' && x.cuenta.id === a.accountAssetId && !x.registrado && Math.abs(x.monto - valor(a)) <= 1); if (m) usar(m, a, valor(a)); });
+  bajas.filter(a => !a.bajaLinea).forEach(a => { const m = movs.find(x => x.tipo === 'BAJA' && x.cuenta.id === a.accountAssetId && !x.registrado && (Math.abs(x.monto - valor(a)) <= 1 || Math.abs(x.monto - Math.round(Number(a.aperturaValor) || 0)) <= 1)); if (m) usar(m, a, m.pendiente); });
+  return movs;
+}
+
 // ── Carga desde Excel ──────────────────────────────────────────────────────────────────────────────────────────
 
 type ColumnaCuenta = 'activo' | 'depreciacion' | 'gasto' | 'centro' | 'item';

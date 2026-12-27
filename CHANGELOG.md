@@ -472,6 +472,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Baja de activos (venta, siniestro, desuso) con los montos que se deben rebajar en la contabilidad. El bien sale del proceso desde el mes de la baja.
 - La corrección monetaria usa el IPC hasta el mes anterior al del proceso.
 
+## 1.82.1 — 27/12/2026
+- Activo fijo mes a mes: parte en el primer mes sin procesar y, al procesar, pasa al siguiente. Marca los meses que no cuadran.
+- Muestra los registros del mes en las cuentas de activo fijo y permite llevarlos al auxiliar desde ahí: "Agregar al auxiliar" con fecha, monto, cuenta y proveedor ya puestos, o elegir el bien dado de baja. Un registro se puede dividir en varios bienes.
+- Avisa si un alta o baja cae en un mes ya procesado.
+
 ---
 
 ## 1.42.2 — 2026-12-05

@@ -9,7 +9,7 @@ import { Company, ChartOfAccount, Voucher, MasterAccountingParameters, CostCente
 import { SearchableAccountSelect } from './SearchableAccountSelect';
 import { ImportarActivosModal } from './ImportarActivosModal';
 import { ORIGEN_APERTURA } from '../utils/cierreAnio';
-import { pesosAF, esCuentaActivoFijo, ActivoContable, Asiento, CATEGORIAS_AF, CuentasActivo, FilaImportada, asientoCorreccion, asientoDepreciacion, cuadraturaActivoFijo, ComprobanteProceso, estaVigente, finDeMes, nombrePeriodoAF, planProcesoMensual, procesosDelAnio, TOLERANCIA_AF } from '../utils/activoFijoContable';
+import { pesosAF, esCuentaActivoFijo, ActivoContable, Asiento, CATEGORIAS_AF, CuentasActivo, FilaImportada, asientoCorreccion, asientoDepreciacion, cuadraturaActivoFijo, ComprobanteProceso, estaVigente, finDeMes, movimientosDelMes, nombrePeriodoAF, planProcesoMensual, procesosDelAnio, TOLERANCIA_AF } from '../utils/activoFijoContable';
 import { db } from '../lib/firebase';
 import { collection, getDocs, doc, setDoc, deleteDoc, writeBatch } from 'firebase/firestore';
 import * as XLSX from 'xlsx';
@@ -54,6 +54,10 @@ export interface FixedAsset {
   // Baja del bien (venta, siniestro, desuso)
   bajaFecha?: string; // AAAA-MM-DD
   bajaMotivo?: string;
+
+  // Registro contable del que nació o con el que se dio de baja (comprobante|línea)
+  origenLinea?: string;
+  bajaLinea?: string;
   
   createdAt?: string;
 }
@@ -289,7 +293,8 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
       };
       // Conserva los demás datos del bien (factura, proveedor) y no envía campos vacíos
       const previo: any = assets.find(x => x.id === assetId) || {};
-      const assetData = Object.fromEntries(Object.entries({ ...(previo.invoiceNumber ? { invoiceNumber: previo.invoiceNumber } : {}), ...(previo.supplierRut ? { supplierRut: previo.supplierRut } : {}), ...(previo.supplierName ? { supplierName: previo.supplierName } : {}), ...(previo.bajaFecha ? { bajaFecha: previo.bajaFecha, bajaMotivo: previo.bajaMotivo } : {}), ...datos }).filter(([, v]) => v !== undefined));
+      const assetData = Object.fromEntries(Object.entries({ invoiceNumber: editingAsset.invoiceNumber || previo.invoiceNumber, supplierRut: editingAsset.supplierRut || previo.supplierRut, supplierName: editingAsset.supplierName || previo.supplierName, origenLinea: editingAsset.origenLinea || previo.origenLinea, ...(previo.bajaFecha ? { bajaFecha: previo.bajaFecha, bajaMotivo: previo.bajaMotivo, bajaLinea: previo.bajaLinea } : {}), ...datos }).filter(([, v]) => v !== undefined));
+      if (!editingAsset.id && !conApertura && !confirmarMesProcesado(datos.acquisitionDate)) return;
 
       await setDoc(doc(db, 'studies', studyId, 'companies', company.id, 'fixedAssets', assetId), assetData);
       setShowModal(false);
@@ -386,15 +391,51 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
     try {
       setIsCentralizing(true);
       const nums = await onProcesarMes(proceso.comprobantes, nombreMes);
-      alert(`${nombreMes} procesado. Comprobantes N° ${nums.join(', ')}.`);
+      const hoy = new Date(); const sigue = calculationMonth < 12 && calculationYear * 12 + calculationMonth + 1 <= hoy.getFullYear() * 12 + hoy.getMonth() + 1;
+      alert(`${nombreMes} procesado. Comprobantes N° ${nums.join(', ')}.${sigue ? `\n\nSigue ${nombrePeriodoAF(calculationYear, calculationMonth + 1)}.` : ''}`);
+      if (sigue) setCalculationMonth(calculationMonth + 1);
     } catch (err: any) { alert('No se procesó nada: ' + (err?.message || err)); } finally { setIsCentralizing(false); }
   };
 
+  // Registros del mes en la contabilidad que se llevan al auxiliar
+  const movimientos = useMemo(() => movimientosDelMes(assets as unknown as ActivoContable[], accounts, vouchers, calculationYear, calculationMonth), [assets, accounts, vouchers, calculationYear, calculationMonth]);
+  /** Meses del año cuyo auxiliar no cuadra con la contabilidad (solo hasta el mes actual). */
+  const mesesDescuadrados = useMemo(() => {
+    const hoy = new Date(); const tope = calculationYear < hoy.getFullYear() ? 12 : calculationYear > hoy.getFullYear() ? 0 : hoy.getMonth() + 1;
+    return new Set(Array.from({ length: tope }, (_, i) => i + 1).filter(m => cuadraturaActivoFijo(filasTodas, accounts, vouchers, calculationYear, m, criterioLibros).some(x => Math.abs(x.diferencia) > TOLERANCIA_AF)));
+  }, [filasTodas, accounts, vouchers, calculationYear, criterioLibros]);
+  const inicialDescuadrado = cuadratura.filter(x => Math.abs(x.auxiliar.inicial - x.contabilidad.inicial) > TOLERANCIA_AF);
+  const agregarDesdeRegistro = (m: typeof movimientos[number]) => {
+    const igual = [...assets].reverse().find(a => a.accountAssetId === m.cuenta.id);
+    setEditingAsset({
+      name: String(m.linea.gloss || m.v.gloss || '').trim(), acquisitionDate: m.v.date, acquisitionValue: m.pendiente, accountAssetId: m.cuenta.id, origenLinea: m.clave,
+      ...(igual ? { category: igual.category, accountDepreciationId: igual.accountDepreciationId } : {}),
+      ...(m.linea.documentRef ? { invoiceNumber: m.linea.documentRef } : {}), ...(m.linea.auxiliaryRut ? { supplierRut: m.linea.auxiliaryRut } : {}), ...(m.linea.auxiliaryName ? { supplierName: m.linea.auxiliaryName } : {}),
+    });
+    setShowModal(true);
+  };
+  // Se parte en el primer mes sin procesar del año, no en diciembre
+  const mesInicialPuesto = React.useRef('');
+  useEffect(() => {
+    if (!vouchers.length || mesInicialPuesto.current === company.id) return;
+    mesInicialPuesto.current = company.id;
+    const hechos = procesosDelAnio(vouchers, calculationYear).filter(p => !p.reversaDe).map(p => p.mes);
+    const hoy = new Date(); const tope = calculationYear === hoy.getFullYear() ? hoy.getMonth() + 1 : 12;
+    setCalculationMonth(Math.min(tope, (hechos.length ? Math.max(...hechos) : 0) + 1));
+  }, [vouchers, company.id, calculationYear]);
+
   // Baja de un bien: queda en el auxiliar con su fecha y sale del proceso desde ese mes
-  const [bajaDe, setBajaDe] = useState<{ asset: FixedAsset; fecha: string; motivo: string } | null>(null);
-  const guardarBaja = async (id: string, fecha: string, motivo: string) => {
+  const [bajaDe, setBajaDe] = useState<{ asset: FixedAsset; fecha: string; motivo: string; linea?: string } | null>(null);
+  /** Un alta o baja en un mes ya procesado cambia el cálculo: se avisa antes de guardar. */
+  const confirmarMesProcesado = (fecha: string) => {
+    const mesFecha = fecha.startsWith(`${calculationYear}-`) ? Number(fecha.slice(5, 7)) : 0;
+    const tocados = [...new Set(procesos.filter(p => !p.reversaDe && mesFecha > 0 && p.mes >= mesFecha).map(p => p.mes))].sort((a, b) => a - b);
+    return !tocados.length || confirm(`${tocados.map(m => nombrePeriodoAF(calculationYear, m)).join(', ')} ya está procesado. Tendrás que volver a procesarlo para incluir este movimiento.\n\n¿Guardar de todas formas?`);
+  };
+  const guardarBaja = async (id: string, fecha: string, motivo: string, linea = '') => {
+    if (!confirmarMesProcesado(fecha || assets.find(a => a.id === id)?.bajaFecha || '')) return;
     try {
-      await setDoc(doc(db, 'studies', studyId, 'companies', company.id, 'fixedAssets', id), { bajaFecha: fecha, bajaMotivo: motivo }, { merge: true });
+      await setDoc(doc(db, 'studies', studyId, 'companies', company.id, 'fixedAssets', id), { bajaFecha: fecha, bajaMotivo: motivo, bajaLinea: linea }, { merge: true });
       setBajaDe(null); await fetchAssets();
     } catch (e: any) { alert('No se pudo guardar la baja: ' + (e?.message || e)); }
   };
@@ -611,6 +652,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
           <div className="mr-auto">
             <p className="font-black text-slate-800 text-sm">Proceso de {nombreMes}</p>
             <p className="text-slate-500">Reversa el mes anterior y contabiliza el acumulado desde enero. Diciembre queda con el año completo.</p>
+            <p className="text-slate-500">Avanza mes a mes: agrega al auxiliar los registros del mes, cuadra y procesa. Los meses siguientes no afectan a este.</p>
           </div>
           <button type="button" onClick={procesarMes} disabled={isCentralizing || !onProcesarMes || proceso.bloqueos.length > 0} className="px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold disabled:opacity-40">
             {isCentralizing ? 'Procesando…' : `${proceso.actuales.length ? 'Volver a procesar' : 'Procesar'} ${nombreMes}`}
@@ -619,8 +661,8 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
         <div className="flex flex-wrap gap-1.5">
           {Array.from({ length: 12 }, (_, i) => i + 1).map(m => {
             const ps = procesos.filter(p => p.mes === m && !p.reversaDe);
-            return <button key={m} type="button" onClick={() => setCalculationMonth(m)} title={ps.length ? `Comprobante N° ${ps.map(p => p.v.voucherNumber).join(', ')}` : 'Sin procesar'}
-              className={`px-2.5 py-1 rounded-lg border font-semibold ${m === calculationMonth ? 'ring-2 ring-indigo-400 ' : ''}${ps.length ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-white border-slate-200 text-slate-500'}`}>{nombrePeriodoAF(calculationYear, m).slice(0, 3)}{ps.length ? ' ✓' : ''}</button>;
+            return <button key={m} type="button" onClick={() => setCalculationMonth(m)} title={`${ps.length ? `Procesado, comprobante N° ${ps.map(p => p.v.voucherNumber).join(', ')}` : 'Sin procesar'}${mesesDescuadrados.has(m) ? '. El auxiliar no cuadra con la contabilidad' : ''}`}
+              className={`px-2.5 py-1 rounded-lg border font-semibold ${m === calculationMonth ? 'ring-2 ring-indigo-400 ' : ''}${ps.length ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-white border-slate-200 text-slate-500'}`}>{nombrePeriodoAF(calculationYear, m).slice(0, 3)}{ps.length ? ' ✓' : ''}{mesesDescuadrados.has(m) ? <span className="text-rose-600"> !</span> : null}</button>;
           })}
         </div>
         {proceso.actuales.length > 0 && (
@@ -642,6 +684,34 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
           </table>
         )}
         {proceso.notas.map(t => <p key={t} className="text-slate-500">{t}</p>)}
+      </div>
+
+      {/* REGISTROS DEL MES */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 text-xs overflow-x-auto">
+        <p className="font-black text-slate-800">Registros de {nombreMes} en las cuentas de activo fijo</p>
+        {inicialDescuadrado.length > 0 && <p className="mt-1 font-semibold text-amber-800">El saldo inicial tampoco cuadra en {inicialDescuadrado.map(x => `${x.code} ${x.name}`).join(', ')}. Eso viene de la apertura, no de los registros del año.</p>}
+        {movimientos.length === 0 ? <p className="text-slate-500 mt-1">Sin compras ni bajas contabilizadas en el mes.</p> : (
+          <table data-movimientos className="w-full mt-2">
+            <thead><tr className="text-left text-slate-600 border-b"><th className="py-1">Fecha</th><th>Comprobante</th><th>Cuenta</th><th>Detalle</th><th className="text-right">Debe</th><th className="text-right">Haber</th><th className="pl-3">En el auxiliar</th></tr></thead>
+            <tbody>{movimientos.map(m => (
+              <tr key={m.clave} className="border-b border-slate-100 align-top">
+                <td className="py-1.5 font-mono">{m.v.date.split('-').reverse().join('/')}</td>
+                <td><button type="button" className="underline text-indigo-700" onClick={() => (onNavigateToVoucher ? onNavigateToVoucher(m.v.id) : onNavigateToLibroDiario?.(m.v.id))}>N° {m.v.voucherNumber}</button></td>
+                <td>{m.cuenta.code} {m.cuenta.name}</td>
+                <td>{m.linea.gloss || m.v.gloss}{m.linea.auxiliaryName ? ` · ${m.linea.auxiliaryName}` : ''}{m.linea.documentRef ? ` · ${m.linea.documentRef}` : ''}</td>
+                <td className="text-right font-mono">{m.tipo === 'ALTA' ? pesosAF(m.monto) : ''}</td>
+                <td className="text-right font-mono">{m.tipo === 'BAJA' ? pesosAF(m.monto) : ''}</td>
+                <td className="pl-3">
+                  {m.bienes.length > 0 && <span className="block text-emerald-700 font-semibold">{m.bienes.join(', ')}</span>}
+                  {m.pendiente > 1 && (m.tipo === 'ALTA'
+                    ? <button type="button" onClick={() => agregarDesdeRegistro(m)} className="px-2 py-1 rounded-lg bg-indigo-600 text-white font-bold whitespace-nowrap">Agregar al auxiliar{m.registrado ? ` (faltan ${pesosAF(m.pendiente)})` : ''}</button>
+                    : <select aria-label={`Activo dado de baja con el comprobante ${m.v.voucherNumber}`} value="" onChange={e => { const a = assets.find(x => x.id === e.target.value); if (a) setBajaDe({ asset: a, fecha: m.v.date, motivo: '', linea: m.clave }); }} className="border border-slate-300 rounded-lg p-1 max-w-[220px] bg-white"><option value="">¿Qué activo se dio de baja?</option>{assets.filter(a => a.accountAssetId === m.cuenta.id && !a.bajaFecha).map(a => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select>)}
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+        {movimientos.some(m => m.tipo === 'BAJA' && m.pendiente > 1) && <p className="mt-2 text-slate-500">Si el Haber es una nota de crédito y no una baja, edita el activo y rebaja su valor de compra.</p>}
       </div>
 
       {/* CUADRATURA CON LA CONTABILIDAD */}
@@ -842,7 +912,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
               </div>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setBajaDe(null)} className="px-4 py-2 border rounded-lg text-slate-700">Cancelar</button>
-                <button type="button" disabled={invalida || !bajaDe.motivo} onClick={() => guardarBaja(bajaDe.asset.id, bajaDe.fecha, bajaDe.motivo)} className="px-4 py-2 bg-indigo-600 text-white font-bold rounded-lg disabled:opacity-40">Dar de baja</button>
+                <button type="button" disabled={invalida || !bajaDe.motivo} onClick={() => guardarBaja(bajaDe.asset.id, bajaDe.fecha, bajaDe.motivo, bajaDe.linea)} className="px-4 py-2 bg-indigo-600 text-white font-bold rounded-lg disabled:opacity-40">Dar de baja</button>
               </div>
             </div>
           </div>

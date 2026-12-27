@@ -180,6 +180,29 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
   const [cerrados, setCerrados] = useState<Record<string, boolean>>({});
   const hayFiltros = !!searchTerm.trim() || selectedCategory !== 'ALL' || filtroCuenta !== 'ALL' || filtroCentro !== 'ALL' || filtroEstado !== 'ALL';
   const limpiarFiltros = () => { setSearchTerm(''); setSelectedCategory('ALL'); setFiltroCuenta('ALL'); setFiltroCentro('ALL'); setFiltroEstado('ALL'); };
+  // Mirada del informe: por defecto la que va a los libros; se puede ver la otra sin cambiar el criterio
+  const [miradaInforme, setMiradaInforme] = useState<CriterioLibros | null>(null);
+  const mirada: CriterioLibros = miradaInforme || criterioLibros;
+  type FilaInforme = typeof calculatedTable[number];
+  const columnas = useMemo((): { titulo: string; valor: (x: FilaInforme) => number; clase?: string }[] => {
+    const periodoDep = calculationMonth === 1 ? `enero ${calculationYear}` : `enero a ${nombreMes}`;
+    return mirada === 'TRIBUTARIO' ? [
+      { titulo: 'Valor inicial', valor: x => x.calculo.tributario.brutoInicial },
+      { titulo: 'C.M. activo', valor: x => x.calculo.tributario.cmBruto, clase: 'bg-indigo-50/50 text-indigo-800' },
+      { titulo: 'Valor actualizado', valor: x => x.calculo.tributario.brutoInicial + x.calculo.tributario.cmBruto },
+      { titulo: 'Dep. acum. inicial', valor: x => -x.calculo.tributario.depAcumuladaInicial },
+      { titulo: 'C.M. dep. acum.', valor: x => -x.calculo.tributario.cmDepAcumulada, clase: 'bg-indigo-50/50 text-indigo-800' },
+      { titulo: `Dep. ${periodoDep}`, valor: x => -x.calculo.tributario.ejercicio, clase: 'bg-amber-50/50 text-amber-900' },
+      { titulo: 'Dep. acumulada', valor: x => -(x.calculo.tributario.depAcumuladaInicial + x.calculo.tributario.cmDepAcumulada + x.calculo.tributario.ejercicio) },
+      { titulo: 'Valor neto', valor: x => x.calculo.tributario.valorNetoFinal },
+    ] : [
+      { titulo: 'Valor del activo', valor: x => x.valorHistorico },
+      { titulo: 'Dep. acum. inicial', valor: x => -x.calculo.financiero.acumuladaInicial },
+      { titulo: `Dep. ${periodoDep}`, valor: x => -x.calculo.financiero.ejercicio, clase: 'bg-emerald-50/50 text-emerald-900' },
+      { titulo: 'Dep. acumulada', valor: x => -x.calculo.financiero.acumuladaFinal },
+      { titulo: 'Valor libros', valor: x => x.calculo.financiero.valorLibros },
+    ];
+  }, [mirada, nombreMes, calculationMonth, calculationYear]);
   const informe = useMemo(() => {
     const cta = (id?: string) => accounts.find(x => x.id === id);
     const plano = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
@@ -200,32 +223,29 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
       const texto = plano([f.code, f.name, CATEGORIAS_AF[f.category] || f.category, cuenta?.code, cuenta?.name, g?.code, g?.name, f.costCenter, cc?.name, f.expenseItem, String(f.acquisitionDate || '').slice(0, 10).split('-').reverse().join('/'), String(f.valorHistorico), f.valorHistorico.toLocaleString('es-CL')].filter(Boolean).join(' '));
       return palabras.every(p => texto.includes(p));
     });
-    const sumar = (fs: typeof calculatedTable) => fs.reduce((t, x) => ({
-      historico: t.historico + x.valorHistorico, depFin: t.depFin + x.depreciacionEjercicioIFRS, acumulada: t.acumulada - x.depAcumuladaIFRS, // saldo acreedor: se muestra restando
-      libros: t.libros + x.valorLibrosIFRS,
-      cm: t.cm + x.reajusteIPC, depTrib: t.depTrib + x.depreciacionEjercicioTrib, neto: t.neto + x.valorNetoTributario,
-    }), { historico: 0, depFin: 0, acumulada: 0, libros: 0, cm: 0, depTrib: 0, neto: 0 });
+    const sumar = (fs: typeof calculatedTable) => columnas.map(c => fs.reduce((t, x) => t + c.valor(x), 0));
     const grupos = cuentas.map(c => { const filas = filtrados.filter(x => (x.cuenta?.id || '') === c.id).map(x => x.f); return { ...c, filas, total: sumar(filas) }; }).filter(g => g.filas.length);
     return { cuentas, centros, grupos, cantidad: filtrados.length, total: sumar(filtrados.map(x => x.f)) };
-  }, [calculatedTable, accounts, costCenters, searchTerm, selectedCategory, filtroCuenta, filtroCentro, filtroEstado]);
+  }, [calculatedTable, accounts, costCenters, searchTerm, selectedCategory, filtroCuenta, filtroCentro, filtroEstado, columnas]);
   type TotalesInforme = typeof informe.total;
-  const celdasTotal = (t: TotalesInforme) => [t.historico, t.depFin, t.acumulada, t.libros, t.cm, t.depTrib, t.neto].map((v, i) => (
+  const celdasTotal = (t: TotalesInforme) => t.map((v, i) => (
     <td key={i} className="p-3 font-mono text-right font-black text-slate-900 whitespace-nowrap">{pesosAF(v)}</td>
   ));
 
   const descargarInforme = () => {
     const cta = (id?: string) => { const c = accounts.find(x => x.id === id); return c ? `${c.code} ${c.name}` : ''; };
-    const cab = ['Cuenta de balance', 'Código', 'Descripción', 'Categoría', 'Fecha compra', 'Valor histórico', `Dep. financiera ene a ${nombreMes}`, 'Dep. acumulada', 'Valor libros', 'Reajuste CM', `Dep. tributaria ene a ${nombreMes}`, 'Valor tributario', 'Diferencia temporaria', 'Cuenta de gasto', 'Centro de costo', 'Ítem de gasto'];
-    const tot = (nombre: string, t: TotalesInforme) => [nombre, '', '', '', '', t.historico, t.depFin, t.acumulada, t.libros, t.cm, t.depTrib, t.neto];
-    const m: (string | number)[][] = [[company.name || ''], [`Activo fijo por cuenta contable a ${nombreMes}${hayFiltros ? ' (con filtros aplicados)' : ''}`], [], cab];
+    const cab = ['Cuenta de balance', 'Código', 'Descripción', 'Categoría', 'Fecha compra', ...columnas.map(c => c.titulo), 'Cuenta de gasto', 'Centro de costo', 'Ítem de gasto'];
+    const sinMenosCero = (n: number) => n || 0;
+    const tot = (nombre: string, t: TotalesInforme) => [nombre, '', '', '', '', ...t.map(sinMenosCero)];
+    const m: (string | number)[][] = [[company.name || ''], [`Activo fijo por cuenta contable a ${nombreMes}, mirada ${mirada === 'TRIBUTARIO' ? 'tributaria (Art. 31 y 41 LIR)' : 'financiera (NIC 16)'}${hayFiltros ? ' (con filtros aplicados)' : ''}`], [], cab];
     informe.grupos.forEach(g => {
-      g.filas.forEach(x => m.push([g.texto, x.code, x.name, CATEGORIAS_AF[x.category] || x.category, String(x.acquisitionDate || '').slice(0, 10).split('-').reverse().join('/'), x.valorHistorico, x.depreciacionEjercicioIFRS, x.depAcumuladaIFRS ? -x.depAcumuladaIFRS : 0, x.valorLibrosIFRS, x.reajusteIPC, x.depreciacionEjercicioTrib, x.valorNetoTributario, x.diferenciaTemporaria, cta(x.accountExpenseId), x.costCenter || '', x.expenseItem || '']));
+      g.filas.forEach(x => m.push([g.texto, x.code, x.name, CATEGORIAS_AF[x.category] || x.category, String(x.acquisitionDate || '').slice(0, 10).split('-').reverse().join('/'), ...columnas.map(c => sinMenosCero(c.valor(x))), cta(x.accountExpenseId), x.costCenter || '', x.expenseItem || '']));
       m.push(tot(`TOTAL ${g.texto} (${g.filas.length})`, g.total), []);
     });
     m.push(tot(`TOTAL GENERAL (${informe.cantidad})`, informe.total));
     const ws = XLSX.utils.aoa_to_sheet(m);
     Object.keys(ws).forEach(k => { if (k[0] !== '!' && ws[k].t === 'n') ws[k].z = '#,##0'; });
-    ws['!cols'] = [44, 10, 44, 30, 13, 16, 16, 16, 16, 14, 16, 16, 16, 38, 16, 14].map(wch => ({ wch }));
+    ws['!cols'] = [44, 10, 44, 30, 13, ...columnas.map(() => 18), 38, 16, 14].map(wch => ({ wch }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Activo_Fijo');
     XLSX.writeFile(wb, `Activo_Fijo_por_cuenta_${calculationYear}-${String(calculationMonth).padStart(2, '0')}.xlsx`);
@@ -747,6 +767,9 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
             <button type="button" onClick={() => setCerrados(informe.grupos.every(g => cerrados[g.id]) ? {} : Object.fromEntries(informe.grupos.map(g => [g.id, true])))} className="px-3 py-1.5 border border-slate-300 rounded-lg font-semibold text-slate-700 hover:bg-slate-50">
               {informe.grupos.length > 0 && informe.grupos.every(g => cerrados[g.id]) ? 'Ver detalle' : 'Ver solo totales'}
             </button>
+            <div role="group" aria-label="Mirada del informe" className="inline-flex border border-slate-300 rounded-lg overflow-hidden">
+              {(['TRIBUTARIO', 'FINANCIERO'] as const).map(m => <button key={m} type="button" aria-pressed={mirada === m} onClick={() => setMiradaInforme(m)} className={`px-3 py-1.5 font-semibold ${mirada === m ? 'bg-slate-800 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`}>{m === 'TRIBUTARIO' ? 'Tributaria, con C.M.' : 'Financiera'}</button>)}
+            </div>
             <button type="button" onClick={descargarInforme} className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 rounded-lg font-semibold text-slate-700 hover:bg-slate-50"><FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />Excel</button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -769,13 +792,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
                 <th className="p-3">Descripción Activo</th>
                 <th className="p-3">Categoría</th>
                 <th className="p-3">Fecha Compra</th>
-                <th className="p-3 text-right">Valor Histórico</th>
-                <th className="p-3 text-right">Dep. financiera (ene a {nombreMes.slice(0, 3)} {calculationYear})</th>
-                <th className="p-3 text-right">Dep. acumulada</th>
-                <th className="p-3 text-right">Valor libros</th>
-                <th className="p-3 text-right">Reajuste CM</th>
-                <th className="p-3 text-right">Dep. tributaria (ene a {nombreMes.slice(0, 3)} {calculationYear})</th>
-                <th className="p-3 text-right">Valor tributario</th>
+                {columnas.map(c => <th key={c.titulo} className="p-3 text-right">{c.titulo}</th>)}
                 <th className="p-3 text-center">Acciones</th>
               </tr>
             </thead>
@@ -807,27 +824,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
                       </span>
                     </td>
                     <td className="p-3 font-mono text-slate-600">{String(asset.acquisitionDate || '').slice(0, 10).split('-').reverse().join('/')}</td>
-                    <td className="p-3 font-mono text-right font-bold text-slate-800">
-                      ${asset.valorHistorico.toLocaleString('es-CL')}
-                    </td>
-                    <td className="p-3 font-mono text-right font-bold text-emerald-800 bg-emerald-50/40">
-                      ${asset.depreciacionEjercicioIFRS.toLocaleString('es-CL')}
-                    </td>
-                    <td className="p-3 font-mono text-right text-slate-700">
-                      {pesosAF(-asset.depAcumuladaIFRS)}
-                    </td>
-                    <td className="p-3 font-mono text-right font-bold text-slate-900">
-                      ${asset.valorLibrosIFRS.toLocaleString('es-CL')}
-                    </td>
-                    <td className="p-3 font-mono text-right text-indigo-700 font-medium">
-                      {asset.reajusteIPC ? `+$${asset.reajusteIPC.toLocaleString('es-CL')}` : '—'}
-                    </td>
-                    <td className="p-3 font-mono text-right font-bold text-amber-800 bg-amber-50/40">
-                      ${asset.depreciacionEjercicioTrib.toLocaleString('es-CL')}
-                    </td>
-                    <td className="p-3 font-mono text-right font-bold text-slate-900">
-                      ${asset.valorNetoTributario.toLocaleString('es-CL')}
-                    </td>
+                    {columnas.map(c => <td key={c.titulo} className={`p-3 font-mono text-right whitespace-nowrap ${c.clase || 'text-slate-800'}`}>{pesosAF(c.valor(asset))}</td>)}
                     <td className="p-3 text-center whitespace-nowrap">
                       <button
                         onClick={() => { const original = assets.find(x => x.id === asset.id); if (original) { setEditingAsset({ ...original }); setShowModal(true); } }}
@@ -861,7 +858,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
                 </React.Fragment>))
               ) : (
                 <tr>
-                  <td colSpan={12} className="p-8 text-center text-slate-500">
+                  <td colSpan={5 + columnas.length} className="p-8 text-center text-slate-500">
                     {assets.length ? 'Ningún activo coincide con la búsqueda o los filtros.' : 'No hay activos fijos registrados. Presiona "Nuevo Activo" o "Cargar desde Excel" para comenzar.'}
                   </td>
                 </tr>

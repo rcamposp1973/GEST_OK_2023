@@ -477,6 +477,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Muestra los registros del mes en las cuentas de activo fijo y permite llevarlos al auxiliar desde ahí: "Agregar al auxiliar" con fecha, monto, cuenta y proveedor ya puestos, o elegir el bien dado de baja. Un registro se puede dividir en varios bienes.
 - Avisa si un alta o baja cae en un mes ya procesado.
 
+## 1.82.2 — 27/12/2026
+- Activo fijo: el informe separa la corrección monetaria del activo y la de su depreciación acumulada (antes mostraba solo el neto), con valor inicial, valor actualizado, depreciación del período, acumulada y valor neto. Se puede ver la mirada tributaria o la financiera sin cambiar el criterio de los libros. El Excel sale con las mismas columnas.
+
 ---
 
 ## 1.42.2 — 2026-12-05

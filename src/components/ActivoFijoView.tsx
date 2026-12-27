@@ -180,7 +180,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
       : !editingAsset.accountAssetId ? 'la cuenta de balance del activo'
       : terreno ? ''
       : !editingAsset.accountDepreciationId ? 'la cuenta de depreciación acumulada'
-      : !gasto ? 'la cuenta de gasto por depreciación'
+      : !gasto ? (Number(editingAsset.aperturaAnio) > 0 && !Number(editingAsset.aperturaMesesRestantes) ? '' : 'la cuenta de gasto por depreciación')
       : gasto.requiereCentroCosto && !editingAsset.costCenter ? 'el centro de costo (la cuenta de gasto lo exige)'
       : gasto.requiereItemGasto && !editingAsset.expenseItem ? 'el ítem de gasto (la cuenta de gasto lo exige)' : '';
     if (pendiente) { alert(`Falta indicar ${pendiente}.`); return; }
@@ -224,27 +224,27 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
     }
   };
 
-  // Al elegir la categoría se proponen las cuentas del último activo de la misma categoría; se pueden cambiar
+  // Al elegir la categoría se proponen las cuentas de balance del último activo de la misma categoría; el gasto se elige siempre, porque depende de quién usa el bien
   const elegirCategoria = (category: string) => setEditingAsset(prev => {
     const igual = [...assets].reverse().find(a => a.category === category && a.accountAssetId);
     return {
       ...prev, category,
-      ...(igual && !prev?.accountAssetId ? { accountAssetId: igual.accountAssetId, accountDepreciationId: igual.accountDepreciationId, accountExpenseId: igual.accountExpenseId, costCenter: igual.costCenter, expenseItem: igual.expenseItem } : {}),
+      ...(igual && !prev?.accountAssetId ? { accountAssetId: igual.accountAssetId, accountDepreciationId: igual.accountDepreciationId } : {}),
     };
   });
 
-  const importarActivos = async (filas: FilaImportada[], cuentas: Record<string, CuentasActivo>, anioCierre: number) => {
+  const importarActivos = async (filas: FilaImportada[], cuentas: Record<string, CuentasActivo>, gastos: Record<string, CuentasActivo>, anioCierre: number) => {
     const col = collection(db, 'studies', studyId, 'companies', company.id, 'fixedAssets');
     const ahora = new Date().toISOString(), base = Date.now();
     const batch = writeBatch(db); // todo o nada
     filas.forEach((f, i) => {
       const id = `AF_${base}_${i + 1}`;
-      const c = cuentas[f.grupo] || {};
+      const c = cuentas[f.grupo] || {}, g = gastos[f.codigo] || {};
       batch.set(doc(col, id), Object.fromEntries(Object.entries({
         id, code: f.codigo, name: f.nombre, category: f.category, acquisitionDate: f.fecha, acquisitionValue: f.valor, residualValue: 0,
         usefulLifeTributariaMonths: Math.max(1, f.mesesRestantes), usefulLifeIFRSMonths: Math.max(1, f.mesesRestantes), tipoDepreciacionTributaria: 'LINEAL',
         aperturaAnio: anioCierre, aperturaValor: f.valor, aperturaDepAcumulada: f.depAcumulada, aperturaMesesRestantes: f.mesesRestantes,
-        accountAssetId: c.accountAssetId, accountDepreciationId: c.accountDepreciationId, accountExpenseId: c.accountExpenseId, costCenter: c.costCenter, expenseItem: c.expenseItem,
+        accountAssetId: c.accountAssetId, accountDepreciationId: c.accountDepreciationId, accountExpenseId: g.accountExpenseId, costCenter: g.costCenter, expenseItem: g.expenseItem,
         createdAt: ahora,
       }).filter(([, v]) => v !== undefined && v !== '')));
     });
@@ -654,6 +654,8 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
                       {(() => { const c = accounts.find(x => x.id === asset.accountAssetId); return c
                         ? <span className="block text-[10px] font-normal text-slate-500">{c.code} {c.name}</span>
                         : <span className="block text-[10px] font-bold text-amber-700">Sin cuenta</span>; })()}
+                      {(() => { const g = accounts.find(x => x.id === asset.accountExpenseId); return g
+                        ? <span className="block text-[10px] font-normal text-slate-500">Gasto: {g.code} {g.name}{asset.costCenter ? ` · CC ${asset.costCenter}` : ''}{asset.expenseItem ? ` · Ítem ${asset.expenseItem}` : ''}</span> : null; })()}
                       {asset.aperturaAnio ? <span className="block text-[10px] font-normal text-slate-400">Saldos de apertura al 31/12/{asset.aperturaAnio}</span> : null}
                     </td>
                     <td className="p-3">

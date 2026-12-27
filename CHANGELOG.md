@@ -452,6 +452,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Corrección monetaria del activo fijo y de su depreciación acumulada, en comprobante aparte (libros con criterio tributario y régimen que la aplica).
 - Cuadratura por cuenta entre los bienes y la contabilidad.
 
+## 1.81.1 — 26/12/2026
+- Activo fijo: la cuenta de gasto, el centro de costo y el ítem se eligen por cada activo (no por grupo), con opción de marcar varios y aplicarles lo mismo. A los bienes ya depreciados no se les exige cuenta de gasto.
+
 ---
 
 ## 1.42.2 — 2026-12-05

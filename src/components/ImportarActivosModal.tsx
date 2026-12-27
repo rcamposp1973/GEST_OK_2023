@@ -12,7 +12,7 @@ interface Props {
   anioCierreInicial: number;
   /** Saldo contable de la cuenta al 1 de enero siguiente al cierre (deudor positivo). */
   saldoApertura: (accountId: string, anioCierre: number) => number;
-  onCargar: (filas: FilaImportada[], cuentasPorGrupo: Record<string, CuentasActivo>, anioCierre: number) => Promise<void>;
+  onCargar: (filas: FilaImportada[], cuentasPorGrupo: Record<string, CuentasActivo>, gastoPorActivo: Record<string, CuentasActivo>, anioCierre: number) => Promise<void>;
   onClose: () => void;
 }
 const pesos = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
@@ -21,6 +21,10 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
   const [anio, setAnio] = useState(anioCierreInicial);
   const [celdas, setCeldas] = useState<unknown[][] | null>(null);
   const [cuentas, setCuentas] = useState<Record<string, CuentasActivo>>({});
+  // El gasto es de cada bien: depende de quién lo usa (costo de venta, administración…), no del grupo
+  const [gastos, setGastos] = useState<Record<string, CuentasActivo>>({});
+  const [marcados, setMarcados] = useState<Record<string, boolean>>({});
+  const [paraMarcados, setParaMarcados] = useState<Record<string, CuentasActivo>>({});
   const [cargando, setCargando] = useState(false);
   const [errorLectura, setErrorLectura] = useState('');
   const lectura = useMemo(() => (celdas ? leerPlanillaActivos(celdas, codigosExistentes, anio) : null), [celdas, codigosExistentes, anio]);
@@ -32,9 +36,29 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
     return [...m.entries()].map(([g, fs]) => ({ g, fs, valor: fs.reduce((t, f) => t + (f.valor || 0), 0), dep: fs.reduce((t, f) => t + (f.depAcumulada || 0), 0), terreno: fs.every(f => f.category === 'TERRENOS') }));
   }, [filas]);
   const cta = (id?: string) => accounts.find(a => a.id === id);
+  /** Deja solo los análisis que la cuenta de gasto exige. */
+  const limpiar = (c: CuentasActivo): CuentasActivo => {
+    const g = cta(c.accountExpenseId);
+    return { accountExpenseId: c.accountExpenseId, ...(g?.requiereCentroCosto && c.costCenter ? { costCenter: c.costCenter } : {}), ...(g?.requiereItemGasto && c.expenseItem ? { expenseItem: c.expenseItem } : {}) };
+  };
+  /** Un bien ya depreciado no genera gasto: no se le exige la cuenta. */
+  const llevaGasto = (f: FilaImportada) => f.category !== 'TERRENOS' && f.mesesRestantes > 0;
+  const gastoListo = (f: FilaImportada) => {
+    const c = gastos[f.codigo] || {}; const g = cta(c.accountExpenseId);
+    if (!g) return !llevaGasto(f);
+    return (!g.requiereCentroCosto || !!c.costCenter) && (!g.requiereItemGasto || !!c.expenseItem);
+  };
   const completo = (x: typeof grupos[number]) => {
-    const c = cuentas[x.g] || {}; const gasto = cta(c.accountExpenseId);
-    return !!c.accountAssetId && (x.terreno || (!!c.accountDepreciationId && !!gasto && (!gasto.requiereCentroCosto || !!c.costCenter) && (!gasto.requiereItemGasto || !!c.expenseItem)));
+    const c = cuentas[x.g] || {};
+    return !!c.accountAssetId && (x.terreno || !!c.accountDepreciationId) && x.fs.every(gastoListo);
+  };
+  const ponerGasto = (codigo: string, c: Partial<CuentasActivo>) => setGastos(p => ({ ...p, [codigo]: limpiar({ ...p[codigo], ...c }) }));
+  const selectorAnalisis = (c: CuentasActivo, poner: (x: Partial<CuentasActivo>) => void, de: string) => {
+    const g = cta(c.accountExpenseId);
+    return <>
+      {g?.requiereCentroCosto ? <select aria-label={`Centro de costo ${de}`} value={c.costCenter || ''} onChange={e => poner({ costCenter: e.target.value })} className="w-full border rounded-lg p-1.5 bg-white"><option value="">Centro de costo…</option>{costCenters.map(cc => <option key={cc.id} value={cc.code}>{cc.code} {cc.name}</option>)}</select> : <span />}
+      {g?.requiereItemGasto ? <select aria-label={`Ítem de gasto ${de}`} value={c.expenseItem || ''} onChange={e => poner({ expenseItem: e.target.value })} className="w-full border rounded-lg p-1.5 bg-white"><option value="">Ítem de gasto…</option>{expenseItems.map(it => <option key={it.id} value={it.code}>{it.code} {it.name}</option>)}</select> : <span />}
+    </>;
   };
   const listo = filas.length > 0 && !malas.length && grupos.every(completo);
   const poner = (g: string, c: Partial<CuentasActivo>) => setCuentas(p => ({ ...p, [g]: { ...p[g], ...c } }));
@@ -59,7 +83,7 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[92vh] flex flex-col text-xs">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-6xl max-h-[92vh] flex flex-col text-xs">
         <div className="bg-slate-900 p-4 text-white flex justify-between items-center rounded-t-2xl">
           <h3 className="font-bold text-sm">Cargar activos con sus saldos anteriores</h3>
           <button onClick={onClose} aria-label="Cerrar" className="text-slate-400 hover:text-white">✕</button>
@@ -82,19 +106,46 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
             </div>
           )}
           {grupos.map(x => {
-            const c = cuentas[x.g] || {}; const gasto = cta(c.accountExpenseId);
+            const c = cuentas[x.g] || {};
+            const deGasto = x.fs.filter(f => f.category !== 'TERRENOS');
+            const sel = deGasto.filter(f => marcados[f.codigo]);
+            const pend = x.fs.filter(f => !gastoListo(f)).length;
+            const pm = paraMarcados[x.g] || {};
             return (
               <div key={x.g} className={`rounded-xl border p-3 space-y-2 ${completo(x) ? 'border-emerald-300' : 'border-amber-300'}`}>
                 <p className="font-bold text-slate-900">{x.g} <span className="font-normal text-slate-500">· {x.fs.length} bienes · valor {pesos(x.valor)} · dep. acumulada {pesos(x.dep)} · neto {pesos(x.valor - x.dep)}</span></p>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                   <div><p className="font-semibold text-slate-600 mb-1">Cuenta de balance del activo</p><SearchableAccountSelect size="sm" accounts={accounts} filterImputableOnly valueAccountId={c.accountAssetId || ''} onSelectAccount={a => poner(x.g, { accountAssetId: a.id })} /></div>
                   {!x.terreno && <>
                     <div><p className="font-semibold text-slate-600 mb-1">Depreciación acumulada</p><SearchableAccountSelect size="sm" accounts={accounts} filterImputableOnly valueAccountId={c.accountDepreciationId || ''} onSelectAccount={a => poner(x.g, { accountDepreciationId: a.id })} /></div>
-                    <div><p className="font-semibold text-slate-600 mb-1">Gasto por depreciación</p><SearchableAccountSelect size="sm" accounts={accounts} filterImputableOnly valueAccountId={c.accountExpenseId || ''} onSelectAccount={a => poner(x.g, { accountExpenseId: a.id })} /></div>
                   </>}
-                  {gasto?.requiereCentroCosto && <select aria-label="Centro de costo" value={c.costCenter || ''} onChange={e => poner(x.g, { costCenter: e.target.value })} className="border rounded-lg p-2"><option value="">Centro de costo…</option>{costCenters.map(cc => <option key={cc.id} value={cc.code}>{cc.code} {cc.name}</option>)}</select>}
-                  {gasto?.requiereItemGasto && <select aria-label="Ítem de gasto" value={c.expenseItem || ''} onChange={e => poner(x.g, { expenseItem: e.target.value })} className="border rounded-lg p-2"><option value="">Ítem de gasto…</option>{expenseItems.map(it => <option key={it.id} value={it.code}>{it.code} {it.name}</option>)}</select>}
                 </div>
+                {deGasto.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="font-semibold text-slate-600">Gasto por depreciación de cada activo {pend > 0 ? <span className="text-amber-700">· faltan {pend}</span> : <span className="text-emerald-700">· completo</span>}</p>
+                    {deGasto.length > 1 && (
+                      <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 items-center bg-slate-50 border border-slate-200 rounded-lg p-2">
+                        <div className="flex items-center gap-2">
+                          <label className="flex items-center gap-1.5 font-semibold text-slate-700"><input type="checkbox" checked={sel.length === deGasto.length} onChange={e => setMarcados(p => ({ ...p, ...Object.fromEntries(deGasto.map(f => [f.codigo, e.target.checked])) }))} />Todos</label>
+                          <button type="button" disabled={!sel.length || !pm.accountExpenseId} onClick={() => { setGastos(p => ({ ...p, ...Object.fromEntries(sel.map(f => [f.codigo, limpiar(pm)])) })); setMarcados(p => ({ ...p, ...Object.fromEntries(sel.map(f => [f.codigo, false])) })); }} className="px-2.5 py-1.5 rounded-lg bg-slate-800 text-white font-bold disabled:opacity-40">Aplicar a {sel.length} marcados</button>
+                        </div>
+                        <SearchableAccountSelect size="sm" accounts={accounts} filterImputableOnly valueAccountId={pm.accountExpenseId || ''} onSelectAccount={a => setParaMarcados(p => ({ ...p, [x.g]: limpiar({ ...p[x.g], accountExpenseId: a.id }) }))} />
+                        {selectorAnalisis(pm, y => setParaMarcados(p => ({ ...p, [x.g]: { ...p[x.g], ...y } })), 'para los marcados')}
+                      </div>
+                    )}
+                    {deGasto.map(f => (
+                      <div key={f.codigo} data-activo={f.codigo} className="grid grid-cols-1 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 items-center border-b border-slate-100 pb-1.5">
+                        <label className="flex items-start gap-1.5 min-w-0">
+                          {deGasto.length > 1 && <input type="checkbox" className="mt-0.5" checked={!!marcados[f.codigo]} onChange={e => setMarcados(p => ({ ...p, [f.codigo]: e.target.checked }))} />}
+                          <span className="min-w-0"><span className={`block truncate font-semibold ${gastoListo(f) ? 'text-slate-800' : 'text-amber-800'}`} title={f.nombre}>{f.codigo} {f.nombre}</span>
+                            <span className="text-slate-500">{f.fecha.split('-').reverse().join('/')} · {llevaGasto(f) ? `por depreciar ${pesos(f.valor - f.depAcumulada)}` : 'ya depreciado, sin gasto'}</span></span>
+                        </label>
+                        <SearchableAccountSelect size="sm" accounts={accounts} filterImputableOnly valueAccountId={gastos[f.codigo]?.accountExpenseId || ''} onSelectAccount={a => ponerGasto(f.codigo, { accountExpenseId: a.id })} />
+                        {selectorAnalisis(gastos[f.codigo] || {}, y => ponerGasto(f.codigo, y), f.codigo)}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -108,11 +159,11 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
           )}
         </div>
         <div className="p-4 bg-slate-50 border-t flex justify-end items-center gap-3 rounded-b-2xl">
-          {filas.length > 0 && !listo && <span className="text-amber-700 font-semibold">{malas.length ? 'Hay filas por corregir.' : 'Elige las cuentas de cada grupo.'}</span>}
+          {filas.length > 0 && !listo && <span className="text-amber-700 font-semibold">{malas.length ? 'Hay filas por corregir.' : 'Completa las cuentas de los activos en amarillo.'}</span>}
           <button onClick={onClose} className="px-4 py-2 border rounded-lg text-slate-700">Cancelar</button>
           <button disabled={!listo || cargando} onClick={async () => {
             if (comparacion.some(x => Math.abs(x.dif) > 5) && !window.confirm('Hay cuentas que no cuadran con la contabilidad. ¿Cargar los activos de todas formas?')) return;
-            setCargando(true); try { await onCargar(filas, cuentas, anio); } catch (e: any) { alert(`No se pudieron cargar: ${e?.message || e}`); } finally { setCargando(false); }
+            setCargando(true); try { await onCargar(filas, cuentas, gastos, anio); } catch (e: any) { alert(`No se pudieron cargar: ${e?.message || e}`); } finally { setCargando(false); }
           }} className="px-5 py-2 bg-indigo-600 text-white font-bold rounded-lg disabled:opacity-50">{cargando ? 'Cargando…' : `Cargar ${filas.length} activos`}</button>
         </div>
       </div>

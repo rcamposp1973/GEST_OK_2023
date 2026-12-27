@@ -233,18 +233,18 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
     };
   });
 
-  const importarActivos = async (filas: FilaImportada[], cuentas: Record<string, CuentasActivo>, gastos: Record<string, CuentasActivo>, anioCierre: number) => {
+  const importarActivos = async (filas: FilaImportada[], cuentas: Record<string, CuentasActivo>, anioCierre: number) => {
     const col = collection(db, 'studies', studyId, 'companies', company.id, 'fixedAssets');
     const ahora = new Date().toISOString(), base = Date.now();
     const batch = writeBatch(db); // todo o nada
     filas.forEach((f, i) => {
       const id = `AF_${base}_${i + 1}`;
-      const c = cuentas[f.grupo] || {}, g = gastos[f.codigo] || {};
+      const c = cuentas[f.codigo] || {};
       batch.set(doc(col, id), Object.fromEntries(Object.entries({
         id, code: f.codigo, name: f.nombre, category: f.category, acquisitionDate: f.fecha, acquisitionValue: f.valor, residualValue: 0,
         usefulLifeTributariaMonths: Math.max(1, f.mesesRestantes), usefulLifeIFRSMonths: Math.max(1, f.mesesRestantes), tipoDepreciacionTributaria: 'LINEAL',
         aperturaAnio: anioCierre, aperturaValor: f.valor, aperturaDepAcumulada: f.depAcumulada, aperturaMesesRestantes: f.mesesRestantes,
-        accountAssetId: c.accountAssetId, accountDepreciationId: c.accountDepreciationId, accountExpenseId: g.accountExpenseId, costCenter: g.costCenter, expenseItem: g.expenseItem,
+        accountAssetId: c.accountAssetId, accountDepreciationId: c.accountDepreciationId, accountExpenseId: c.accountExpenseId, costCenter: c.costCenter, expenseItem: c.expenseItem,
         createdAt: ahora,
       }).filter(([, v]) => v !== undefined && v !== '')));
     });

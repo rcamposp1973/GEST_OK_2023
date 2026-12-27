@@ -113,7 +113,8 @@ export function cuadraturaActivoFijo(filas: ActivoCalculado[], accounts: ChartOf
 
 // ── Carga desde Excel ──────────────────────────────────────────────────────────────────────────────────────────
 
-export interface FilaImportada { fila: number; codigo: string; nombre: string; grupo: string; category: string; fecha: string; valor: number; depAcumulada: number; mesesRestantes: number; errores: string[] }
+type ColumnaCuenta = 'activo' | 'depreciacion' | 'gasto' | 'centro' | 'item';
+export interface FilaImportada { fila: number; codigo: string; nombre: string; grupo: string; category: string; fecha: string; valor: number; depAcumulada: number; mesesRestantes: number; cuentas: Record<ColumnaCuenta, string>; errores: string[] }
 const plano = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim().replace(/\s+/g, ' ');
 
 /** Fecha de Excel (número de serie), dd/mm/aaaa o aaaa-mm-dd → AAAA-MM-DD; '' si no se entiende. */
@@ -136,11 +137,50 @@ export const categoriaDeGrupo = (g: string): string => {
 };
 
 export const COLUMNAS_AF = ['Código', 'Descripción', 'Grupo', 'Fecha compra', 'Valor al cierre', 'Dep. acumulada al cierre', 'Meses por depreciar'];
+/** Columnas de cuentas: van en la plantilla. Si alguna viene vacía, se completa en pantalla. */
+export const COLUMNAS_CUENTAS_AF = ['Cuenta activo', 'Cuenta dep. acumulada', 'Cuenta gasto', 'Centro de costo', 'Ítem de gasto'];
+const CLAVES_CUENTA: ColumnaCuenta[] = ['activo', 'depreciacion', 'gasto', 'centro', 'item'];
+
+/**
+ * Convierte los códigos de la planilla en cuentas, centros e ítems de la empresa. Lo que no existe se informa: no se
+ * reemplaza por algo parecido. Centro e ítem solo se guardan si la cuenta de gasto los exige.
+ */
+export function resolverCuentasPlanilla(filas: FilaImportada[], accounts: ChartOfAccount[], centros: { code: string; name: string }[], items: { code: string; name: string }[]): { porActivo: Record<string, CuentasActivo>; errores: string[] } {
+  const cod = (t: string) => plano(t).replace(/[.\s-]/g, '');
+  const errores: string[] = []; const porActivo: Record<string, CuentasActivo> = {};
+  // Acepta "4102001" o "4102001 COSTO DE VENTAS"
+  const buscar = <T extends { code: string }>(lista: T[], t: string) => lista.find(x => cod(x.code) === cod(t)) || lista.find(x => cod(x.code) === cod(t.trim().split(/\s+/)[0]));
+  filas.forEach(f => {
+    const donde = `Fila ${f.fila} ${f.nombre}`;
+    const cuenta = (t: string, que: string) => {
+      if (!t) return undefined;
+      const a = buscar(accounts, t);
+      if (!a) { errores.push(`${donde}: la ${que} ${t} no existe en el plan de cuentas`); return undefined; }
+      if (a.isImputable === false) { errores.push(`${donde}: la ${que} ${a.code} ${a.name} es de título, no imputable`); return undefined; }
+      return a;
+    };
+    const de = (lista: { code: string; name: string }[], t: string, que: string) => {
+      if (!t) return undefined;
+      const x = buscar(lista, t) || lista.find(y => plano(y.name) === plano(t));
+      if (!x) errores.push(`${donde}: el ${que} ${t} no existe`);
+      return x?.code;
+    };
+    const bien = cuenta(f.cuentas.activo, 'cuenta de activo'), dep = cuenta(f.cuentas.depreciacion, 'cuenta de depreciación acumulada'), gasto = cuenta(f.cuentas.gasto, 'cuenta de gasto');
+    const cc = de(centros, f.cuentas.centro, 'centro de costo'), it = de(items, f.cuentas.item, 'ítem de gasto');
+    porActivo[f.codigo] = {
+      ...(bien ? { accountAssetId: bien.id } : {}), ...(dep ? { accountDepreciationId: dep.id } : {}), ...(gasto ? { accountExpenseId: gasto.id } : {}),
+      ...(gasto?.requiereCentroCosto && cc ? { costCenter: cc } : {}), ...(gasto?.requiereItemGasto && it ? { expenseItem: it } : {}),
+    };
+  });
+  return { porActivo, errores };
+}
+
 /** Interpreta la planilla (matriz de celdas). Cada fila mala dice por qué. */
 export function leerPlanillaActivos(celdas: unknown[][], codigosExistentes: string[], anioCierre: number): { filas: FilaImportada[]; error?: string } {
   const nCab = celdas.findIndex(f => { const c = (f || []).map(plano); return COLUMNAS_AF.every(x => c.includes(plano(x))); });
   if (nCab < 0) return { filas: [], error: `La planilla debe tener estas columnas: ${COLUMNAS_AF.join(', ')}.` };
   const cab = celdas[nCab].map(plano); const col = COLUMNAS_AF.map(x => cab.indexOf(plano(x)));
+  const colCuenta = COLUMNAS_CUENTAS_AF.map(x => cab.indexOf(plano(x)));
   const usados = new Set(codigosExistentes.map(plano));
   const filas: FilaImportada[] = [];
   celdas.slice(nCab + 1).forEach((f, i) => {
@@ -156,7 +196,7 @@ export function leerPlanillaActivos(celdas: unknown[][], codigosExistentes: stri
     if (!(valor > 0)) errores.push('valor no válido');
     if (!(dep >= 0)) errores.push('depreciación no válida'); else if (dep > valor) errores.push('la depreciación supera el valor');
     if (!(meses >= 0)) errores.push('meses no válidos');
-    filas.push({ fila: nCab + 2 + i, codigo, nombre, grupo, category: categoriaDeGrupo(grupo), fecha, valor, depAcumulada: dep, mesesRestantes: meses, errores });
+    filas.push({ fila: nCab + 2 + i, codigo, nombre, grupo, category: categoriaDeGrupo(grupo), fecha, valor, depAcumulada: dep, mesesRestantes: meses, cuentas: Object.fromEntries(CLAVES_CUENTA.map((k, j) => [k, colCuenta[j] < 0 ? '' : String((f || [])[colCuenta[j]] ?? '').trim()])) as FilaImportada['cuentas'], errores });
   });
   return { filas };
 }

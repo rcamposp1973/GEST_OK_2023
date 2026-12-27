@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { ChartOfAccount, CostCenterMaster, ExpenseItemMaster } from '../types';
 import { SearchableAccountSelect } from './SearchableAccountSelect';
-import { COLUMNAS_AF, CuentasActivo, FilaImportada, leerPlanillaActivos } from '../utils/activoFijoContable';
+import { CATEGORIAS_AF, COLUMNAS_AF, COLUMNAS_CUENTAS_AF, CuentasActivo, FilaImportada, leerPlanillaActivos, resolverCuentasPlanilla } from '../utils/activoFijoContable';
 
 interface Props {
   accounts: ChartOfAccount[];
@@ -12,7 +12,7 @@ interface Props {
   anioCierreInicial: number;
   /** Saldo contable de la cuenta al 1 de enero siguiente al cierre (deudor positivo). */
   saldoApertura: (accountId: string, anioCierre: number) => number;
-  onCargar: (filas: FilaImportada[], cuentasPorGrupo: Record<string, CuentasActivo>, gastoPorActivo: Record<string, CuentasActivo>, anioCierre: number) => Promise<void>;
+  onCargar: (filas: FilaImportada[], cuentasPorActivo: Record<string, CuentasActivo>, anioCierre: number) => Promise<void>;
   onClose: () => void;
 }
 const pesos = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
@@ -20,8 +20,8 @@ const pesos = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
 export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, expenseItems, codigosExistentes, anioCierreInicial, saldoApertura, onCargar, onClose }) => {
   const [anio, setAnio] = useState(anioCierreInicial);
   const [celdas, setCeldas] = useState<unknown[][] | null>(null);
-  const [cuentas, setCuentas] = useState<Record<string, CuentasActivo>>({});
-  // El gasto es de cada bien: depende de quién lo usa (costo de venta, administración…), no del grupo
+  const [erroresCuentas, setErroresCuentas] = useState<string[]>([]);
+  // Cuentas de cada bien. El gasto depende de quién lo usa (costo de venta, administración…), no del grupo
   const [gastos, setGastos] = useState<Record<string, CuentasActivo>>({});
   const [marcados, setMarcados] = useState<Record<string, boolean>>({});
   const [paraMarcados, setParaMarcados] = useState<Record<string, CuentasActivo>>({});
@@ -39,7 +39,7 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
   /** Deja solo los análisis que la cuenta de gasto exige. */
   const limpiar = (c: CuentasActivo): CuentasActivo => {
     const g = cta(c.accountExpenseId);
-    return { accountExpenseId: c.accountExpenseId, ...(g?.requiereCentroCosto && c.costCenter ? { costCenter: c.costCenter } : {}), ...(g?.requiereItemGasto && c.expenseItem ? { expenseItem: c.expenseItem } : {}) };
+    return { ...(c.accountAssetId ? { accountAssetId: c.accountAssetId } : {}), ...(c.accountDepreciationId ? { accountDepreciationId: c.accountDepreciationId } : {}), ...(c.accountExpenseId ? { accountExpenseId: c.accountExpenseId } : {}), ...(g?.requiereCentroCosto && c.costCenter ? { costCenter: c.costCenter } : {}), ...(g?.requiereItemGasto && c.expenseItem ? { expenseItem: c.expenseItem } : {}) };
   };
   /** Un bien ya depreciado no genera gasto: no se le exige la cuenta. */
   const llevaGasto = (f: FilaImportada) => f.category !== 'TERRENOS' && f.mesesRestantes > 0;
@@ -49,8 +49,7 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
     return (!g.requiereCentroCosto || !!c.costCenter) && (!g.requiereItemGasto || !!c.expenseItem);
   };
   const completo = (x: typeof grupos[number]) => {
-    const c = cuentas[x.g] || {};
-    return !!c.accountAssetId && (x.terreno || !!c.accountDepreciationId) && x.fs.every(gastoListo);
+    return x.fs.every(f => { const c = gastos[f.codigo] || {}; return !!c.accountAssetId && (f.category === 'TERRENOS' || !!c.accountDepreciationId) && gastoListo(f); });
   };
   const ponerGasto = (codigo: string, c: Partial<CuentasActivo>) => setGastos(p => ({ ...p, [codigo]: limpiar({ ...p[codigo], ...c }) }));
   const selectorAnalisis = (c: CuentasActivo, poner: (x: Partial<CuentasActivo>) => void, de: string) => {
@@ -61,25 +60,45 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
     </>;
   };
   const listo = filas.length > 0 && !malas.length && grupos.every(completo);
-  const poner = (g: string, c: Partial<CuentasActivo>) => setCuentas(p => ({ ...p, [g]: { ...p[g], ...c } }));
+  const ponerGrupo = (fs: FilaImportada[], c: Partial<CuentasActivo>) => setGastos(p => ({ ...p, ...Object.fromEntries(fs.map(f => [f.codigo, { ...p[f.codigo], ...c }])) }));
+  /** Cuenta común del grupo: '' si falta, null si los bienes tienen cuentas distintas. */
+  const comun = (fs: FilaImportada[], k: 'accountAssetId' | 'accountDepreciationId'): string | null => { const v = [...new Set(fs.map(f => gastos[f.codigo]?.[k] || ''))]; return v.length === 1 ? v[0] : null; };
 
   // Comparación con los libros por cuenta (varios grupos pueden compartir cuenta)
   const comparacion = useMemo(() => {
     const m = new Map<string, { id: string; tipo: string; planilla: number }>();
     const sumar = (id: string | undefined, tipo: string, n: number) => { if (!id) return; const k = id + tipo; const x = m.get(k) || { id, tipo, planilla: 0 }; x.planilla += n; m.set(k, x); };
-    grupos.forEach(x => { sumar(cuentas[x.g]?.accountAssetId, 'Activo', x.valor); sumar(cuentas[x.g]?.accountDepreciationId, 'Dep. acumulada', x.dep); });
+    filas.forEach(f => { sumar(gastos[f.codigo]?.accountAssetId, 'Activo', f.valor || 0); sumar(gastos[f.codigo]?.accountDepreciationId, 'Dep. acumulada', f.depAcumulada || 0); });
     return [...m.values()].map(x => { const s = saldoApertura(x.id, anio); const libros = x.tipo === 'Activo' ? s : -s; return { ...x, libros, dif: x.planilla - libros }; });
-  }, [grupos, cuentas, anio, saldoApertura]);
+  }, [filas, gastos, anio, saldoApertura]);
 
   const leer = async (f?: File) => {
     if (!f) return;
     setErrorLectura('');
     try {
       const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
-      setCeldas(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true }) as unknown[][]);
+      const datos = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true }) as unknown[][];
+      const x = resolverCuentasPlanilla(leerPlanillaActivos(datos, codigosExistentes, anio).filas, accounts, costCenters, expenseItems);
+      setGastos(x.porActivo); setErroresCuentas(x.errores); setMarcados({}); setParaMarcados({});
+      setCeldas(datos);
     } catch (e: any) { setErrorLectura(`No se pudo leer el archivo: ${e?.message || e}`); }
   };
-  const plantilla = () => { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([COLUMNAS_AF]), 'Activos'); XLSX.writeFile(wb, 'Plantilla_Activo_Fijo.xlsx'); };
+  /** Plantilla con todas las columnas y las listas de la empresa. Si ya hay activos leídos, los incluye con lo avanzado. */
+  const plantilla = () => {
+    const wb = XLSX.utils.book_new();
+    const cab = [...COLUMNAS_AF, ...COLUMNAS_CUENTAS_AF];
+    const hoja = (nombre: string, m: unknown[][], anchos: number[]) => { const ws = XLSX.utils.aoa_to_sheet(m); ws['!cols'] = anchos.map(wch => ({ wch })); XLSX.utils.book_append_sheet(wb, ws, nombre); };
+    hoja('Activos', [cab, ...filas.map(f => {
+      const c = gastos[f.codigo] || {};
+      return [f.codigo, f.nombre, f.grupo, f.fecha.split('-').reverse().join('/'), f.valor, f.depAcumulada, f.mesesRestantes, cta(c.accountAssetId)?.code || f.cuentas.activo, cta(c.accountDepreciationId)?.code || f.cuentas.depreciacion, cta(c.accountExpenseId)?.code || f.cuentas.gasto, c.costCenter || f.cuentas.centro, c.expenseItem || f.cuentas.item];
+    })], [10, 44, 42, 13, 16, 24, 20, 15, 22, 14, 16, 14]);
+    const sino = (v?: boolean) => (v ? 'SI' : '');
+    hoja('Plan de cuentas', [['Código', 'Cuenta', 'Tipo', 'Pide centro de costo', 'Pide ítem'], ...accounts.filter(a => a.isImputable !== false).slice().sort((a, b) => a.code.localeCompare(b.code)).map(a => [a.code, a.name, a.type, sino(a.requiereCentroCosto), sino(a.requiereItemGasto)])], [14, 46, 12, 20, 12]);
+    hoja('Centros de costo', [['Código', 'Centro de costo'], ...costCenters.filter(c => c.estado !== 'Inactivo').map(c => [c.code, c.name])], [14, 46]);
+    hoja('Ítems de gasto', [['Código', 'Ítem de gasto'], ...expenseItems.filter(c => c.estado !== 'Inactivo').map(c => [c.code, c.name])], [14, 46]);
+    hoja('Grupos', [['Grupo'], ...Object.values(CATEGORIAS_AF).map(g => [g])], [46]);
+    XLSX.writeFile(wb, 'Plantilla_Activo_Fijo.xlsx');
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
@@ -94,7 +113,7 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
               <input type="number" value={anio} onChange={e => setAnio(Number(e.target.value))} className="ml-2 w-20 border rounded-lg p-1.5 font-mono" />
             </label>
             <input type="file" accept=".xlsx,.xls" aria-label="Planilla de activos" onChange={e => leer(e.target.files?.[0])} className="text-xs" />
-            <button onClick={plantilla} className="px-3 py-1.5 border rounded-lg font-semibold text-slate-700 hover:bg-slate-50">Descargar plantilla</button>
+            <button onClick={plantilla} className="px-3 py-1.5 border rounded-lg font-semibold text-slate-700 hover:bg-slate-50">{filas.length ? 'Descargar planilla con lo avanzado' : 'Descargar plantilla'}</button>
           </div>
           <p className="text-slate-500">No genera ningún comprobante: la contabilidad ya tiene la apertura. Solo registra el detalle de cada bien.</p>
           {(errorLectura || lectura?.error) && <p className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-semibold">{errorLectura || lectura?.error}</p>}
@@ -105,8 +124,15 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
               {malas.length > 15 && <p>…y {malas.length - 15} más.</p>}
             </div>
           )}
+          {erroresCuentas.length > 0 && (
+            <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900">
+              <p className="font-bold">Estos códigos de la planilla no se pudieron usar. Corrígelos en Excel o elige la cuenta aquí:</p>
+              {erroresCuentas.slice(0, 15).map(t => <p key={t}>{t}</p>)}
+              {erroresCuentas.length > 15 && <p>…y {erroresCuentas.length - 15} más.</p>}
+            </div>
+          )}
           {grupos.map(x => {
-            const c = cuentas[x.g] || {};
+            const cBien = comun(x.fs, 'accountAssetId'), cDep = comun(x.fs, 'accountDepreciationId');
             const deGasto = x.fs.filter(f => f.category !== 'TERRENOS');
             const sel = deGasto.filter(f => marcados[f.codigo]);
             const pend = x.fs.filter(f => !gastoListo(f)).length;
@@ -115,9 +141,9 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
               <div key={x.g} className={`rounded-xl border p-3 space-y-2 ${completo(x) ? 'border-emerald-300' : 'border-amber-300'}`}>
                 <p className="font-bold text-slate-900">{x.g} <span className="font-normal text-slate-500">· {x.fs.length} bienes · valor {pesos(x.valor)} · dep. acumulada {pesos(x.dep)} · neto {pesos(x.valor - x.dep)}</span></p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  <div><p className="font-semibold text-slate-600 mb-1">Cuenta de balance del activo</p><SearchableAccountSelect size="sm" accounts={accounts} filterImputableOnly valueAccountId={c.accountAssetId || ''} onSelectAccount={a => poner(x.g, { accountAssetId: a.id })} /></div>
+                  <div><p className="font-semibold text-slate-600 mb-1">Cuenta de balance del activo</p><SearchableAccountSelect size="sm" accounts={accounts} filterImputableOnly valueAccountId={cBien || ''} placeholder={cBien === null ? 'Varias cuentas (según la planilla)' : undefined} onSelectAccount={a => ponerGrupo(x.fs, { accountAssetId: a.id })} /></div>
                   {!x.terreno && <>
-                    <div><p className="font-semibold text-slate-600 mb-1">Depreciación acumulada</p><SearchableAccountSelect size="sm" accounts={accounts} filterImputableOnly valueAccountId={c.accountDepreciationId || ''} onSelectAccount={a => poner(x.g, { accountDepreciationId: a.id })} /></div>
+                    <div><p className="font-semibold text-slate-600 mb-1">Depreciación acumulada</p><SearchableAccountSelect size="sm" accounts={accounts} filterImputableOnly valueAccountId={cDep || ''} placeholder={cDep === null ? 'Varias cuentas (según la planilla)' : undefined} onSelectAccount={a => ponerGrupo(x.fs, { accountDepreciationId: a.id })} /></div>
                   </>}
                 </div>
                 {deGasto.length > 0 && (
@@ -127,7 +153,7 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
                       <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 items-center bg-slate-50 border border-slate-200 rounded-lg p-2">
                         <div className="flex items-center gap-2">
                           <label className="flex items-center gap-1.5 font-semibold text-slate-700"><input type="checkbox" checked={sel.length === deGasto.length} onChange={e => setMarcados(p => ({ ...p, ...Object.fromEntries(deGasto.map(f => [f.codigo, e.target.checked])) }))} />Todos</label>
-                          <button type="button" disabled={!sel.length || !pm.accountExpenseId} onClick={() => { setGastos(p => ({ ...p, ...Object.fromEntries(sel.map(f => [f.codigo, limpiar(pm)])) })); setMarcados(p => ({ ...p, ...Object.fromEntries(sel.map(f => [f.codigo, false])) })); }} className="px-2.5 py-1.5 rounded-lg bg-slate-800 text-white font-bold disabled:opacity-40">Aplicar a {sel.length} marcados</button>
+                          <button type="button" disabled={!sel.length || !pm.accountExpenseId} onClick={() => { setGastos(p => ({ ...p, ...Object.fromEntries(sel.map(f => [f.codigo, limpiar({ accountAssetId: p[f.codigo]?.accountAssetId, accountDepreciationId: p[f.codigo]?.accountDepreciationId, ...pm })])) })); setMarcados(p => ({ ...p, ...Object.fromEntries(sel.map(f => [f.codigo, false])) })); }} className="px-2.5 py-1.5 rounded-lg bg-slate-800 text-white font-bold disabled:opacity-40">Aplicar a {sel.length} marcados</button>
                         </div>
                         <SearchableAccountSelect size="sm" accounts={accounts} filterImputableOnly valueAccountId={pm.accountExpenseId || ''} onSelectAccount={a => setParaMarcados(p => ({ ...p, [x.g]: limpiar({ ...p[x.g], accountExpenseId: a.id }) }))} />
                         {selectorAnalisis(pm, y => setParaMarcados(p => ({ ...p, [x.g]: { ...p[x.g], ...y } })), 'para los marcados')}
@@ -163,7 +189,7 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
           <button onClick={onClose} className="px-4 py-2 border rounded-lg text-slate-700">Cancelar</button>
           <button disabled={!listo || cargando} onClick={async () => {
             if (comparacion.some(x => Math.abs(x.dif) > 5) && !window.confirm('Hay cuentas que no cuadran con la contabilidad. ¿Cargar los activos de todas formas?')) return;
-            setCargando(true); try { await onCargar(filas, cuentas, gastos, anio); } catch (e: any) { alert(`No se pudieron cargar: ${e?.message || e}`); } finally { setCargando(false); }
+            setCargando(true); try { await onCargar(filas, gastos, anio); } catch (e: any) { alert(`No se pudieron cargar: ${e?.message || e}`); } finally { setCargando(false); }
           }} className="px-5 py-2 bg-indigo-600 text-white font-bold rounded-lg disabled:opacity-50">{cargando ? 'Cargando…' : `Cargar ${filas.length} activos`}</button>
         </div>
       </div>

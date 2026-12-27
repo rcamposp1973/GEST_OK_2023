@@ -455,6 +455,10 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 ## 1.81.1 — 26/12/2026
 - Activo fijo: la cuenta de gasto, el centro de costo y el ítem se eligen por cada activo (no por grupo), con opción de marcar varios y aplicarles lo mismo. A los bienes ya depreciados no se les exige cuenta de gasto.
 
+## 1.81.2 — 26/12/2026
+- Carga de activo fijo: la plantilla trae cuenta de activo, depreciación acumulada, gasto, centro de costo e ítem, más hojas con el plan de cuentas, centros, ítems y grupos de la empresa. En pantalla solo se revisa y se graba.
+- Los códigos que no existen se informan con su fila. Se puede descargar la planilla con lo avanzado.
+
 ---
 
 ## 1.42.2 — 2026-12-05

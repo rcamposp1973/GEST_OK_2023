@@ -22,6 +22,9 @@ export interface CuentasActivo { accountAssetId?: string; accountDepreciationId?
 export type ActivoContable = ActivoDepreciable & CuentasActivo & { id: string; code: string; name: string };
 export interface ActivoCalculado { activo: ActivoContable; calculo: CalculoDepreciacion }
 
+/** El plan de cuentas manda: solo son de activo fijo las cuentas marcadas "Activo fijo = SI". */
+export const esCuentaActivoFijo = (a?: ChartOfAccount): boolean => !!a && a.esActivoFijo === true && a.isImputable !== false;
+
 const linea = (acc: ChartOfAccount, debit: number, credit: number, gloss: string, a?: CuentasActivo): VoucherLine => ({
   accountId: acc.id, accountCode: acc.code, accountName: acc.name, debit, credit, gloss,
   ...(acc.requiereCentroCosto && a?.costCenter ? { costCenter: a.costCenter } : {}),
@@ -41,6 +44,8 @@ export interface Asiento { lineas: VoucherLine[]; total: number; faltan: string[
 const cerrar = (lineas: VoucherLine[], faltan: string[]): Asiento => { const l = unir(lineas); return { lineas: l, total: l.reduce((t, x) => t + x.debit, 0), faltan }; };
 const falta = (a: ActivoContable, que: string) => `${a.code} ${a.name}: falta ${que}`;
 
+const noMarcada = (a: ActivoContable, c: ChartOfAccount) => `${a.code} ${a.name}: la cuenta ${c.code} ${c.name} no está marcada como activo fijo en el plan de cuentas`;
+
 /** Depreciación del año: gasto contra depreciación acumulada, cada bien en sus cuentas. */
 export function asientoDepreciacion(filas: ActivoCalculado[], accounts: ChartOfAccount[], criterio: CriterioLibros, anio: number): Asiento {
   const cta = (id?: string) => accounts.find(a => a.id === id);
@@ -52,6 +57,7 @@ export function asientoDepreciacion(filas: ActivoCalculado[], accounts: ChartOfA
     const gasto = cta(a.accountExpenseId), acum = cta(a.accountDepreciationId);
     if (!gasto) faltan.push(falta(a, 'la cuenta de gasto por depreciación'));
     if (!acum) faltan.push(falta(a, 'la cuenta de depreciación acumulada'));
+    else if (!esCuentaActivoFijo(acum)) faltan.push(noMarcada(a, acum));
     if (gasto?.requiereCentroCosto && !a.costCenter) faltan.push(falta(a, 'el centro de costo'));
     if (gasto?.requiereItemGasto && !a.expenseItem) faltan.push(falta(a, 'el ítem de gasto'));
     if (gasto && acum) ls.push(linea(gasto, m, 0, g, a), linea(acum, 0, m, g, a));
@@ -70,6 +76,8 @@ export function asientoCorreccion(filas: ActivoCalculado[], accounts: ChartOfAcc
     if (!b && !d) return;
     const bien = cta(a.accountAssetId), acum = cta(a.accountDepreciationId);
     if (b && !bien) faltan.push(falta(a, 'la cuenta de balance del activo'));
+    if (b && bien && !esCuentaActivoFijo(bien)) faltan.push(noMarcada(a, bien));
+    if (d && acum && !esCuentaActivoFijo(acum)) faltan.push(noMarcada(a, acum));
     if (d && !acum) faltan.push(falta(a, 'la cuenta de depreciación acumulada'));
     if (bien && b) ls.push(linea(bien, b, 0, g, a));
     if (acum && d) ls.push(linea(acum, 0, d, g, a));
@@ -83,7 +91,8 @@ export const esCorreccionAF = (v: Voucher) => (v as any).tipoActivoFijo === 'COR
 export interface FilaCuadratura { accountId: string; code: string; name: string; tipo: 'Activo' | 'Dep. acumulada'; bienes: number; contabilidad: number; diferencia: number }
 /**
  * Por cuenta: lo que suman los bienes contra el saldo contable del año, antes de la depreciación y C.M. del mismo año
- * (así cuadra igual antes y después de contabilizarlas).
+ * (así cuadra igual antes y después de contabilizarlas). Incluye todas las cuentas marcadas como activo fijo que tengan
+ * saldo, aunque no tengan bienes, y ninguna que no esté marcada.
  */
 export function cuadraturaActivoFijo(filas: ActivoCalculado[], accounts: ChartOfAccount[], vouchers: Voucher[], anio: number): FilaCuadratura[] {
   const validos = vouchers.filter(v => v.status !== 'Anulado' && v.date && v.date <= `${anio}-12-31`);
@@ -96,7 +105,7 @@ export function cuadraturaActivoFijo(filas: ActivoCalculado[], accounts: ChartOf
   const m = new Map<string, FilaCuadratura>();
   const sumar = (id: string | undefined, tipo: FilaCuadratura['tipo'], monto: number) => {
     const acc = accounts.find(a => a.id === id);
-    if (!acc) return;
+    if (!acc || !esCuentaActivoFijo(acc)) return;
     const k = `${acc.id}|${tipo}`;
     const x = m.get(k) || { accountId: acc.id, code: acc.code, name: acc.name, tipo, bienes: 0, contabilidad: 0, diferencia: 0 };
     x.bienes += monto; m.set(k, x);
@@ -104,6 +113,11 @@ export function cuadraturaActivoFijo(filas: ActivoCalculado[], accounts: ChartOf
   filas.forEach(({ activo: a, calculo: c }) => {
     sumar(a.accountAssetId, 'Activo', c.tributario.brutoInicial);
     sumar(a.accountDepreciationId, 'Dep. acumulada', c.tributario.depAcumuladaInicial);
+  });
+  accounts.filter(esCuentaActivoFijo).forEach(acc => {
+    if ([...m.values()].some(x => x.accountId === acc.id)) return;
+    const s = Math.round(saldo(acc.id));
+    if (s) sumar(acc.id, s < 0 ? 'Dep. acumulada' : 'Activo', 0);
   });
   return [...m.values()].map(x => {
     const s = Math.round(saldo(x.accountId)); const contabilidad = x.tipo === 'Activo' ? s : -s;
@@ -156,6 +170,7 @@ export function resolverCuentasPlanilla(filas: FilaImportada[], accounts: ChartO
       if (!t) return undefined;
       const a = buscar(accounts, t);
       if (!a) { errores.push(`${donde}: la ${que} ${t} no existe en el plan de cuentas`); return undefined; }
+      if (que !== 'cuenta de gasto' && a.esActivoFijo !== true) { errores.push(`${donde}: la ${que} ${a.code} ${a.name} no está marcada como activo fijo en el plan de cuentas`); return undefined; }
       if (a.isImputable === false) { errores.push(`${donde}: la ${que} ${a.code} ${a.name} es de título, no imputable`); return undefined; }
       return a;
     };

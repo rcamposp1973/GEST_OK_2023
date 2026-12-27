@@ -459,6 +459,10 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Carga de activo fijo: la plantilla trae cuenta de activo, depreciación acumulada, gasto, centro de costo e ítem, más hojas con el plan de cuentas, centros, ítems y grupos de la empresa. En pantalla solo se revisa y se graba.
 - Los códigos que no existen se informan con su fila. Se puede descargar la planilla con lo avanzado.
 
+## 1.81.3 — 26/12/2026
+- Activo fijo: el informe se agrupa por cuenta contable, con subtotales y total general; cada cuenta se abre o cierra. Buscador y filtros por cuenta, categoría, centro de costo y estado. El Excel sale igual, agrupado y con los filtros aplicados.
+- Activo fijo: solo considera las cuentas marcadas "Activo fijo = SI" en el plan de cuentas, al elegirlas, cargar la planilla, contabilizar y cuadrar. Avisa qué bienes están en cuentas no marcadas.
+
 ---
 
 ## 1.42.2 — 2026-12-05

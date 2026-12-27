@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { ChartOfAccount, CostCenterMaster, ExpenseItemMaster } from '../types';
 import { SearchableAccountSelect } from './SearchableAccountSelect';
-import { CATEGORIAS_AF, COLUMNAS_AF, COLUMNAS_CUENTAS_AF, CuentasActivo, FilaImportada, leerPlanillaActivos, resolverCuentasPlanilla } from '../utils/activoFijoContable';
+import { esCuentaActivoFijo, CATEGORIAS_AF, COLUMNAS_AF, COLUMNAS_CUENTAS_AF, CuentasActivo, FilaImportada, leerPlanillaActivos, resolverCuentasPlanilla } from '../utils/activoFijoContable';
 
 interface Props {
   accounts: ChartOfAccount[];
@@ -35,6 +35,7 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
     filas.forEach(f => m.set(f.grupo || '(sin grupo)', [...(m.get(f.grupo || '(sin grupo)') || []), f]));
     return [...m.entries()].map(([g, fs]) => ({ g, fs, valor: fs.reduce((t, f) => t + (f.valor || 0), 0), dep: fs.reduce((t, f) => t + (f.depAcumulada || 0), 0), terreno: fs.every(f => f.category === 'TERRENOS') }));
   }, [filas]);
+  const cuentasAF = useMemo(() => accounts.filter(esCuentaActivoFijo), [accounts]);
   const cta = (id?: string) => accounts.find(a => a.id === id);
   /** Deja solo los análisis que la cuenta de gasto exige. */
   const limpiar = (c: CuentasActivo): CuentasActivo => {
@@ -93,7 +94,7 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
       return [f.codigo, f.nombre, f.grupo, f.fecha.split('-').reverse().join('/'), f.valor, f.depAcumulada, f.mesesRestantes, cta(c.accountAssetId)?.code || f.cuentas.activo, cta(c.accountDepreciationId)?.code || f.cuentas.depreciacion, cta(c.accountExpenseId)?.code || f.cuentas.gasto, c.costCenter || f.cuentas.centro, c.expenseItem || f.cuentas.item];
     })], [10, 44, 42, 13, 16, 24, 20, 15, 22, 14, 16, 14]);
     const sino = (v?: boolean) => (v ? 'SI' : '');
-    hoja('Plan de cuentas', [['Código', 'Cuenta', 'Tipo', 'Pide centro de costo', 'Pide ítem'], ...accounts.filter(a => a.isImputable !== false).slice().sort((a, b) => a.code.localeCompare(b.code)).map(a => [a.code, a.name, a.type, sino(a.requiereCentroCosto), sino(a.requiereItemGasto)])], [14, 46, 12, 20, 12]);
+    hoja('Plan de cuentas', [['Código', 'Cuenta', 'Tipo', 'Activo fijo', 'Pide centro de costo', 'Pide ítem'], ...accounts.filter(a => a.isImputable !== false).slice().sort((a, b) => a.code.localeCompare(b.code)).map(a => [a.code, a.name, a.type, sino(a.esActivoFijo), sino(a.requiereCentroCosto), sino(a.requiereItemGasto)])], [14, 46, 12, 12, 20, 12]);
     hoja('Centros de costo', [['Código', 'Centro de costo'], ...costCenters.filter(c => c.estado !== 'Inactivo').map(c => [c.code, c.name])], [14, 46]);
     hoja('Ítems de gasto', [['Código', 'Ítem de gasto'], ...expenseItems.filter(c => c.estado !== 'Inactivo').map(c => [c.code, c.name])], [14, 46]);
     hoja('Grupos', [['Grupo'], ...Object.values(CATEGORIAS_AF).map(g => [g])], [46]);
@@ -116,6 +117,7 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
             <button onClick={plantilla} className="px-3 py-1.5 border rounded-lg font-semibold text-slate-700 hover:bg-slate-50">{filas.length ? 'Descargar planilla con lo avanzado' : 'Descargar plantilla'}</button>
           </div>
           <p className="text-slate-500">No genera ningún comprobante: la contabilidad ya tiene la apertura. Solo registra el detalle de cada bien.</p>
+          {!cuentasAF.length && <p className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-semibold">Ninguna cuenta está marcada como activo fijo. Márcalas en Plan de Cuentas, columna “Activo fijo”.</p>}
           {(errorLectura || lectura?.error) && <p className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-semibold">{errorLectura || lectura?.error}</p>}
           {malas.length > 0 && (
             <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800">
@@ -141,9 +143,9 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
               <div key={x.g} className={`rounded-xl border p-3 space-y-2 ${completo(x) ? 'border-emerald-300' : 'border-amber-300'}`}>
                 <p className="font-bold text-slate-900">{x.g} <span className="font-normal text-slate-500">· {x.fs.length} bienes · valor {pesos(x.valor)} · dep. acumulada {pesos(x.dep)} · neto {pesos(x.valor - x.dep)}</span></p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  <div><p className="font-semibold text-slate-600 mb-1">Cuenta de balance del activo</p><SearchableAccountSelect size="sm" accounts={accounts} filterImputableOnly valueAccountId={cBien || ''} placeholder={cBien === null ? 'Varias cuentas (según la planilla)' : undefined} onSelectAccount={a => ponerGrupo(x.fs, { accountAssetId: a.id })} /></div>
+                  <div><p className="font-semibold text-slate-600 mb-1">Cuenta de balance del activo</p><SearchableAccountSelect size="sm" accounts={cuentasAF} filterImputableOnly valueAccountId={cBien || ''} placeholder={cBien === null ? 'Varias cuentas (según la planilla)' : undefined} onSelectAccount={a => ponerGrupo(x.fs, { accountAssetId: a.id })} /></div>
                   {!x.terreno && <>
-                    <div><p className="font-semibold text-slate-600 mb-1">Depreciación acumulada</p><SearchableAccountSelect size="sm" accounts={accounts} filterImputableOnly valueAccountId={cDep || ''} placeholder={cDep === null ? 'Varias cuentas (según la planilla)' : undefined} onSelectAccount={a => ponerGrupo(x.fs, { accountDepreciationId: a.id })} /></div>
+                    <div><p className="font-semibold text-slate-600 mb-1">Depreciación acumulada</p><SearchableAccountSelect size="sm" accounts={cuentasAF} filterImputableOnly valueAccountId={cDep || ''} placeholder={cDep === null ? 'Varias cuentas (según la planilla)' : undefined} onSelectAccount={a => ponerGrupo(x.fs, { accountDepreciationId: a.id })} /></div>
                   </>}
                 </div>
                 {deGasto.length > 0 && (

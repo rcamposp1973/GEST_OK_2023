@@ -9,7 +9,7 @@ import { Company, ChartOfAccount, Voucher, MasterAccountingParameters, CostCente
 import { SearchableAccountSelect } from './SearchableAccountSelect';
 import { ImportarActivosModal } from './ImportarActivosModal';
 import { ORIGEN_APERTURA } from '../utils/cierreAnio';
-import { ActivoContable, Asiento, CATEGORIAS_AF, CuentasActivo, FilaImportada, asientoCorreccion, asientoDepreciacion, cuadraturaActivoFijo, esCorreccionAF } from '../utils/activoFijoContable';
+import { esCuentaActivoFijo, ActivoContable, Asiento, CATEGORIAS_AF, CuentasActivo, FilaImportada, asientoCorreccion, asientoDepreciacion, cuadraturaActivoFijo, esCorreccionAF } from '../utils/activoFijoContable';
 import { db } from '../lib/firebase';
 import { collection, getDocs, doc, setDoc, deleteDoc, writeBatch } from 'firebase/firestore';
 import * as XLSX from 'xlsx';
@@ -148,8 +148,62 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
     });
   }, [assets, calculationYear, ipcAccumulatedRate, aplicaCM, criterioLibros, usarIpcOficial]);
 
-  const visibles = calculatedTable.filter(a => (selectedCategory === 'ALL' || a.category === selectedCategory)
-    && (!searchTerm.trim() || `${a.code} ${a.name}`.toUpperCase().includes(searchTerm.trim().toUpperCase())));
+  // Informe: filtros, buscador y agrupación por cuenta de balance
+  const [filtroCuenta, setFiltroCuenta] = useState('ALL');
+  const [filtroCentro, setFiltroCentro] = useState('ALL');
+  const [filtroEstado, setFiltroEstado] = useState<'ALL' | 'DEPRECIANDO' | 'DEPRECIADO'>('ALL');
+  const [cerrados, setCerrados] = useState<Record<string, boolean>>({});
+  const hayFiltros = !!searchTerm.trim() || selectedCategory !== 'ALL' || filtroCuenta !== 'ALL' || filtroCentro !== 'ALL' || filtroEstado !== 'ALL';
+  const limpiarFiltros = () => { setSearchTerm(''); setSelectedCategory('ALL'); setFiltroCuenta('ALL'); setFiltroCentro('ALL'); setFiltroEstado('ALL'); };
+  const informe = useMemo(() => {
+    const cta = (id?: string) => accounts.find(x => x.id === id);
+    const plano = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+    const palabras = plano(searchTerm).split(/\s+/).filter(Boolean);
+    const conCuenta = calculatedTable.map(f => ({ f, cuenta: cta(f.accountAssetId) }));
+    const cuentas = [...new Map(conCuenta.map(x => [x.cuenta?.id || '', x.cuenta])).entries()].map(([id, c]) => ({ id, texto: c ? `${c.code} ${c.name}` : 'Sin cuenta' })).sort((x, y) => x.texto.localeCompare(y.texto));
+    const centros = [...new Set(calculatedTable.map(x => x.costCenter || '').filter(Boolean))].sort();
+    const filtrados = conCuenta.filter(({ f, cuenta }) => {
+      if (selectedCategory !== 'ALL' && f.category !== selectedCategory) return false;
+      if (filtroCuenta !== 'ALL' && (cuenta?.id || '') !== filtroCuenta) return false;
+      if (filtroCentro !== 'ALL' && (f.costCenter || '') !== filtroCentro) return false;
+      const deprecia = f.depreciacionEjercicioTrib > 0 || f.depreciacionEjercicioIFRS > 0;
+      if (filtroEstado === 'DEPRECIANDO' && !deprecia) return false;
+      if (filtroEstado === 'DEPRECIADO' && deprecia) return false;
+      if (!palabras.length) return true;
+      const g = cta(f.accountExpenseId);
+      const cc = costCenters.find(x => x.code === f.costCenter);
+      const texto = plano([f.code, f.name, CATEGORIAS_AF[f.category] || f.category, cuenta?.code, cuenta?.name, g?.code, g?.name, f.costCenter, cc?.name, f.expenseItem, String(f.acquisitionDate || '').slice(0, 10).split('-').reverse().join('/'), String(f.valorHistorico), f.valorHistorico.toLocaleString('es-CL')].filter(Boolean).join(' '));
+      return palabras.every(p => texto.includes(p));
+    });
+    const sumar = (fs: typeof calculatedTable) => fs.reduce((t, x) => ({
+      historico: t.historico + x.valorHistorico, depFin: t.depFin + x.depreciacionEjercicioIFRS, acumulada: t.acumulada + x.depAcumuladaIFRS, libros: t.libros + x.valorLibrosIFRS,
+      cm: t.cm + x.reajusteIPC, depTrib: t.depTrib + x.depreciacionEjercicioTrib, neto: t.neto + x.valorNetoTributario,
+    }), { historico: 0, depFin: 0, acumulada: 0, libros: 0, cm: 0, depTrib: 0, neto: 0 });
+    const grupos = cuentas.map(c => { const filas = filtrados.filter(x => (x.cuenta?.id || '') === c.id).map(x => x.f); return { ...c, filas, total: sumar(filas) }; }).filter(g => g.filas.length);
+    return { cuentas, centros, grupos, cantidad: filtrados.length, total: sumar(filtrados.map(x => x.f)) };
+  }, [calculatedTable, accounts, costCenters, searchTerm, selectedCategory, filtroCuenta, filtroCentro, filtroEstado]);
+  type TotalesInforme = typeof informe.total;
+  const celdasTotal = (t: TotalesInforme) => [t.historico, t.depFin, t.acumulada, t.libros, t.cm, t.depTrib, t.neto].map((v, i) => (
+    <td key={i} className="p-3 font-mono text-right font-black text-slate-900 whitespace-nowrap">${v.toLocaleString('es-CL')}</td>
+  ));
+
+  const descargarInforme = () => {
+    const cta = (id?: string) => { const c = accounts.find(x => x.id === id); return c ? `${c.code} ${c.name}` : ''; };
+    const cab = ['Cuenta de balance', 'Código', 'Descripción', 'Categoría', 'Fecha compra', 'Valor histórico', `Dep. financiera ${calculationYear}`, 'Dep. acumulada', 'Valor libros', 'Reajuste CM', `Dep. tributaria ${calculationYear}`, 'Valor tributario', 'Diferencia temporaria', 'Cuenta de gasto', 'Centro de costo', 'Ítem de gasto'];
+    const tot = (nombre: string, t: TotalesInforme) => [nombre, '', '', '', '', t.historico, t.depFin, t.acumulada, t.libros, t.cm, t.depTrib, t.neto];
+    const m: (string | number)[][] = [[company.name || ''], [`Activo fijo por cuenta contable, ejercicio ${calculationYear}${hayFiltros ? ' (con filtros aplicados)' : ''}`], [], cab];
+    informe.grupos.forEach(g => {
+      g.filas.forEach(x => m.push([g.texto, x.code, x.name, CATEGORIAS_AF[x.category] || x.category, String(x.acquisitionDate || '').slice(0, 10).split('-').reverse().join('/'), x.valorHistorico, x.depreciacionEjercicioIFRS, x.depAcumuladaIFRS, x.valorLibrosIFRS, x.reajusteIPC, x.depreciacionEjercicioTrib, x.valorNetoTributario, x.diferenciaTemporaria, cta(x.accountExpenseId), x.costCenter || '', x.expenseItem || '']));
+      m.push(tot(`TOTAL ${g.texto} (${g.filas.length})`, g.total), []);
+    });
+    m.push(tot(`TOTAL GENERAL (${informe.cantidad})`, informe.total));
+    const ws = XLSX.utils.aoa_to_sheet(m);
+    Object.keys(ws).forEach(k => { if (k[0] !== '!' && ws[k].t === 'n') ws[k].z = '#,##0'; });
+    ws['!cols'] = [44, 10, 44, 30, 13, 16, 16, 16, 16, 14, 16, 16, 16, 38, 16, 14].map(wch => ({ wch }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Activo_Fijo');
+    XLSX.writeFile(wb, `Activo_Fijo_por_cuenta_${calculationYear}.xlsx`);
+  };
 
   // Totales
   const totals = useMemo(() => {
@@ -177,9 +231,9 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
     const gasto = accounts.find(x => x.id === editingAsset.accountExpenseId);
     const pendiente = !editingAsset.category ? 'la categoría'
       : !editingAsset.acquisitionDate ? 'la fecha de adquisición'
-      : !editingAsset.accountAssetId ? 'la cuenta de balance del activo'
+      : !cuentasAF.some(c => c.id === editingAsset.accountAssetId) ? 'una cuenta de balance marcada como activo fijo en el plan'
       : terreno ? ''
-      : !editingAsset.accountDepreciationId ? 'la cuenta de depreciación acumulada'
+      : !cuentasAF.some(c => c.id === editingAsset.accountDepreciationId) ? 'una cuenta de depreciación acumulada marcada como activo fijo en el plan'
       : !gasto ? (Number(editingAsset.aperturaAnio) > 0 && !Number(editingAsset.aperturaMesesRestantes) ? '' : 'la cuenta de gasto por depreciación')
       : gasto.requiereCentroCosto && !editingAsset.costCenter ? 'el centro de costo (la cuenta de gasto lo exige)'
       : gasto.requiereItemGasto && !editingAsset.expenseItem ? 'el ítem de gasto (la cuenta de gasto lo exige)' : '';
@@ -285,6 +339,8 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
   })), [calculatedTable, masterParams]);
   const cuadratura = useMemo(() => cuadraturaActivoFijo(filasContables, accounts, vouchers, calculationYear), [filasContables, accounts, vouchers, calculationYear]);
   const sinCuenta = assets.filter(a => !accounts.some(c => c.id === a.accountAssetId));
+  const cuentasAF = useMemo(() => accounts.filter(esCuentaActivoFijo), [accounts]);
+  const fueraDeMarca = assets.map(a => ({ a, c: accounts.find(c => [a.accountAssetId, a.accountDepreciationId].includes(c.id) && !esCuentaActivoFijo(c)) })).filter(x => x.c);
   const cuentaCMId: string | undefined = (masterParams as any)?.correccionMonetariaAccountId;
   const avisarFaltantes = (x: Asiento) => {
     if (!x.faltan.length) return false;
@@ -495,40 +551,6 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
               );
             })()}
           </div>
-
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600">Filtrar Categoría:</label>
-            <select
-              value={selectedCategory}
-              onChange={e => setSelectedCategory(e.target.value)}
-              className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-900"
-            >
-              <option value="ALL">Todas las Categorías</option>
-              {Object.entries(CATEGORIAS_AF).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
-            </select>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => {
-              const ws = XLSX.utils.json_to_sheet(calculatedTable.map(r => ({
-                'Código': r.code, 'Descripción': r.name, 'Categoría': r.category, 'Fecha compra': r.acquisitionDate,
-                'Valor histórico': r.valorHistorico, 'Meses en el año': r.monthsUsedInYear,
-                'Dep. financiera año': r.depreciacionEjercicioIFRS, 'Dep. acumulada financiera': r.depAcumuladaIFRS, 'Valor libros': r.valorLibrosIFRS,
-                'Valor neto tributario inicial': r.calculo.tributario.valorNetoInicial, 'Reajuste CM': r.reajusteIPC,
-                'Dep. tributaria año': r.depreciacionEjercicioTrib, 'Valor tributario final': r.valorNetoTributario,
-                'Diferencia temporaria': r.diferenciaTemporaria,
-              })));
-              const wb = XLSX.utils.book_new();
-              XLSX.utils.book_append_sheet(wb, ws, "Activo_Fijo");
-              XLSX.writeFile(wb, `Cuadro_Activo_Fijo_${calculationYear}.xlsx`);
-            }}
-            className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 px-3 py-1.5 rounded-xl text-xs font-semibold shadow-2xs transition-all cursor-pointer"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Excel</span>
-          </button>
         </div>
       </div>
 
@@ -603,6 +625,16 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
         </p>
       )}
 
+      {fueraDeMarca.length > 0 && (
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs">
+          <p className="font-bold">Activos en cuentas que no están marcadas como activo fijo en el plan de cuentas. Edítalos y elige otra cuenta, o marca la cuenta en el plan:</p>
+          {fueraDeMarca.slice(0, 10).map(({ a, c }) => (
+            <p key={a.id}><button type="button" className="font-semibold underline" onClick={() => { setEditingAsset({ ...a }); setShowModal(true); }}>{a.code} {a.name}</button>: {c!.code} {c!.name}</p>
+          ))}
+          {fueraDeMarca.length > 10 && <p>…y {fueraDeMarca.length - 10} más.</p>}
+        </div>
+      )}
+
       {/* CUADRATURA CON LA CONTABILIDAD */}
       {cuadratura.length > 0 && (
         <div className="bg-white rounded-xl border border-slate-200 p-4 text-xs overflow-x-auto">
@@ -619,13 +651,36 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
                   <td className={`text-right font-mono font-bold ${Math.abs(x.diferencia) <= 5 ? 'text-emerald-700' : 'text-rose-700'}`}>${x.diferencia.toLocaleString('es-CL')}</td>
                 </tr>
               ))}
+              {(['Activo', 'Dep. acumulada'] as const).map(t => { const fs = cuadratura.filter(x => x.tipo === t); const s = (k: 'bienes' | 'contabilidad' | 'diferencia') => fs.reduce((n, x) => n + x[k], 0); return fs.length > 1 ? (
+                <tr key={t} className="border-t border-slate-300 font-bold text-slate-900"><td className="py-1">Total {t === 'Activo' ? 'activo' : 'depreciación acumulada'}</td><td className="text-right font-mono">${s('bienes').toLocaleString('es-CL')}</td><td className="text-right font-mono">${s('contabilidad').toLocaleString('es-CL')}</td><td className="text-right font-mono">${s('diferencia').toLocaleString('es-CL')}</td></tr>
+              ) : null; })}
             </tbody>
           </table>
         </div>
       )}
 
-      {/* TABLE */}
+      {/* INFORME POR CUENTA CONTABLE */}
       <div className="bg-white rounded-xl border border-slate-300 shadow-xs overflow-hidden">
+        <div className="p-3 border-b border-slate-200 space-y-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="font-black text-slate-800 text-sm mr-auto">Activos por cuenta contable <span className="font-normal text-xs text-slate-500">{hayFiltros ? `${informe.cantidad} de ${assets.length}` : assets.length} activos</span></p>
+            <button type="button" onClick={() => setCerrados(informe.grupos.every(g => cerrados[g.id]) ? {} : Object.fromEntries(informe.grupos.map(g => [g.id, true])))} className="px-3 py-1.5 border border-slate-300 rounded-lg font-semibold text-slate-700 hover:bg-slate-50">
+              {informe.grupos.length > 0 && informe.grupos.every(g => cerrados[g.id]) ? 'Ver detalle' : 'Ver solo totales'}
+            </button>
+            <button type="button" onClick={descargarInforme} className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 rounded-lg font-semibold text-slate-700 hover:bg-slate-50"><FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />Excel</button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[220px]">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input type="search" aria-label="Buscar activo" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} placeholder="Buscar por código, descripción, cuenta, centro de costo, fecha o monto" className="w-full border border-slate-300 rounded-lg py-1.5 pl-8 pr-2" />
+            </div>
+            <select aria-label="Filtrar por cuenta" value={filtroCuenta} onChange={e => setFiltroCuenta(e.target.value)} className="border border-slate-300 rounded-lg p-1.5 max-w-[240px]"><option value="ALL">Todas las cuentas</option>{informe.cuentas.map(c => <option key={c.id} value={c.id}>{c.texto}</option>)}</select>
+            <select aria-label="Filtrar por categoría" value={selectedCategory} onChange={e => setSelectedCategory(e.target.value)} className="border border-slate-300 rounded-lg p-1.5"><option value="ALL">Todas las categorías</option>{Object.entries(CATEGORIAS_AF).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
+            <select aria-label="Filtrar por centro de costo" value={filtroCentro} onChange={e => setFiltroCentro(e.target.value)} className="border border-slate-300 rounded-lg p-1.5 max-w-[200px]"><option value="ALL">Todos los centros</option>{informe.centros.map(c => <option key={c} value={c}>{c} {costCenters.find(x => x.code === c)?.name || ''}</option>)}</select>
+            <select aria-label="Filtrar por estado" value={filtroEstado} onChange={e => setFiltroEstado(e.target.value as typeof filtroEstado)} className="border border-slate-300 rounded-lg p-1.5"><option value="ALL">Todos los estados</option><option value="DEPRECIANDO">Se deprecian este año</option><option value="DEPRECIADO">Sin depreciación este año</option></select>
+            {hayFiltros && <button type="button" onClick={limpiarFiltros} className="px-2 py-1.5 font-semibold text-indigo-700 hover:underline">Quitar filtros</button>}
+          </div>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
@@ -645,15 +700,23 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {visibles.length > 0 ? (
-                visibles.map(asset => (
+              {informe.grupos.length > 0 ? (
+                informe.grupos.map(g => (<React.Fragment key={g.id || 'sin'}>
+                  <tr data-grupo={g.texto} className="bg-slate-100 border-t-2 border-slate-300">
+                    <td colSpan={4} className="p-3">
+                      <button type="button" aria-expanded={!cerrados[g.id]} onClick={() => setCerrados(p => ({ ...p, [g.id]: !p[g.id] }))} className="font-black text-slate-900 text-left">
+                        <span className="inline-block w-4 text-slate-500">{cerrados[g.id] ? '+' : '−'}</span>
+                        <span className={g.id ? '' : 'text-amber-700'}>{g.texto}</span> <span className="font-normal text-slate-500">({g.filas.length})</span>
+                      </button>
+                    </td>
+                    {celdasTotal(g.total)}
+                    <td />
+                  </tr>
+                  {!cerrados[g.id] && g.filas.map(asset => (
                   <tr key={asset.id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="p-3 font-mono font-bold text-indigo-900">{asset.code}</td>
                     <td className="p-3 font-bold text-slate-900">
                       {asset.name}
-                      {(() => { const c = accounts.find(x => x.id === asset.accountAssetId); return c
-                        ? <span className="block text-[10px] font-normal text-slate-500">{c.code} {c.name}</span>
-                        : <span className="block text-[10px] font-bold text-amber-700">Sin cuenta</span>; })()}
                       {(() => { const g = accounts.find(x => x.id === asset.accountExpenseId); return g
                         ? <span className="block text-[10px] font-normal text-slate-500">Gasto: {g.code} {g.name}{asset.costCenter ? ` · CC ${asset.costCenter}` : ''}{asset.expenseItem ? ` · Ítem ${asset.expenseItem}` : ''}</span> : null; })()}
                       {asset.aperturaAnio ? <span className="block text-[10px] font-normal text-slate-400">Saldos de apertura al 31/12/{asset.aperturaAnio}</span> : null}
@@ -706,12 +769,20 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
                       </button>
                     </td>
                   </tr>
-                ))
+                  ))}
+                </React.Fragment>))
               ) : (
                 <tr>
                   <td colSpan={12} className="p-8 text-center text-slate-500">
-                    No hay activos fijos registrados. Haz clic en "Nuevo Activo Fijo" para comenzar.
+                    {assets.length ? 'Ningún activo coincide con la búsqueda o los filtros.' : 'No hay activos fijos registrados. Presiona "Nuevo Activo" o "Cargar desde Excel" para comenzar.'}
                   </td>
+                </tr>
+              )}
+              {informe.grupos.length > 0 && (
+                <tr data-total className="bg-slate-200 border-t-2 border-slate-400">
+                  <td colSpan={4} className="p-3 font-black text-slate-900">{hayFiltros ? 'Total de lo filtrado' : 'Total general'} ({informe.cantidad})</td>
+                  {celdasTotal(informe.total)}
+                  <td />
                 </tr>
               )}
             </tbody>
@@ -783,12 +854,12 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
               </div>
 
               <div className="space-y-2 bg-indigo-50/60 p-3 rounded-xl border border-indigo-200">
-                <p className="font-bold text-slate-800">Cuentas contables</p>
+                <p className="font-bold text-slate-800">Cuentas contables <span className="font-normal text-slate-500">(solo las marcadas como activo fijo en el plan)</span></p>
                 <div><p className="font-semibold text-slate-600 mb-1">Cuenta de balance del activo</p>
-                  <SearchableAccountSelect size="sm" accounts={accounts} filterImputableOnly valueAccountId={editingAsset?.accountAssetId || ''} onSelectAccount={a => setEditingAsset(prev => ({ ...prev, accountAssetId: a.id }))} /></div>
+                  <SearchableAccountSelect size="sm" accounts={cuentasAF} filterImputableOnly valueAccountId={editingAsset?.accountAssetId || ''} onSelectAccount={a => setEditingAsset(prev => ({ ...prev, accountAssetId: a.id }))} /></div>
                 {editingAsset?.category !== 'TERRENOS' && <>
                   <div><p className="font-semibold text-slate-600 mb-1">Depreciación acumulada</p>
-                    <SearchableAccountSelect size="sm" accounts={accounts} filterImputableOnly valueAccountId={editingAsset?.accountDepreciationId || ''} onSelectAccount={a => setEditingAsset(prev => ({ ...prev, accountDepreciationId: a.id }))} /></div>
+                    <SearchableAccountSelect size="sm" accounts={cuentasAF} filterImputableOnly valueAccountId={editingAsset?.accountDepreciationId || ''} onSelectAccount={a => setEditingAsset(prev => ({ ...prev, accountDepreciationId: a.id }))} /></div>
                   <div><p className="font-semibold text-slate-600 mb-1">Gasto por depreciación</p>
                     <SearchableAccountSelect size="sm" accounts={accounts} filterImputableOnly valueAccountId={editingAsset?.accountExpenseId || ''} onSelectAccount={a => setEditingAsset(prev => ({ ...prev, accountExpenseId: a.id }))} /></div>
                   {accounts.find(a => a.id === editingAsset?.accountExpenseId)?.requiereCentroCosto && (

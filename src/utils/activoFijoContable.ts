@@ -22,6 +22,9 @@ export interface CuentasActivo { accountAssetId?: string; accountDepreciationId?
 export type ActivoContable = ActivoDepreciable & CuentasActivo & { id: string; code: string; name: string };
 export interface ActivoCalculado { activo: ActivoContable; calculo: CalculoDepreciacion }
 
+/** Pesos con el signo delante: -$1.000 */
+export const pesosAF = (n: number) => `${Math.round(n) < 0 ? '-' : ''}$${Math.abs(Math.round(n)).toLocaleString('es-CL')}`;
+
 /** El plan de cuentas manda: solo son de activo fijo las cuentas marcadas "Activo fijo = SI". */
 export const esCuentaActivoFijo = (a?: ChartOfAccount): boolean => !!a && a.esActivoFijo === true && a.isImputable !== false;
 
@@ -112,7 +115,7 @@ export function cuadraturaActivoFijo(filas: ActivoCalculado[], accounts: ChartOf
   };
   filas.forEach(({ activo: a, calculo: c }) => {
     sumar(a.accountAssetId, 'Activo', c.tributario.brutoInicial);
-    sumar(a.accountDepreciationId, 'Dep. acumulada', c.tributario.depAcumuladaInicial);
+    sumar(a.accountDepreciationId, 'Dep. acumulada', -c.tributario.depAcumuladaInicial); // saldo acreedor: resta
   });
   accounts.filter(esCuentaActivoFijo).forEach(acc => {
     if ([...m.values()].some(x => x.accountId === acc.id)) return;
@@ -120,7 +123,7 @@ export function cuadraturaActivoFijo(filas: ActivoCalculado[], accounts: ChartOf
     if (s) sumar(acc.id, s < 0 ? 'Dep. acumulada' : 'Activo', 0);
   });
   return [...m.values()].map(x => {
-    const s = Math.round(saldo(x.accountId)); const contabilidad = x.tipo === 'Activo' ? s : -s;
+    const contabilidad = Math.round(saldo(x.accountId));
     return { ...x, contabilidad, diferencia: x.bienes - contabilidad };
   }).sort((a, b) => a.code.localeCompare(b.code));
 }

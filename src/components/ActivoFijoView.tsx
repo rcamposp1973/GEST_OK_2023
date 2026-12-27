@@ -9,7 +9,7 @@ import { Company, ChartOfAccount, Voucher, MasterAccountingParameters, CostCente
 import { SearchableAccountSelect } from './SearchableAccountSelect';
 import { ImportarActivosModal } from './ImportarActivosModal';
 import { ORIGEN_APERTURA } from '../utils/cierreAnio';
-import { esCuentaActivoFijo, ActivoContable, Asiento, CATEGORIAS_AF, CuentasActivo, FilaImportada, asientoCorreccion, asientoDepreciacion, cuadraturaActivoFijo, esCorreccionAF } from '../utils/activoFijoContable';
+import { pesosAF, esCuentaActivoFijo, ActivoContable, Asiento, CATEGORIAS_AF, CuentasActivo, FilaImportada, asientoCorreccion, asientoDepreciacion, cuadraturaActivoFijo, esCorreccionAF } from '../utils/activoFijoContable';
 import { db } from '../lib/firebase';
 import { collection, getDocs, doc, setDoc, deleteDoc, writeBatch } from 'firebase/firestore';
 import * as XLSX from 'xlsx';
@@ -176,7 +176,8 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
       return palabras.every(p => texto.includes(p));
     });
     const sumar = (fs: typeof calculatedTable) => fs.reduce((t, x) => ({
-      historico: t.historico + x.valorHistorico, depFin: t.depFin + x.depreciacionEjercicioIFRS, acumulada: t.acumulada + x.depAcumuladaIFRS, libros: t.libros + x.valorLibrosIFRS,
+      historico: t.historico + x.valorHistorico, depFin: t.depFin + x.depreciacionEjercicioIFRS, acumulada: t.acumulada - x.depAcumuladaIFRS, // saldo acreedor: se muestra restando
+      libros: t.libros + x.valorLibrosIFRS,
       cm: t.cm + x.reajusteIPC, depTrib: t.depTrib + x.depreciacionEjercicioTrib, neto: t.neto + x.valorNetoTributario,
     }), { historico: 0, depFin: 0, acumulada: 0, libros: 0, cm: 0, depTrib: 0, neto: 0 });
     const grupos = cuentas.map(c => { const filas = filtrados.filter(x => (x.cuenta?.id || '') === c.id).map(x => x.f); return { ...c, filas, total: sumar(filas) }; }).filter(g => g.filas.length);
@@ -184,7 +185,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
   }, [calculatedTable, accounts, costCenters, searchTerm, selectedCategory, filtroCuenta, filtroCentro, filtroEstado]);
   type TotalesInforme = typeof informe.total;
   const celdasTotal = (t: TotalesInforme) => [t.historico, t.depFin, t.acumulada, t.libros, t.cm, t.depTrib, t.neto].map((v, i) => (
-    <td key={i} className="p-3 font-mono text-right font-black text-slate-900 whitespace-nowrap">${v.toLocaleString('es-CL')}</td>
+    <td key={i} className="p-3 font-mono text-right font-black text-slate-900 whitespace-nowrap">{pesosAF(v)}</td>
   ));
 
   const descargarInforme = () => {
@@ -193,7 +194,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
     const tot = (nombre: string, t: TotalesInforme) => [nombre, '', '', '', '', t.historico, t.depFin, t.acumulada, t.libros, t.cm, t.depTrib, t.neto];
     const m: (string | number)[][] = [[company.name || ''], [`Activo fijo por cuenta contable, ejercicio ${calculationYear}${hayFiltros ? ' (con filtros aplicados)' : ''}`], [], cab];
     informe.grupos.forEach(g => {
-      g.filas.forEach(x => m.push([g.texto, x.code, x.name, CATEGORIAS_AF[x.category] || x.category, String(x.acquisitionDate || '').slice(0, 10).split('-').reverse().join('/'), x.valorHistorico, x.depreciacionEjercicioIFRS, x.depAcumuladaIFRS, x.valorLibrosIFRS, x.reajusteIPC, x.depreciacionEjercicioTrib, x.valorNetoTributario, x.diferenciaTemporaria, cta(x.accountExpenseId), x.costCenter || '', x.expenseItem || '']));
+      g.filas.forEach(x => m.push([g.texto, x.code, x.name, CATEGORIAS_AF[x.category] || x.category, String(x.acquisitionDate || '').slice(0, 10).split('-').reverse().join('/'), x.valorHistorico, x.depreciacionEjercicioIFRS, x.depAcumuladaIFRS ? -x.depAcumuladaIFRS : 0, x.valorLibrosIFRS, x.reajusteIPC, x.depreciacionEjercicioTrib, x.valorNetoTributario, x.diferenciaTemporaria, cta(x.accountExpenseId), x.costCenter || '', x.expenseItem || '']));
       m.push(tot(`TOTAL ${g.texto} (${g.filas.length})`, g.total), []);
     });
     m.push(tot(`TOTAL GENERAL (${informe.cantidad})`, informe.total));
@@ -646,13 +647,13 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
               {cuadratura.map(x => (
                 <tr key={x.accountId + x.tipo} className="border-b border-slate-100">
                   <td className="py-1">{x.code} {x.name} <span className="text-slate-400">({x.tipo})</span></td>
-                  <td className="text-right font-mono">${x.bienes.toLocaleString('es-CL')}</td>
-                  <td className="text-right font-mono">${x.contabilidad.toLocaleString('es-CL')}</td>
-                  <td className={`text-right font-mono font-bold ${Math.abs(x.diferencia) <= 5 ? 'text-emerald-700' : 'text-rose-700'}`}>${x.diferencia.toLocaleString('es-CL')}</td>
+                  <td className="text-right font-mono">{pesosAF(x.bienes)}</td>
+                  <td className="text-right font-mono">{pesosAF(x.contabilidad)}</td>
+                  <td className={`text-right font-mono font-bold ${Math.abs(x.diferencia) <= 5 ? 'text-emerald-700' : 'text-rose-700'}`}>{pesosAF(x.diferencia)}</td>
                 </tr>
               ))}
               {(['Activo', 'Dep. acumulada'] as const).map(t => { const fs = cuadratura.filter(x => x.tipo === t); const s = (k: 'bienes' | 'contabilidad' | 'diferencia') => fs.reduce((n, x) => n + x[k], 0); return fs.length > 1 ? (
-                <tr key={t} className="border-t border-slate-300 font-bold text-slate-900"><td className="py-1">Total {t === 'Activo' ? 'activo' : 'depreciación acumulada'}</td><td className="text-right font-mono">${s('bienes').toLocaleString('es-CL')}</td><td className="text-right font-mono">${s('contabilidad').toLocaleString('es-CL')}</td><td className="text-right font-mono">${s('diferencia').toLocaleString('es-CL')}</td></tr>
+                <tr key={t} className="border-t border-slate-300 font-bold text-slate-900"><td className="py-1">Total {t === 'Activo' ? 'activo' : 'depreciación acumulada'}</td><td className="text-right font-mono">{pesosAF(s('bienes'))}</td><td className="text-right font-mono">{pesosAF(s('contabilidad'))}</td><td className="text-right font-mono">{pesosAF(s('diferencia'))}</td></tr>
               ) : null; })}
             </tbody>
           </table>
@@ -734,7 +735,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
                       ${asset.depreciacionEjercicioIFRS.toLocaleString('es-CL')}
                     </td>
                     <td className="p-3 font-mono text-right text-slate-700">
-                      ${asset.depAcumuladaIFRS.toLocaleString('es-CL')}
+                      {pesosAF(-asset.depAcumuladaIFRS)}
                     </td>
                     <td className="p-3 font-mono text-right font-bold text-slate-900">
                       ${asset.valorLibrosIFRS.toLocaleString('es-CL')}

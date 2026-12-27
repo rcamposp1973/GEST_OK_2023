@@ -463,6 +463,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Activo fijo: el informe se agrupa por cuenta contable, con subtotales y total general; cada cuenta se abre o cierra. Buscador y filtros por cuenta, categoría, centro de costo y estado. El Excel sale igual, agrupado y con los filtros aplicados.
 - Activo fijo: solo considera las cuentas marcadas "Activo fijo = SI" en el plan de cuentas, al elegirlas, cargar la planilla, contabilizar y cuadrar. Avisa qué bienes están en cuentas no marcadas.
 
+## 1.81.4 — 26/12/2026
+- Activo fijo: la depreciación acumulada se muestra en negativo (saldo acreedor) en el informe, el Excel, la cuadratura y la carga de planilla.
+
 ---
 
 ## 1.42.2 — 2026-12-05

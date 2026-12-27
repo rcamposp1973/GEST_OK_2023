@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { ChartOfAccount, CostCenterMaster, ExpenseItemMaster } from '../types';
 import { SearchableAccountSelect } from './SearchableAccountSelect';
-import { esCuentaActivoFijo, CATEGORIAS_AF, COLUMNAS_AF, COLUMNAS_CUENTAS_AF, CuentasActivo, FilaImportada, leerPlanillaActivos, resolverCuentasPlanilla } from '../utils/activoFijoContable';
+import { pesosAF as pesos, esCuentaActivoFijo, CATEGORIAS_AF, COLUMNAS_AF, COLUMNAS_CUENTAS_AF, CuentasActivo, FilaImportada, leerPlanillaActivos, resolverCuentasPlanilla } from '../utils/activoFijoContable';
 
 interface Props {
   accounts: ChartOfAccount[];
@@ -15,7 +15,6 @@ interface Props {
   onCargar: (filas: FilaImportada[], cuentasPorActivo: Record<string, CuentasActivo>, anioCierre: number) => Promise<void>;
   onClose: () => void;
 }
-const pesos = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
 
 export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, expenseItems, codigosExistentes, anioCierreInicial, saldoApertura, onCargar, onClose }) => {
   const [anio, setAnio] = useState(anioCierreInicial);
@@ -69,8 +68,8 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
   const comparacion = useMemo(() => {
     const m = new Map<string, { id: string; tipo: string; planilla: number }>();
     const sumar = (id: string | undefined, tipo: string, n: number) => { if (!id) return; const k = id + tipo; const x = m.get(k) || { id, tipo, planilla: 0 }; x.planilla += n; m.set(k, x); };
-    filas.forEach(f => { sumar(gastos[f.codigo]?.accountAssetId, 'Activo', f.valor || 0); sumar(gastos[f.codigo]?.accountDepreciationId, 'Dep. acumulada', f.depAcumulada || 0); });
-    return [...m.values()].map(x => { const s = saldoApertura(x.id, anio); const libros = x.tipo === 'Activo' ? s : -s; return { ...x, libros, dif: x.planilla - libros }; });
+    filas.forEach(f => { sumar(gastos[f.codigo]?.accountAssetId, 'Activo', f.valor || 0); sumar(gastos[f.codigo]?.accountDepreciationId, 'Dep. acumulada', -(f.depAcumulada || 0)); });
+    return [...m.values()].map(x => { const libros = saldoApertura(x.id, anio); return { ...x, libros, dif: x.planilla - libros }; });
   }, [filas, gastos, anio, saldoApertura]);
 
   const leer = async (f?: File) => {
@@ -141,7 +140,7 @@ export const ImportarActivosModal: React.FC<Props> = ({ accounts, costCenters, e
             const pm = paraMarcados[x.g] || {};
             return (
               <div key={x.g} className={`rounded-xl border p-3 space-y-2 ${completo(x) ? 'border-emerald-300' : 'border-amber-300'}`}>
-                <p className="font-bold text-slate-900">{x.g} <span className="font-normal text-slate-500">· {x.fs.length} bienes · valor {pesos(x.valor)} · dep. acumulada {pesos(x.dep)} · neto {pesos(x.valor - x.dep)}</span></p>
+                <p className="font-bold text-slate-900">{x.g} <span className="font-normal text-slate-500">· {x.fs.length} bienes · valor {pesos(x.valor)} · dep. acumulada {pesos(-x.dep)} · neto {pesos(x.valor - x.dep)}</span></p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                   <div><p className="font-semibold text-slate-600 mb-1">Cuenta de balance del activo</p><SearchableAccountSelect size="sm" accounts={cuentasAF} filterImputableOnly valueAccountId={cBien || ''} placeholder={cBien === null ? 'Varias cuentas (según la planilla)' : undefined} onSelectAccount={a => ponerGrupo(x.fs, { accountAssetId: a.id })} /></div>
                   {!x.terreno && <>

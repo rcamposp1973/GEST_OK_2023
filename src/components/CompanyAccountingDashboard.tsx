@@ -10872,15 +10872,18 @@ export default function CompanyAccountingDashboard({
           accounts={accounts}
           vouchers={vouchers}
           masterParams={rcvParams as any}
-          onCentralizeVoucher={async (voucherData, reemplazaIds = []) => {
-            // Finanzas valida, numera y graba; el comprobante anterior del ejercicio se anula en la misma operación
-            const { voucherNumber: _sinNumero, ...resto } = voucherData as any;
-            const r = await registrarAsiento({ studyId, companyId: company.id, maxNumeroLocal: vouchers.reduce((m, x) => Math.max(m, x.voucherNumber || 0), 0) }, {
-              comprobante: { ...resto, lines: sanitizeVoucherLines((voucherData.lines || []) as VoucherLine[], accounts), status: 'Valido', origin: 'ACTIVO_FIJO' },
-              reemplaza: reemplazaIds.length ? { ids: reemplazaIds, motivo: `${(voucherData as any).tipoActivoFijo === 'CORRECCION_MONETARIA' ? 'Corrección monetaria del activo fijo' : 'Depreciación'} ${String(voucherData.period || '').slice(0, 4)} recalculada.` } : undefined,
-            });
+          periodoInicial={selectedRcvPeriod}
+          onProcesarMes={async (comprobantes, nombreMes) => {
+            // Reversas y proceso del mes en UNA operación: Finanzas valida todo antes de grabar; si algo no cumple, no graba nada
+            const r = await registrarAsientos({ studyId, companyId: company.id, maxNumeroLocal: vouchers.reduce((m, x) => Math.max(m, x.voucherNumber || 0), 0) }, comprobantes.map(c => ({
+              comprobante: {
+                companyId: company.id, type: 'Traspaso', date: c.fecha, period: c.fecha.slice(0, 7), gloss: c.glosa, lines: sanitizeVoucherLines(c.lineas, accounts), status: 'Valido', origin: 'ACTIVO_FIJO',
+                tipoActivoFijo: c.tipo, ...(c.reversaDe ? { reversaDe: c.reversaDe } : {}),
+              } as any,
+              reemplaza: c.reemplaza.length ? { ids: c.reemplaza, motivo: `Proceso de activo fijo de ${nombreMes} recalculado.` } : undefined,
+            })));
             await fetchData();
-            return r.id;
+            return r.map(x => x.voucherNumber);
           }}
           onGuardarCriterio={async (criterio) => {
             await handleSaveMasterAccountingParams({ ...(rcvParams || {}), activoFijoCriterioLibros: criterio } as any);

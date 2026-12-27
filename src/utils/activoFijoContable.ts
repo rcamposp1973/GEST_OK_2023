@@ -19,7 +19,7 @@ export const CATEGORIAS_AF: Record<string, string> = {
 };
 
 export interface CuentasActivo { accountAssetId?: string; accountDepreciationId?: string; accountExpenseId?: string; costCenter?: string; expenseItem?: string }
-export type ActivoContable = ActivoDepreciable & CuentasActivo & { id: string; code: string; name: string };
+export type ActivoContable = ActivoDepreciable & CuentasActivo & { id: string; code: string; name: string; bajaFecha?: string; bajaMotivo?: string };
 export interface ActivoCalculado { activo: ActivoContable; calculo: CalculoDepreciacion }
 
 /** Pesos con el signo delante: -$1.000 */
@@ -50,10 +50,10 @@ const falta = (a: ActivoContable, que: string) => `${a.code} ${a.name}: falta ${
 const noMarcada = (a: ActivoContable, c: ChartOfAccount) => `${a.code} ${a.name}: la cuenta ${c.code} ${c.name} no está marcada como activo fijo en el plan de cuentas`;
 
 /** Depreciación del año: gasto contra depreciación acumulada, cada bien en sus cuentas. */
-export function asientoDepreciacion(filas: ActivoCalculado[], accounts: ChartOfAccount[], criterio: CriterioLibros, anio: number): Asiento {
+export function asientoDepreciacion(filas: ActivoCalculado[], accounts: ChartOfAccount[], criterio: CriterioLibros, periodo: string): Asiento {
   const cta = (id?: string) => accounts.find(a => a.id === id);
   const faltan: string[] = []; const ls: VoucherLine[] = [];
-  const g = `Depreciación ${criterio === 'TRIBUTARIO' ? 'tributaria' : 'financiera (NIC 16)'} ejercicio ${anio}`;
+  const g = `Depreciación ${criterio === 'TRIBUTARIO' ? 'tributaria' : 'financiera (NIC 16)'} acumulada enero a ${periodo}`;
   filas.forEach(({ activo: a, calculo }) => {
     const m = depreciacionContable(calculo, criterio);
     if (m <= 0) return;
@@ -69,11 +69,11 @@ export function asientoDepreciacion(filas: ActivoCalculado[], accounts: ChartOfA
 }
 
 /** Corrección monetaria del año (Art. 41 LIR): actualiza el bien y su depreciación acumulada contra la cuenta de C.M. */
-export function asientoCorreccion(filas: ActivoCalculado[], accounts: ChartOfAccount[], cuentaCMId: string | undefined, anio: number): Asiento {
+export function asientoCorreccion(filas: ActivoCalculado[], accounts: ChartOfAccount[], cuentaCMId: string | undefined, periodo: string): Asiento {
   const cta = (id?: string) => accounts.find(a => a.id === id);
   const cm = cta(cuentaCMId);
   const faltan: string[] = cm ? [] : ['Falta elegir la cuenta de corrección monetaria']; const ls: VoucherLine[] = [];
-  const g = `Corrección monetaria activo fijo ejercicio ${anio}`;
+  const g = `Corrección monetaria activo fijo acumulada enero a ${periodo}`;
   filas.forEach(({ activo: a, calculo }) => {
     const { cmBruto: b, cmDepAcumulada: d } = calculo.tributario;
     if (!b && !d) return;
@@ -91,40 +91,103 @@ export function asientoCorreccion(filas: ActivoCalculado[], accounts: ChartOfAcc
 
 export const esCorreccionAF = (v: Voucher) => (v as any).tipoActivoFijo === 'CORRECCION_MONETARIA';
 
-export interface FilaCuadratura { accountId: string; code: string; name: string; tipo: 'Activo' | 'Dep. acumulada'; bienes: number; contabilidad: number; diferencia: number }
+// ── Proceso mensual ────────────────────────────────────────────────────────────────────────────────────────────
+
+const MESES_AF = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+export const nombrePeriodoAF = (anio: number, mes: number) => `${MESES_AF[mes - 1]} ${anio}`;
+export const finDeMes = (anio: number, mes: number) => new Date(Date.UTC(anio, mes, 0)).toISOString().slice(0, 10);
+/** ¿El bien está en el auxiliar al cierre del mes? (comprado hasta ese día y sin baja hasta ese día) */
+export const estaVigente = (a: { acquisitionDate?: string; bajaFecha?: string }, fin: string) => String(a.acquisitionDate || '').slice(0, 10) <= fin && !(a.bajaFecha && a.bajaFecha <= fin);
+
+export type TipoProcesoAF = 'DEPRECIACION' | 'CORRECCION_MONETARIA';
+export interface ProcesoAF { v: Voucher; tipo: TipoProcesoAF; mes: number; reversaDe?: string }
+/** Comprobantes vigentes del proceso de activo fijo en el año (los anulados no cuentan). */
+export function procesosDelAnio(vouchers: Voucher[], anio: number): ProcesoAF[] {
+  return vouchers.filter(v => v.origin === 'ACTIVO_FIJO' && v.status !== 'Anulado' && String(v.date || '').startsWith(`${anio}-`))
+    .map(v => ({ v, tipo: esCorreccionAF(v) ? 'CORRECCION_MONETARIA' as const : 'DEPRECIACION' as const, mes: Number(v.date.slice(5, 7)), reversaDe: (v as any).reversaDe }));
+}
+
+export interface ComprobanteProceso { clase: 'REVERSA' | 'PROCESO'; tipo: TipoProcesoAF; fecha: string; glosa: string; lineas: VoucherLine[]; total: number; reversaDe?: string; reemplaza: string[] }
 /**
- * Por cuenta: lo que suman los bienes contra el saldo contable del año, antes de la depreciación y C.M. del mismo año
- * (así cuadra igual antes y después de contabilizarlas). Incluye todas las cuentas marcadas como activo fijo que tengan
- * saldo, aunque no tengan bienes, y ninguna que no esté marcada.
+ * Proceso del mes: reversa lo que esté contabilizado de meses anteriores del mismo año y contabiliza el acumulado de enero
+ * al mes. En enero no hay reversa. En diciembre queda el año completo. Si el mes ya estaba procesado, lo reemplaza.
  */
-export function cuadraturaActivoFijo(filas: ActivoCalculado[], accounts: ChartOfAccount[], vouchers: Voucher[], anio: number): FilaCuadratura[] {
-  const validos = vouchers.filter(v => v.status !== 'Anulado' && v.date && v.date <= `${anio}-12-31`);
-  const saldo = (id: string) => validos.reduce((t, v) => {
-    if (v.origin === 'ACTIVO_FIJO' && v.date.startsWith(String(anio))) return t;
+export function planProcesoMensual(o: { vouchers: Voucher[]; anio: number; mes: number; depreciacion: Asiento; correccion: Asiento | null }): { comprobantes: ComprobanteProceso[]; bloqueos: string[]; notas: string[] } {
+  const { anio, mes } = o; const mm = String(mes).padStart(2, '0'); const nombre = nombrePeriodoAF(anio, mes).toUpperCase();
+  const ps = procesosDelAnio(o.vouchers, anio);
+  const bloqueos: string[] = [], notas: string[] = [], comprobantes: ComprobanteProceso[] = [];
+  const posteriores = [...new Set(ps.filter(p => p.mes > mes).map(p => p.mes))].sort((a, b) => a - b);
+  if (posteriores.length) bloqueos.push(`Ya está procesado ${posteriores.map(m => nombrePeriodoAF(anio, m)).join(', ')}. Los meses se procesan en orden: anula primero los comprobantes posteriores.`);
+  const reversados = new Set(ps.filter(p => p.reversaDe).map(p => p.reversaDe));
+  const huerfanos: string[] = [];
+  ([['DEPRECIACION', o.depreciacion, 'DEPRECIACION'], ['CORRECCION_MONETARIA', o.correccion, 'CORRECCION MONETARIA']] as [TipoProcesoAF, Asiento | null, string][]).forEach(([tipo, asiento, texto]) => {
+    const propios = ps.filter(p => p.tipo === tipo && !p.reversaDe);
+    propios.filter(p => p.mes < mes && !reversados.has(p.v.id)).sort((a, b) => a.mes - b.mes).forEach(p => {
+      const lineas = (p.v.lines || []).map((l, i) => ({ ...l, id: `l${i + 1}`, debit: Number(l.credit) || 0, credit: Number(l.debit) || 0, gloss: `Reversa ${l.gloss || ''}`.trim() }));
+      comprobantes.push({ clase: 'REVERSA', tipo, fecha: `${anio}-${mm}-01`, glosa: `REVERSA ${texto} ACTIVO FIJO ${nombrePeriodoAF(anio, p.mes).toUpperCase()} (COMPROBANTE N° ${p.v.voucherNumber})`, lineas, total: lineas.reduce((t, l) => t + l.debit, 0), reversaDe: p.v.id, reemplaza: [] });
+    });
+    const delMes = propios.filter(p => p.mes === mes).map(p => p.v.id);
+    if (asiento?.lineas.length) comprobantes.push({ clase: 'PROCESO', tipo, fecha: finDeMes(anio, mes), glosa: `${texto} ACTIVO FIJO ACUMULADA A ${nombre}`, lineas: asiento.lineas, total: asiento.total, reemplaza: delMes });
+    else huerfanos.push(...delMes);
+  });
+  if (huerfanos.length && comprobantes.length) comprobantes[comprobantes.length - 1].reemplaza.push(...huerfanos);
+  if (mes > 1 && !ps.some(p => p.mes === mes - 1 && !p.reversaDe)) notas.push(`No hay proceso de ${nombrePeriodoAF(anio, mes - 1)}${comprobantes.some(c => c.clase === 'REVERSA') ? '; se reversa el último contabilizado' : ', así que no hay nada que reversar'}.`);
+  if (!comprobantes.length) bloqueos.push('No hay depreciación ni corrección monetaria que contabilizar en este mes.');
+  return { comprobantes, bloqueos, notas };
+}
+
+// ── Cuadratura del auxiliar con la contabilidad ────────────────────────────────────────────────────────────────
+
+export interface Tramo { inicial: number; altas: number; bajas: number; saldo: number }
+export interface FilaCuadratura { accountId: string; code: string; name: string; tipo: 'Activo' | 'Dep. acumulada'; auxiliar: Tramo; contabilidad: Tramo; diferencia: number }
+/** Diferencia de redondeo aceptada por cuenta. */
+export const TOLERANCIA_AF = 5;
+/**
+ * Por cuenta marcada como activo fijo: saldo inicial, altas y bajas del año hasta el mes, según el auxiliar (los bienes) y
+ * según la contabilidad, sin contar los comprobantes del propio proceso. Los saldos acreedores van en negativo.
+ * `filas` trae TODOS los bienes, también los dados de baja.
+ */
+export function cuadraturaActivoFijo(filas: ActivoCalculado[], accounts: ChartOfAccount[], vouchers: Voucher[], anio: number, mes = 12, criterio: CriterioLibros = 'TRIBUTARIO'): FilaCuadratura[] {
+  const inicio = `${anio}-01-01`, fin = finDeMes(anio, mes);
+  const validos = vouchers.filter(v => v.status !== 'Anulado' && v.date && v.date <= fin);
+  const cero = (): Tramo => ({ inicial: 0, altas: 0, bajas: 0, saldo: 0 });
+  const libros = new Map<string, Tramo>();
+  validos.forEach(v => {
+    if (v.origin === 'ACTIVO_FIJO' && v.date.startsWith(`${anio}-`)) return;
     // La apertura automática repite saldos que ya están en los años anteriores cargados
-    if (v.origin === ORIGEN_APERTURA && validos.some(x => x.date < v.date)) return t;
-    return t + (v.lines || []).reduce((s, l) => s + (l.accountId === id ? (Number(l.debit) || 0) - (Number(l.credit) || 0) : 0), 0);
-  }, 0);
-  const m = new Map<string, FilaCuadratura>();
-  const sumar = (id: string | undefined, tipo: FilaCuadratura['tipo'], monto: number) => {
+    if (v.origin === ORIGEN_APERTURA && validos.some(x => x.date < v.date)) return;
+    (v.lines || []).forEach(l => {
+      const t = libros.get(l.accountId) || cero(); const d = Number(l.debit) || 0, c = Number(l.credit) || 0;
+      if (v.date <= inicio) t.inicial += d - c; else { t.altas += d; t.bajas -= c; }
+      libros.set(l.accountId, t);
+    });
+  });
+  const m = new Map<string, { acc: ChartOfAccount; tipo: FilaCuadratura['tipo']; aux: Tramo }>();
+  const sumar = (id: string | undefined, tipo: FilaCuadratura['tipo'], campo: 'inicial' | 'altas' | 'bajas', monto: number) => {
     const acc = accounts.find(a => a.id === id);
     if (!acc || !esCuentaActivoFijo(acc)) return;
-    const k = `${acc.id}|${tipo}`;
-    const x = m.get(k) || { accountId: acc.id, code: acc.code, name: acc.name, tipo, bienes: 0, contabilidad: 0, diferencia: 0 };
-    x.bienes += monto; m.set(k, x);
+    const x = m.get(acc.id) || { acc, tipo, aux: cero() };
+    x.aux[campo] += monto; m.set(acc.id, x);
   };
   filas.forEach(({ activo: a, calculo: c }) => {
-    sumar(a.accountAssetId, 'Activo', c.tributario.brutoInicial);
-    sumar(a.accountDepreciationId, 'Dep. acumulada', -c.tributario.depAcumuladaInicial); // saldo acreedor: resta
+    const compra = String(a.acquisitionDate || '').slice(0, 10), baja = a.bajaFecha || '';
+    if (compra > fin || (baja && baja < inicio)) return;
+    const delAnio = compra >= inicio && !(Number(a.aperturaAnio) > 0);
+    const bruto = delAnio ? Math.round(Number(a.acquisitionValue) || 0)
+      : criterio === 'TRIBUTARIO' ? c.tributario.brutoInicial : Math.round(Number(a.aperturaAnio ? a.aperturaValor : a.acquisitionValue) || 0);
+    const dep = delAnio ? 0 : criterio === 'TRIBUTARIO' ? c.tributario.depAcumuladaInicial : c.financiero.acumuladaInicial;
+    sumar(a.accountAssetId, 'Activo', delAnio ? 'altas' : 'inicial', bruto);
+    sumar(a.accountDepreciationId, 'Dep. acumulada', 'inicial', -dep);
+    if (baja && baja <= fin) { sumar(a.accountAssetId, 'Activo', 'bajas', -bruto); sumar(a.accountDepreciationId, 'Dep. acumulada', 'altas', dep); }
   });
   accounts.filter(esCuentaActivoFijo).forEach(acc => {
-    if ([...m.values()].some(x => x.accountId === acc.id)) return;
-    const s = Math.round(saldo(acc.id));
-    if (s) sumar(acc.id, s < 0 ? 'Dep. acumulada' : 'Activo', 0);
+    const t = libros.get(acc.id);
+    if (!m.has(acc.id) && t && (Math.round(t.inicial) || Math.round(t.altas) || Math.round(t.bajas))) m.set(acc.id, { acc, tipo: t.inicial + t.altas + t.bajas < 0 ? 'Dep. acumulada' : 'Activo', aux: cero() });
   });
-  return [...m.values()].map(x => {
-    const contabilidad = Math.round(saldo(x.accountId));
-    return { ...x, contabilidad, diferencia: x.bienes - contabilidad };
+  const cerrarTramo = (t: Tramo): Tramo => { const x = { inicial: Math.round(t.inicial), altas: Math.round(t.altas), bajas: Math.round(t.bajas) }; return { ...x, saldo: x.inicial + x.altas + x.bajas }; };
+  return [...m.values()].map(({ acc, tipo, aux }) => {
+    const auxiliar = cerrarTramo(aux), contabilidad = cerrarTramo(libros.get(acc.id) || cero());
+    return { accountId: acc.id, code: acc.code, name: acc.name, tipo, auxiliar, contabilidad, diferencia: auxiliar.saldo - contabilidad.saldo };
   }).sort((a, b) => a.code.localeCompare(b.code));
 }
 

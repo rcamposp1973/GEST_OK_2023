@@ -39,11 +39,12 @@ export function ipcDesdeUtm(periodo: string, utm: (p: string) => number): number
  * Factor del SII entre el cierre del mes anterior a `mes` y el 30 de noviembre de `anio`:
  * puntos de noviembre / puntos del mes anterior, a 3 decimales y sin reajustes negativos.
  * mes 1..12, o 0 para el capital/activo inicial (desde noviembre del año anterior). undefined si faltan puntos.
+ * mesCierre: mes del balance (12 = anual). El IPC llega hasta el mes anterior al balance.
  */
-export function factorPorPuntos(anio: number, mes: number, puntos: (p: string) => number | undefined): number | undefined {
-  if (mes === 12) return 1;
+export function factorPorPuntos(anio: number, mes: number, puntos: (p: string) => number | undefined, mesCierre = 12): number | undefined {
+  if (mes >= mesCierre) return 1;
   const desde = puntos(mes === 0 ? `${anio - 1}-11` : mas(`${anio}-${String(mes).padStart(2, '0')}`, -1));
-  const hasta = puntos(`${anio}-11`);
+  const hasta = puntos(mas(`${anio}-${String(mesCierre).padStart(2, '0')}`, -1));
   if (!desde || !hasta) return undefined;
   return Math.max(1, Math.round((hasta / desde) * 1000) / 1000);
 }

@@ -9,7 +9,7 @@ import { Company, ChartOfAccount, Voucher, MasterAccountingParameters, CostCente
 import { SearchableAccountSelect } from './SearchableAccountSelect';
 import { ImportarActivosModal } from './ImportarActivosModal';
 import { ORIGEN_APERTURA } from '../utils/cierreAnio';
-import { pesosAF, esCuentaActivoFijo, ActivoContable, Asiento, CATEGORIAS_AF, CuentasActivo, FilaImportada, asientoCorreccion, asientoDepreciacion, cuadraturaActivoFijo, esCorreccionAF } from '../utils/activoFijoContable';
+import { pesosAF, esCuentaActivoFijo, ActivoContable, Asiento, CATEGORIAS_AF, CuentasActivo, FilaImportada, asientoCorreccion, asientoDepreciacion, cuadraturaActivoFijo, ComprobanteProceso, estaVigente, finDeMes, nombrePeriodoAF, planProcesoMensual, procesosDelAnio, TOLERANCIA_AF } from '../utils/activoFijoContable';
 import { db } from '../lib/firebase';
 import { collection, getDocs, doc, setDoc, deleteDoc, writeBatch } from 'firebase/firestore';
 import * as XLSX from 'xlsx';
@@ -50,6 +50,10 @@ export interface FixedAsset {
   aperturaValor?: number;
   aperturaDepAcumulada?: number;
   aperturaMesesRestantes?: number;
+
+  // Baja del bien (venta, siniestro, desuso)
+  bajaFecha?: string; // AAAA-MM-DD
+  bajaMotivo?: string;
   
   createdAt?: string;
 }
@@ -59,7 +63,9 @@ interface ActivoFijoViewProps {
   company: Company;
   accounts: ChartOfAccount[];
   vouchers?: Voucher[];
-  onCentralizeVoucher?: (voucher: Omit<Voucher, 'id' | 'createdAt'>, reemplazaIds?: string[]) => Promise<string>;
+  /** Graba en una sola operación las reversas y el proceso del mes; devuelve los números. */
+  onProcesarMes?: (comprobantes: ComprobanteProceso[], nombreMes: string) => Promise<number[]>;
+  periodoInicial?: string; // AAAA-MM
   onGuardarCriterio?: (criterio: CriterioLibros) => Promise<void>;
   onGuardarCuentaCM?: (accountId: string) => Promise<void>;
   costCenters?: CostCenterMaster[];
@@ -68,6 +74,13 @@ interface ActivoFijoViewProps {
   onNavigateToVoucher?: (voucherId: string) => void;
   masterParams?: MasterAccountingParameters | null;
 }
+
+/** Montos que salen de los libros con la baja: los del 1 de enero, o el costo si se compró este año. */
+const montosBaja = (a: FixedAsset, c: ReturnType<typeof calcularDepreciacion>, criterio: CriterioLibros, anio: number) => {
+  if (!a.aperturaAnio && String(a.acquisitionDate).startsWith(`${anio}-`)) return { bruto: Math.round(Number(a.acquisitionValue) || 0), dep: 0 };
+  return criterio === 'TRIBUTARIO' ? { bruto: c.tributario.brutoInicial, dep: c.tributario.depAcumuladaInicial }
+    : { bruto: Math.round(Number(a.aperturaAnio ? a.aperturaValor : a.acquisitionValue) || 0), dep: c.financiero.acumuladaInicial };
+};
 
 const siguienteCodigo = (assets: FixedAsset[]) => {
   const n = assets.reduce((m, a) => Math.max(m, Number(/^AF-(\d+)$/i.exec(String(a.code || ''))?.[1]) || 0), 0) + 1;
@@ -79,7 +92,8 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
   company,
   accounts,
   vouchers = [],
-  onCentralizeVoucher,
+  onProcesarMes,
+  periodoInicial,
   onNavigateToLibroDiario,
   onNavigateToVoucher,
   masterParams,
@@ -99,7 +113,11 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
   const [editingAsset, setEditingAsset] = useState<Partial<FixedAsset> | null>(null);
 
   // Periodo de Cálculo
-  const [calculationYear, setCalculationYear] = useState<number>(() => new Date().getFullYear());
+  const [calculationYear, setCalculationYear] = useState<number>(() => Number(String(periodoInicial || '').slice(0, 4)) || new Date().getFullYear());
+  const [calculationMonth, setCalculationMonth] = useState<number>(() => Number(String(periodoInicial || '').slice(5, 7)) || new Date().getMonth() + 1);
+  const moverMes = (n: number) => { const t = calculationYear * 12 + calculationMonth - 1 + n; setCalculationYear(Math.floor(t / 12)); setCalculationMonth((t % 12) + 1); };
+  const nombreMes = nombrePeriodoAF(calculationYear, calculationMonth);
+  const finMes = finDeMes(calculationYear, calculationMonth);
   const [ipcAccumulatedRate, setIpcAccumulatedRate] = useState<number>(0); // solo si falta el IPC oficial
   // Corrección monetaria con el IPC oficial (INE), mes a mes según el Art. 41; si falta algún mes, se usa el % ingresado
   const [usarIpcOficial, setUsarIpcOficial] = useState(true);
@@ -127,9 +145,9 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
   const aplicaCM = regimenAplicaCM(company.regimenTributario);
 
   // Cuadro del ejercicio: las dos miradas, cada una con su acumulado y tope de vida útil
-  const calculatedTable = useMemo(() => {
+  const todosCalculados = useMemo(() => {
     return assets.map(asset => {
-      const c = calcularDepreciacion(asset, { anio: calculationYear, ipcPorcentaje: ipcAccumulatedRate, aplicaCM, ...(usarIpcOficial ? { ipcMensual: ipcMensualOficial, ipcPuntos: ipcPuntosOficial } : {}) });
+      const c = calcularDepreciacion(asset, { anio: calculationYear, mes: calculationMonth, ipcPorcentaje: ipcAccumulatedRate, aplicaCM, ...(usarIpcOficial ? { ipcMensual: ipcMensualOficial, ipcPuntos: ipcPuntosOficial } : {}) });
       return {
         ...asset,
         calculo: c,
@@ -146,7 +164,10 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
         depreciacionLibros: depreciacionContable(c, criterioLibros),
       };
     });
-  }, [assets, calculationYear, ipcAccumulatedRate, aplicaCM, criterioLibros, usarIpcOficial]);
+  }, [assets, calculationYear, calculationMonth, ipcAccumulatedRate, aplicaCM, criterioLibros, usarIpcOficial]);
+  // En el informe y en el proceso solo van los bienes que existen al cierre del mes
+  const calculatedTable = useMemo(() => todosCalculados.filter(a => estaVigente(a, finMes)), [todosCalculados, finMes]);
+  const bajas = useMemo(() => todosCalculados.filter(a => a.bajaFecha && a.bajaFecha <= finMes && a.bajaFecha >= `${calculationYear}-01-01`), [todosCalculados, finMes, calculationYear]);
 
   // Informe: filtros, buscador y agrupación por cuenta de balance
   const [filtroCuenta, setFiltroCuenta] = useState('ALL');
@@ -190,9 +211,9 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
 
   const descargarInforme = () => {
     const cta = (id?: string) => { const c = accounts.find(x => x.id === id); return c ? `${c.code} ${c.name}` : ''; };
-    const cab = ['Cuenta de balance', 'Código', 'Descripción', 'Categoría', 'Fecha compra', 'Valor histórico', `Dep. financiera ${calculationYear}`, 'Dep. acumulada', 'Valor libros', 'Reajuste CM', `Dep. tributaria ${calculationYear}`, 'Valor tributario', 'Diferencia temporaria', 'Cuenta de gasto', 'Centro de costo', 'Ítem de gasto'];
+    const cab = ['Cuenta de balance', 'Código', 'Descripción', 'Categoría', 'Fecha compra', 'Valor histórico', `Dep. financiera ene a ${nombreMes}`, 'Dep. acumulada', 'Valor libros', 'Reajuste CM', `Dep. tributaria ene a ${nombreMes}`, 'Valor tributario', 'Diferencia temporaria', 'Cuenta de gasto', 'Centro de costo', 'Ítem de gasto'];
     const tot = (nombre: string, t: TotalesInforme) => [nombre, '', '', '', '', t.historico, t.depFin, t.acumulada, t.libros, t.cm, t.depTrib, t.neto];
-    const m: (string | number)[][] = [[company.name || ''], [`Activo fijo por cuenta contable, ejercicio ${calculationYear}${hayFiltros ? ' (con filtros aplicados)' : ''}`], [], cab];
+    const m: (string | number)[][] = [[company.name || ''], [`Activo fijo por cuenta contable a ${nombreMes}${hayFiltros ? ' (con filtros aplicados)' : ''}`], [], cab];
     informe.grupos.forEach(g => {
       g.filas.forEach(x => m.push([g.texto, x.code, x.name, CATEGORIAS_AF[x.category] || x.category, String(x.acquisitionDate || '').slice(0, 10).split('-').reverse().join('/'), x.valorHistorico, x.depreciacionEjercicioIFRS, x.depAcumuladaIFRS ? -x.depAcumuladaIFRS : 0, x.valorLibrosIFRS, x.reajusteIPC, x.depreciacionEjercicioTrib, x.valorNetoTributario, x.diferenciaTemporaria, cta(x.accountExpenseId), x.costCenter || '', x.expenseItem || '']));
       m.push(tot(`TOTAL ${g.texto} (${g.filas.length})`, g.total), []);
@@ -203,7 +224,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
     ws['!cols'] = [44, 10, 44, 30, 13, 16, 16, 16, 16, 14, 16, 16, 16, 38, 16, 14].map(wch => ({ wch }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Activo_Fijo');
-    XLSX.writeFile(wb, `Activo_Fijo_por_cuenta_${calculationYear}.xlsx`);
+    XLSX.writeFile(wb, `Activo_Fijo_por_cuenta_${calculationYear}-${String(calculationMonth).padStart(2, '0')}.xlsx`);
   };
 
   // Totales
@@ -268,7 +289,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
       };
       // Conserva los demás datos del bien (factura, proveedor) y no envía campos vacíos
       const previo: any = assets.find(x => x.id === assetId) || {};
-      const assetData = Object.fromEntries(Object.entries({ ...(previo.invoiceNumber ? { invoiceNumber: previo.invoiceNumber } : {}), ...(previo.supplierRut ? { supplierRut: previo.supplierRut } : {}), ...(previo.supplierName ? { supplierName: previo.supplierName } : {}), ...datos }).filter(([, v]) => v !== undefined));
+      const assetData = Object.fromEntries(Object.entries({ ...(previo.invoiceNumber ? { invoiceNumber: previo.invoiceNumber } : {}), ...(previo.supplierRut ? { supplierRut: previo.supplierRut } : {}), ...(previo.supplierName ? { supplierName: previo.supplierName } : {}), ...(previo.bajaFecha ? { bajaFecha: previo.bajaFecha, bajaMotivo: previo.bajaMotivo } : {}), ...datos }).filter(([, v]) => v !== undefined));
 
       await setDoc(doc(db, 'studies', studyId, 'companies', company.id, 'fixedAssets', assetId), assetData);
       setShowModal(false);
@@ -319,53 +340,63 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
   const codigosExistentes = useMemo(() => assets.map(a => String(a.code || '')), [assets]);
   const [isCentralizing, setIsCentralizing] = useState(false);
 
-  // Comprobantes vigentes de depreciación del ejercicio (los anulados no cuentan)
-  const depreciationVouchersOfYear = useMemo(() => {
-    return vouchers.filter(v =>
-      v.origin === 'ACTIVO_FIJO' && v.status !== 'Anulado' && !esCorreccionAF(v) &&
-      (v.period?.startsWith(`${calculationYear}`) || v.date?.startsWith(`${calculationYear}`))
-    );
-  }, [vouchers, calculationYear]);
-  const existingDepreciationVoucher = depreciationVouchersOfYear[0];
-  const correccionesDelAnio = useMemo(() => vouchers.filter(v => esCorreccionAF(v) && v.status !== 'Anulado' && v.date?.startsWith(`${calculationYear}`)), [vouchers, calculationYear]);
-
   // Cuentas de cada bien. Si el bien no tiene cuenta de depreciación o gasto, vale la que el contador fijó en Parámetros; nunca se busca por código o nombre.
-  const filasContables = useMemo(() => calculatedTable.map(f => ({
+  const filasTodas = useMemo(() => todosCalculados.map(f => ({
     activo: {
       ...f,
       accountDepreciationId: f.accountDepreciationId || masterParams?.depreciacionAcumuladaAccountId || (masterParams as any)?.accumulatedDepreciationAccountId,
       accountExpenseId: f.accountExpenseId || masterParams?.depreciacionGastoAccountId || (masterParams as any)?.depreciationExpenseAccountId,
     } as unknown as ActivoContable,
     calculo: f.calculo,
-  })), [calculatedTable, masterParams]);
-  const cuadratura = useMemo(() => cuadraturaActivoFijo(filasContables, accounts, vouchers, calculationYear), [filasContables, accounts, vouchers, calculationYear]);
+  })), [todosCalculados, masterParams]);
+  const filasContables = useMemo(() => filasTodas.filter(f => estaVigente(f.activo, finMes)), [filasTodas, finMes]);
+  const cuadratura = useMemo(() => cuadraturaActivoFijo(filasTodas, accounts, vouchers, calculationYear, calculationMonth, criterioLibros), [filasTodas, accounts, vouchers, calculationYear, calculationMonth, criterioLibros]);
+  const descuadradas = cuadratura.filter(x => Math.abs(x.diferencia) > TOLERANCIA_AF);
   const sinCuenta = assets.filter(a => !accounts.some(c => c.id === a.accountAssetId));
   const cuentasAF = useMemo(() => accounts.filter(esCuentaActivoFijo), [accounts]);
   const fueraDeMarca = assets.map(a => ({ a, c: accounts.find(c => [a.accountAssetId, a.accountDepreciationId].includes(c.id) && !esCuentaActivoFijo(c)) })).filter(x => x.c);
   const cuentaCMId: string | undefined = (masterParams as any)?.correccionMonetariaAccountId;
-  const avisarFaltantes = (x: Asiento) => {
-    if (!x.faltan.length) return false;
-    alert(`No se contabilizó. Completa primero:\n\n${x.faltan.slice(0, 15).map(t => `• ${t}`).join('\n')}${x.faltan.length > 15 ? `\n…y ${x.faltan.length - 15} más.` : ''}`);
-    return true;
-  };
+  const procesos = useMemo(() => procesosDelAnio(vouchers, calculationYear), [vouchers, calculationYear]);
+  // Proceso del mes: comprobantes que se generarían y todo lo que impide procesar
+  const proceso = useMemo(() => {
+    const dep: Asiento = asientoDepreciacion(filasContables, accounts, criterioLibros, nombreMes);
+    const conCM = aplicaCM && criterioLibros === 'TRIBUTARIO';
+    const hayCM = conCM && filasContables.some(f => f.calculo.tributario.cmBruto || f.calculo.tributario.cmDepAcumulada);
+    const cm = hayCM ? asientoCorreccion(filasContables, accounts, cuentaCMId, nombreMes) : null;
+    const plan = planProcesoMensual({ vouchers, anio: calculationYear, mes: calculationMonth, depreciacion: dep, correccion: cm });
+    const hoy = new Date(); const futuro = calculationYear * 12 + calculationMonth > hoy.getFullYear() * 12 + hoy.getMonth() + 1;
+    const bloqueos = [
+      ...(futuro ? [`${nombreMes} todavía no comienza.`] : []),
+      ...descuadradas.map(x => `${x.code} ${x.name}: el auxiliar y la contabilidad difieren en ${pesosAF(x.diferencia)}.`),
+      ...(sinCuenta.length ? [`${sinCuenta.length} activo(s) sin cuenta de balance.`] : []),
+      ...(fueraDeMarca.length ? [`${fueraDeMarca.length} activo(s) en cuentas no marcadas como activo fijo.`] : []),
+      ...(conCM && usarIpcOficial && factorCM(calculationYear, null, ipcMensualOficial, ipcPuntosOficial, calculationMonth) === null ? ['Falta publicar el IPC del mes anterior.'] : []),
+      ...dep.faltan, ...(cm?.faltan || []), ...plan.bloqueos,
+    ];
+    const actuales = procesos.filter(p => p.mes === calculationMonth && !p.reversaDe);
+    const totalDe = (t: string) => actuales.filter(p => p.tipo === t).reduce((n, p) => n + (p.v.lines || []).reduce((m, l) => m + (Number(l.debit) || 0), 0), 0);
+    const desactualizado = actuales.length > 0 && (totalDe('DEPRECIACION') !== dep.total || totalDe('CORRECCION_MONETARIA') !== (cm?.total || 0));
+    return { ...plan, bloqueos, actuales, desactualizado };
+  }, [filasContables, accounts, criterioLibros, nombreMes, aplicaCM, cuentaCMId, vouchers, calculationYear, calculationMonth, descuadradas, sinCuenta.length, fueraDeMarca.length, usarIpcOficial, procesos]);
 
-  // La corrección monetaria va en su propio comprobante: se revisa o anula sin tocar la depreciación
-  const handleContabilizarCM = async () => {
-    if (!onCentralizeVoucher) return;
-    const asiento = asientoCorreccion(filasContables, accounts, cuentaCMId, calculationYear);
-    if (avisarFaltantes(asiento)) return;
-    if (!asiento.lineas.length) { alert('No hay corrección monetaria para contabilizar en este ejercicio.'); return; }
-    if (usarIpcOficial && factorCM(calculationYear, null, ipcMensualOficial, ipcPuntosOficial) === null) { alert('Falta publicar el IPC de algún mes del ejercicio. No se puede contabilizar todavía.'); return; }
-    if (!confirm(`${correccionesDelAnio.length ? `Se ANULARÁ el comprobante N° ${correccionesDelAnio.map(v => v.voucherNumber).join(', ')} y se reemplazará.\n\n` : ''}Corrección monetaria del activo fijo ${calculationYear} por $${asiento.total.toLocaleString('es-CL')}, al 31/12/${calculationYear}.\n\n¿Continuar?`)) return;
+  const procesarMes = async () => {
+    if (!onProcesarMes || proceso.bloqueos.length) return;
+    const reemplazados = proceso.actuales.map(p => p.v.voucherNumber);
+    if (!confirm(`Proceso de activo fijo de ${nombreMes}.\n\n${proceso.comprobantes.map(c => `• ${c.glosa}: ${pesosAF(c.total)}`).join('\n')}${reemplazados.length ? `\n\nSe ANULARÁ y reemplazará el comprobante N° ${reemplazados.join(', ')}.` : ''}\n\n¿Contabilizar?`)) return;
     try {
       setIsCentralizing(true);
-      await onCentralizeVoucher({
-        companyId: company.id, period: `${calculationYear}-12`, voucherNumber: 0, voucherType: 'Traspaso', type: 'Traspaso', date: `${calculationYear}-12-31`,
-        gloss: `CORRECCION MONETARIA ACTIVO FIJO EJERCICIO ${calculationYear}`, lines: asiento.lineas, totalDebit: asiento.total, totalCredit: asiento.total,
-        status: 'Valido', origin: 'ACTIVO_FIJO', tipoActivoFijo: 'CORRECCION_MONETARIA',
-      } as any, correccionesDelAnio.map(v => v.id));
-      alert('Corrección monetaria registrada en el Libro Diario.');
-    } catch (err: any) { alert('No se pudo contabilizar: ' + (err?.message || err)); } finally { setIsCentralizing(false); }
+      const nums = await onProcesarMes(proceso.comprobantes, nombreMes);
+      alert(`${nombreMes} procesado. Comprobantes N° ${nums.join(', ')}.`);
+    } catch (err: any) { alert('No se procesó nada: ' + (err?.message || err)); } finally { setIsCentralizing(false); }
+  };
+
+  // Baja de un bien: queda en el auxiliar con su fecha y sale del proceso desde ese mes
+  const [bajaDe, setBajaDe] = useState<{ asset: FixedAsset; fecha: string; motivo: string } | null>(null);
+  const guardarBaja = async (id: string, fecha: string, motivo: string) => {
+    try {
+      await setDoc(doc(db, 'studies', studyId, 'companies', company.id, 'fixedAssets', id), { bajaFecha: fecha, bajaMotivo: motivo }, { merge: true });
+      setBajaDe(null); await fetchAssets();
+    } catch (e: any) { alert('No se pudo guardar la baja: ' + (e?.message || e)); }
   };
 
   const [guardandoCriterio, setGuardandoCriterio] = useState(false);
@@ -381,84 +412,25 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
     }
   };
 
-  // Centralizar Comprobante de Depreciación en Libro Diario (reemplaza al del mismo ejercicio)
-  const handleCentralizeDepreciation = async () => {
-    const monto = totals.depLibros;
-    if (monto <= 0) {
-      alert("No hay monto de depreciación para contabilizar en este ejercicio.");
-      return;
-    }
-
-    if (!onCentralizeVoucher) {
-      alert("La función de contabilización centralizada no está disponible.");
-      return;
-    }
-
-    const asiento = asientoDepreciacion(filasContables, accounts, criterioLibros, calculationYear);
-    if (avisarFaltantes(asiento)) return;
-
-    const criterioTexto = criterioLibros === 'TRIBUTARIO' ? 'tributaria (Art. 31 LIR)' : 'financiera (NIC 16)';
-    const anteriores = depreciationVouchersOfYear;
-    const aviso = anteriores.length
-      ? `Ya existe el comprobante N° ${anteriores.map(v => v.voucherNumber || v.id).join(', ')} de depreciación ${calculationYear}.\n\nSe ANULARÁ y se reemplazará por uno nuevo con la depreciación ${criterioTexto} de $${monto.toLocaleString('es-CL')}.\n\n¿Continuar?`
-      : `Se contabilizará la depreciación ${criterioTexto} ${calculationYear} por $${monto.toLocaleString('es-CL')} al 31-12-${calculationYear}.\n\n¿Continuar?`;
-    if (!confirm(aviso)) return;
-
-    try {
-      setIsCentralizing(true);
-      const voucher = {
-        companyId: company.id,
-        period: `${calculationYear}-12`,
-        voucherNumber: 0 /* lo asigna el contador único al guardar */,
-        voucherType: 'Traspaso' as const,
-        date: `${calculationYear}-12-31`,
-        type: 'Traspaso' as const,
-        gloss: `DEPRECIACION ${criterioLibros === 'TRIBUTARIO' ? 'TRIBUTARIA' : 'FINANCIERA'} ACTIVO FIJO EJERCICIO ${calculationYear}`,
-        lines: asiento.lineas,
-        totalDebit: asiento.total,
-        totalCredit: asiento.total,
-        status: 'Valido' as const,
-        origin: 'ACTIVO_FIJO' as const,
-        criterioDepreciacion: criterioLibros,
-      };
-
-      await onCentralizeVoucher(voucher as any, anteriores.map(v => v.id));
-      alert(`Comprobante de depreciación ($${monto.toLocaleString('es-CL')}) registrado en el Libro Diario.` + (anteriores.length ? ' El anterior quedó anulado.' : ''));
-    } catch (err: any) {
-      alert("Error al centralizar comprobante: " + err.message);
-    } finally {
-      setIsCentralizing(false);
-    }
-  };
-
   return (
     <div className="space-y-6">
       {/* HEADER ESTANDARIZADO DE MÓDULO */}
       <StandardModuleHeader
         title="Módulo de Activo Fijo & Depreciación Dual"
-        subtitle="Inventario de bienes de uso, corrección monetaria IPC, cuadro tributario (Art. 31 LIR) y financiero IFRS con centralización directa al Libro Diario."
+        subtitle="Inventario de bienes de uso, corrección monetaria IPC, cuadro tributario (Art. 31 LIR) y financiero IFRS con proceso mensual al Libro Diario."
         icon={Building2}
         iconBgColor="bg-blue-600"
         layerBadge={{ layer: 1, label: 'Capa 1: Módulo Operativo' }}
         period={{
-          selectedPeriod: `Ejercicio ${calculationYear}`,
-          onPrevPeriod: () => setCalculationYear(y => y - 1),
-          onNextPeriod: () => setCalculationYear(y => y + 1)
-        }}
-        centralizationStatus={{
-          isCentralized: !!existingDepreciationVoucher,
-          voucherId: existingDepreciationVoucher?.id,
-          voucherNumber: existingDepreciationVoucher?.voucherNumber,
-          onViewVoucher: (id) => onNavigateToVoucher ? onNavigateToVoucher(id) : onNavigateToLibroDiario?.(id),
-          onQuickCentralize: handleCentralizeDepreciation,
-          isCentralizing,
-          disabled: totals.depLibros <= 0
+          selectedPeriod: `${nombreMes[0].toUpperCase()}${nombreMes.slice(1)}`,
+          onPrevPeriod: () => moverMes(-1),
+          onNextPeriod: () => moverMes(1)
         }}
         kpis={[
           {
             label: 'Valor Histórico',
             value: `$${totals.historico.toLocaleString('es-CL')}`,
-            subtext: `${assets.length} activos registrados`,
+            subtext: `${calculatedTable.length} activos vigentes a ${nombreMes}`,
             icon: DollarSign,
             variant: 'default'
           },
@@ -518,23 +490,23 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
           <div>
-            <label className="block text-[11px] font-bold text-slate-600">Año de Ejercicio:</label>
-            <input
-              type="number"
-              value={calculationYear}
-              onChange={e => setCalculationYear(Number(e.target.value))}
-              className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-900 w-24"
-            />
+            <label className="block text-[11px] font-bold text-slate-600">Mes del proceso:</label>
+            <div className="flex gap-1.5">
+              <select aria-label="Mes del proceso" value={calculationMonth} onChange={e => setCalculationMonth(Number(e.target.value))} className="bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-900">
+                {Array.from({ length: 12 }, (_, i) => <option key={i} value={i + 1}>{nombrePeriodoAF(calculationYear, i + 1).split(' ')[0]}</option>)}
+              </select>
+              <input type="number" aria-label="Año" value={calculationYear} onChange={e => setCalculationYear(Number(e.target.value))} className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-900 w-20" />
+            </div>
           </div>
 
           <div>
             <label className="block text-[11px] font-bold text-slate-600">Corrección monetaria (IPC):</label>
             {(() => {
-              const f = factorCM(calculationYear, null, ipcMensualOficial, ipcPuntosOficial);
+              const f = factorCM(calculationYear, null, ipcMensualOficial, ipcPuntosOficial, calculationMonth);
               return usarIpcOficial && f !== null ? (
                 <div className="text-xs font-bold text-slate-900 py-1">
                   Oficial INE: {((f - 1) * 100).toLocaleString('es-CL', { maximumFractionDigits: 2 })}%
-                  <span className="block text-[10px] font-normal text-slate-500">dic {calculationYear - 1} a nov {calculationYear}; compras del año, desde su mes</span>
+                  <span className="block text-[10px] font-normal text-slate-500">acumulada a {nombreMes}, con IPC hasta el mes anterior; compras del año, desde su mes</span>
                   <button type="button" onClick={() => setUsarIpcOficial(false)} className="text-[10px] font-semibold text-indigo-700 hover:underline">Ingresar otro %</button>
                 </div>
               ) : (
@@ -578,7 +550,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
           <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
-            <p className="font-bold text-slate-600">Ajuste a la RLI {calculationYear}</p>
+            <p className="font-bold text-slate-600">Ajuste a la RLI acumulado a {nombreMes}</p>
             {criterioLibros === 'FINANCIERO' ? (
               <>
                 <p className="font-mono font-black text-slate-900">
@@ -610,10 +582,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
               <div className="mt-2 space-y-1.5">
                 <p className="text-slate-500">Cuenta de corrección monetaria:</p>
                 <SearchableAccountSelect size="sm" accounts={accounts} filterImputableOnly valueAccountId={cuentaCMId || ''} disabled={!onGuardarCuentaCM} onSelectAccount={a => { onGuardarCuentaCM?.(a.id).catch((e: any) => alert('No se pudo guardar la cuenta: ' + (e?.message || e))); }} />
-                <button type="button" disabled={isCentralizing} onClick={handleContabilizarCM} className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold disabled:opacity-50">
-                  {correccionesDelAnio.length ? 'Volver a contabilizar la C.M.' : 'Contabilizar la C.M.'}
-                </button>
-                {correccionesDelAnio.length > 0 && <p className="text-emerald-700 font-semibold">Contabilizada en el comprobante N° {correccionesDelAnio.map(v => v.voucherNumber).join(', ')}</p>}
+                <p className="text-slate-500">Se contabiliza en el proceso del mes, en su propio comprobante.</p>
               </div>
             ) : aplicaCM ? <p className="text-slate-500">Con la mirada financiera no va a los libros: queda para el Tributario.</p> : null}
           </div>
@@ -636,25 +605,65 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
         </div>
       )}
 
+      {/* PROCESO DEL MES */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 text-xs space-y-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="mr-auto">
+            <p className="font-black text-slate-800 text-sm">Proceso de {nombreMes}</p>
+            <p className="text-slate-500">Reversa el mes anterior y contabiliza el acumulado desde enero. Diciembre queda con el año completo.</p>
+          </div>
+          <button type="button" onClick={procesarMes} disabled={isCentralizing || !onProcesarMes || proceso.bloqueos.length > 0} className="px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold disabled:opacity-40">
+            {isCentralizing ? 'Procesando…' : `${proceso.actuales.length ? 'Volver a procesar' : 'Procesar'} ${nombreMes}`}
+          </button>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {Array.from({ length: 12 }, (_, i) => i + 1).map(m => {
+            const ps = procesos.filter(p => p.mes === m && !p.reversaDe);
+            return <button key={m} type="button" onClick={() => setCalculationMonth(m)} title={ps.length ? `Comprobante N° ${ps.map(p => p.v.voucherNumber).join(', ')}` : 'Sin procesar'}
+              className={`px-2.5 py-1 rounded-lg border font-semibold ${m === calculationMonth ? 'ring-2 ring-indigo-400 ' : ''}${ps.length ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-white border-slate-200 text-slate-500'}`}>{nombrePeriodoAF(calculationYear, m).slice(0, 3)}{ps.length ? ' ✓' : ''}</button>;
+          })}
+        </div>
+        {proceso.actuales.length > 0 && (
+          <p className={`font-semibold ${proceso.desactualizado ? 'text-amber-800' : 'text-emerald-700'}`}>
+            Contabilizado en {proceso.actuales.map((p, i) => <React.Fragment key={p.v.id}>{i ? ', ' : ''}<button type="button" className="underline" onClick={() => (onNavigateToVoucher ? onNavigateToVoucher(p.v.id) : onNavigateToLibroDiario?.(p.v.id))}>N° {p.v.voucherNumber}</button></React.Fragment>)}.
+            {proceso.desactualizado ? ' El cálculo cambió después de contabilizar: vuelve a procesar el mes.' : ''}
+          </p>
+        )}
+        {proceso.bloqueos.length > 0 ? (
+          <div data-bloqueos className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800">
+            <p className="font-bold">No se puede procesar {nombreMes}:</p>
+            {proceso.bloqueos.slice(0, 12).map(t => <p key={t}>• {t}</p>)}
+            {proceso.bloqueos.length > 12 && <p>…y {proceso.bloqueos.length - 12} más.</p>}
+          </div>
+        ) : (
+          <table data-plan className="w-full">
+            <thead><tr className="text-left text-slate-600 border-b"><th className="py-1">Comprobantes que se generan</th><th>Fecha</th><th className="text-right">Monto</th></tr></thead>
+            <tbody>{proceso.comprobantes.map(c => <tr key={c.glosa} className="border-b border-slate-100"><td className="py-1">{c.glosa}</td><td className="font-mono">{c.fecha.split('-').reverse().join('/')}</td><td className="text-right font-mono font-bold">{pesosAF(c.total)}</td></tr>)}</tbody>
+          </table>
+        )}
+        {proceso.notas.map(t => <p key={t} className="text-slate-500">{t}</p>)}
+      </div>
+
       {/* CUADRATURA CON LA CONTABILIDAD */}
       {cuadratura.length > 0 && (
         <div className="bg-white rounded-xl border border-slate-200 p-4 text-xs overflow-x-auto">
-          <p className="font-black text-slate-800">Activo fijo contra la contabilidad {calculationYear}</p>
-          <p className="text-[11px] text-slate-500 mb-2">Antes de la depreciación y la corrección monetaria del año.</p>
-          <table className="w-full">
-            <thead><tr className="text-left text-slate-600 border-b"><th className="py-1">Cuenta</th><th className="text-right">Suma de los bienes</th><th className="text-right">Contabilidad</th><th className="text-right">Diferencia</th></tr></thead>
+          <p className="font-black text-slate-800">Auxiliar contra la contabilidad a {nombreMes}</p>
+          <p className="text-[11px] text-slate-500 mb-2">Sin contar los comprobantes del propio proceso. Si una cuenta no cuadra, no se puede procesar.</p>
+          <table data-cuadratura className="w-full">
+            <thead>
+              <tr className="text-left text-slate-600 border-b"><th className="py-1">Cuenta</th><th>Según</th><th className="text-right">Saldo inicial</th><th className="text-right">Aumentos</th><th className="text-right">Disminuciones</th><th className="text-right">Saldo</th><th className="text-right">Diferencia</th></tr>
+            </thead>
             <tbody>
-              {cuadratura.map(x => (
-                <tr key={x.accountId + x.tipo} className="border-b border-slate-100">
-                  <td className="py-1">{x.code} {x.name} <span className="text-slate-400">({x.tipo})</span></td>
-                  <td className="text-right font-mono">{pesosAF(x.bienes)}</td>
-                  <td className="text-right font-mono">{pesosAF(x.contabilidad)}</td>
-                  <td className={`text-right font-mono font-bold ${Math.abs(x.diferencia) <= 5 ? 'text-emerald-700' : 'text-rose-700'}`}>{pesosAF(x.diferencia)}</td>
-                </tr>
-              ))}
-              {(['Activo', 'Dep. acumulada'] as const).map(t => { const fs = cuadratura.filter(x => x.tipo === t); const s = (k: 'bienes' | 'contabilidad' | 'diferencia') => fs.reduce((n, x) => n + x[k], 0); return fs.length > 1 ? (
-                <tr key={t} className="border-t border-slate-300 font-bold text-slate-900"><td className="py-1">Total {t === 'Activo' ? 'activo' : 'depreciación acumulada'}</td><td className="text-right font-mono">{pesosAF(s('bienes'))}</td><td className="text-right font-mono">{pesosAF(s('contabilidad'))}</td><td className="text-right font-mono">{pesosAF(s('diferencia'))}</td></tr>
-              ) : null; })}
+              {cuadratura.map(x => {
+                const mal = Math.abs(x.diferencia) > TOLERANCIA_AF;
+                const celdas = (t: typeof x.auxiliar, o: typeof x.auxiliar) => (['inicial', 'altas', 'bajas', 'saldo'] as const).map(k => <td key={k} className={`text-right font-mono whitespace-nowrap pl-3 ${k === 'saldo' ? 'font-bold ' : ''}${mal && Math.abs(t[k] - o[k]) > TOLERANCIA_AF ? 'text-rose-700' : ''}`}>{pesosAF(t[k])}</td>);
+                return (
+                  <React.Fragment key={x.accountId}>
+                    <tr><td rowSpan={2} className="py-1 border-b border-slate-200 align-top">{x.code} {x.name}</td><td className="text-slate-500">Auxiliar</td>{celdas(x.auxiliar, x.contabilidad)}<td rowSpan={2} className={`text-right font-mono font-bold border-b border-slate-200 pl-3 ${mal ? 'text-rose-700' : 'text-emerald-700'}`}>{pesosAF(x.diferencia)}</td></tr>
+                    <tr className="border-b border-slate-200"><td className="text-slate-500">Contabilidad</td>{celdas(x.contabilidad, x.auxiliar)}</tr>
+                  </React.Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -664,7 +673,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
       <div className="bg-white rounded-xl border border-slate-300 shadow-xs overflow-hidden">
         <div className="p-3 border-b border-slate-200 space-y-2 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="font-black text-slate-800 text-sm mr-auto">Activos por cuenta contable <span className="font-normal text-xs text-slate-500">{hayFiltros ? `${informe.cantidad} de ${assets.length}` : assets.length} activos</span></p>
+            <p className="font-black text-slate-800 text-sm mr-auto">Activos por cuenta contable <span className="font-normal text-xs text-slate-500">{hayFiltros ? `${informe.cantidad} de ${calculatedTable.length}` : calculatedTable.length} activos</span></p>
             <button type="button" onClick={() => setCerrados(informe.grupos.every(g => cerrados[g.id]) ? {} : Object.fromEntries(informe.grupos.map(g => [g.id, true])))} className="px-3 py-1.5 border border-slate-300 rounded-lg font-semibold text-slate-700 hover:bg-slate-50">
               {informe.grupos.length > 0 && informe.grupos.every(g => cerrados[g.id]) ? 'Ver detalle' : 'Ver solo totales'}
             </button>
@@ -691,11 +700,11 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
                 <th className="p-3">Categoría</th>
                 <th className="p-3">Fecha Compra</th>
                 <th className="p-3 text-right">Valor Histórico</th>
-                <th className="p-3 text-right">Dep. financiera ({calculationYear})</th>
+                <th className="p-3 text-right">Dep. financiera (ene a {nombreMes.slice(0, 3)} {calculationYear})</th>
                 <th className="p-3 text-right">Dep. acumulada</th>
                 <th className="p-3 text-right">Valor libros</th>
                 <th className="p-3 text-right">Reajuste CM</th>
-                <th className="p-3 text-right">Dep. tributaria ({calculationYear})</th>
+                <th className="p-3 text-right">Dep. tributaria (ene a {nombreMes.slice(0, 3)} {calculationYear})</th>
                 <th className="p-3 text-right">Valor tributario</th>
                 <th className="p-3 text-center">Acciones</th>
               </tr>
@@ -758,8 +767,16 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
                         <Edit3 className="w-4 h-4" />
                       </button>
                       <button
+                        onClick={() => { const original = assets.find(x => x.id === asset.id); if (original) setBajaDe({ asset: original, fecha: finMes, motivo: '' }); }}
+                        aria-label={`Dar de baja ${asset.code}`} title="Dar de baja (venta, siniestro o desuso)"
+                        className="px-1 text-[10px] font-semibold text-slate-500 hover:text-amber-700 underline"
+                      >
+                        Baja
+                      </button>
+                      <button
+                        title="Eliminar (solo si se ingresó por error)"
                         onClick={async () => {
-                          if (confirm(`¿Eliminar activo ${asset.code}?`)) {
+                          if (confirm(`¿Eliminar ${asset.code} del auxiliar? Úsalo solo si se ingresó por error. Si se vendió o dejó de usarse, dalo de baja.`)) {
                             await deleteDoc(doc(db, 'studies', studyId, 'companies', company.id, 'fixedAssets', asset.id));
                             await fetchAssets();
                           }
@@ -790,6 +807,47 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
           </table>
         </div>
       </div>
+
+      {bajas.length > 0 && (
+        <div className="bg-white rounded-xl border border-slate-200 p-4 text-xs overflow-x-auto">
+          <p className="font-black text-slate-800 mb-2">Bajas de {calculationYear}</p>
+          <table data-bajas className="w-full">
+            <thead><tr className="text-left text-slate-600 border-b"><th className="py-1">Activo</th><th>Fecha</th><th>Motivo</th><th className="text-right">Valor</th><th className="text-right">Dep. acumulada</th><th className="text-right">Valor neto</th><th /></tr></thead>
+            <tbody>{bajas.map(b => { const x = montosBaja(b, b.calculo, criterioLibros, calculationYear); return (
+              <tr key={b.id} className="border-b border-slate-100"><td className="py-1">{b.code} {b.name}</td><td className="font-mono">{b.bajaFecha!.split('-').reverse().join('/')}</td><td>{b.bajaMotivo}</td><td className="text-right font-mono">{pesosAF(x.bruto)}</td><td className="text-right font-mono">{pesosAF(-x.dep)}</td><td className="text-right font-mono">{pesosAF(x.bruto - x.dep)}</td>
+                <td className="text-right"><button type="button" className="font-semibold text-indigo-700 underline" onClick={() => { if (confirm(`¿Deshacer la baja de ${b.code}?`)) guardarBaja(b.id, '', ''); }}>Deshacer</button></td></tr>
+            ); })}</tbody>
+          </table>
+        </div>
+      )}
+
+      {bajaDe && (() => {
+        const calc = todosCalculados.find(x => x.id === bajaDe.asset.id)!; const x = montosBaja(bajaDe.asset, calc.calculo, criterioLibros, calculationYear);
+        const invalida = !bajaDe.fecha || !bajaDe.fecha.startsWith(`${calculationYear}-`) || bajaDe.fecha < String(bajaDe.asset.acquisitionDate).slice(0, 10);
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-5 space-y-3 text-xs">
+              <h3 className="font-bold text-sm text-slate-900">Dar de baja {bajaDe.asset.code} {bajaDe.asset.name}</h3>
+              <label className="block font-semibold text-slate-700">Fecha de baja
+                <input type="date" value={bajaDe.fecha} onChange={e => setBajaDe({ ...bajaDe, fecha: e.target.value })} className="mt-1 w-full border rounded-lg p-2 font-mono" /></label>
+              <label className="block font-semibold text-slate-700">Motivo
+                <select value={bajaDe.motivo} onChange={e => setBajaDe({ ...bajaDe, motivo: e.target.value })} className="mt-1 w-full border rounded-lg p-2 bg-white"><option value="">Elige el motivo…</option>{['VENTA', 'SINIESTRO O ROBO', 'DESUSO O CASTIGO', 'OTRO'].map(m => <option key={m}>{m}</option>)}</select></label>
+              {invalida && <p className="text-rose-700 font-semibold">La fecha debe ser de {calculationYear} y posterior a la compra.</p>}
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+                <p className="font-bold text-slate-800">La contabilidad debe rebajar:</p>
+                <p>Cuenta del activo, al Haber: <strong className="font-mono">{pesosAF(x.bruto)}</strong></p>
+                <p>Depreciación acumulada, al Debe: <strong className="font-mono">{pesosAF(x.dep)}</strong></p>
+                <p>Valor neto, a resultado: <strong className="font-mono">{pesosAF(x.bruto - x.dep)}</strong></p>
+                <p className="text-slate-500">Esta pantalla no contabiliza la baja. Mientras no esté el comprobante, el mes no cuadra y no se puede procesar.</p>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setBajaDe(null)} className="px-4 py-2 border rounded-lg text-slate-700">Cancelar</button>
+                <button type="button" disabled={invalida || !bajaDe.motivo} onClick={() => guardarBaja(bajaDe.asset.id, bajaDe.fecha, bajaDe.motivo)} className="px-4 py-2 bg-indigo-600 text-white font-bold rounded-lg disabled:opacity-40">Dar de baja</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* MODAL NUEVO/EDITAR ACTIVO */}
       {showModal && (

@@ -466,6 +466,12 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 ## 1.81.4 — 26/12/2026
 - Activo fijo: la depreciación acumulada se muestra en negativo (saldo acreedor) en el informe, el Excel, la cuadratura y la carga de planilla.
 
+## 1.82.0 — 27/12/2026
+- Activo fijo: depreciación y corrección monetaria mensuales. Cada mes reversa lo contabilizado del mes anterior y contabiliza el acumulado desde enero; enero no lleva reversa y diciembre queda con el año completo. Todo se graba en una sola operación.
+- No se puede procesar si el auxiliar no cuadra con la contabilidad (saldo inicial, altas y bajas por cuenta), si falta una cuenta o el IPC, o si hay un mes posterior ya procesado.
+- Baja de activos (venta, siniestro, desuso) con los montos que se deben rebajar en la contabilidad. El bien sale del proceso desde el mes de la baja.
+- La corrección monetaria usa el IPC hasta el mes anterior al del proceso.
+
 ---
 
 ## 1.42.2 — 2026-12-05

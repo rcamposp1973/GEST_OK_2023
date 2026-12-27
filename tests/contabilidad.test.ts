@@ -854,7 +854,7 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
   ok('PPE: Pro Pyme no aplica corrección monetaria; 14 A sí', !D.regimenAplicaCM('14_D3_PROPYME_GENERAL') && !D.regimenAplicaCM('14 D8 Pro Pyme Transparente') && D.regimenAplicaCM('14_A_SEMI_INTEGRADO') && D.regimenAplicaCM(undefined));
   ok('PPE: el libro usa la financiera salvo que se elija la tributaria', D.depreciacionContable(a, 'FINANCIERO') === 1714285 && D.depreciacionContable(a, 'TRIBUTARIO') === 1782857);
   const vista = readFileSync('src/components/ActivoFijoView.tsx', 'utf8');
-  ok('PPE: la pantalla contabiliza según el criterio y reemplaza el comprobante del ejercicio', /depreciacionContable\(c, criterioLibros\)/.test(vista) && /onCentralizeVoucher\(voucher as any, anteriores\.map/.test(vista) && !/new Date\(asset\.acquisitionDate\)/.test(vista));
+  ok('PPE: la pantalla procesa por mes según el criterio y no procesa si hay bloqueos', /depreciacionContable\(c, criterioLibros\)/.test(vista) && /onProcesarMes\(proceso\.comprobantes, nombreMes\)/.test(vista) && /proceso\.bloqueos\.length\) return/.test(vista) && !/new Date\(asset\.acquisitionDate\)/.test(vista));
 }
 { // Operaciones: costo de ventas automático (PMP) y aviso de compra
   const K = await import('../src/utils/costoVentas');
@@ -1978,17 +1978,46 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const fila = (id: string, extra: any) => { const activo = { id, code: id, name: id, ...bien(1000000, 200000, 60), ...extra }; return { activo, calculo: D.calcularDepreciacion(activo, op(2025)) }; };
     const f1 = fila('A', { accountAssetId: 'v', accountDepreciationId: 'd', accountExpenseId: 'g', costCenter: 'ADM' }), f2 = fila('B', { accountAssetId: 'm', accountDepreciationId: 'd', accountExpenseId: 'g', costCenter: 'VTA' });
     const cuadraA = (x: any) => x.lineas.reduce((t: number, l: any) => t + l.debit - l.credit, 0) === 0;
-    const dep = F.asientoDepreciacion([f1, f2], accs, 'TRIBUTARIO', 2025);
+    const dep = F.asientoDepreciacion([f1, f2], accs, 'TRIBUTARIO', 'diciembre 2025');
     ok('Activo fijo: la depreciación se separa por cuenta y centro de costo, y cuadra', dep.faltan.length === 0 && dep.lineas.length === 3 && cuadraA(dep) && dep.total === f1.calculo.tributario.ejercicio * 2);
-    ok('Activo fijo: sin cuenta no se adivina (no usa la 4102 HONORARIOS)', (() => { const x = F.asientoDepreciacion([fila('A', { accountAssetId: 'v' })], accs, 'TRIBUTARIO', 2025); return x.faltan.length === 2 && x.lineas.length === 0; })());
-    const cmA = F.asientoCorreccion([f1, f2], accs, 'c', 2025);
+    ok('Activo fijo: sin cuenta no se adivina (no usa la 4102 HONORARIOS)', (() => { const x = F.asientoDepreciacion([fila('A', { accountAssetId: 'v' })], accs, 'TRIBUTARIO', 'diciembre 2025'); return x.faltan.length === 2 && x.lineas.length === 0; })());
+    const cmA = F.asientoCorreccion([f1, f2], accs, 'c', 'diciembre 2025');
     ok('Activo fijo: C.M. separada por cuenta de balance, contra la cuenta de C.M., y cuadra', cmA.faltan.length === 0 && cuadraA(cmA) && cmA.lineas.some(l => l.accountId === 'v' && l.debit === 34000) && cmA.lineas.some(l => l.accountId === 'c' && l.credit === 54400));
     const ap: any = { id: 'x', status: 'Valido', date: '2025-01-01', lines: [{ accountId: 'v', debit: 1000000, credit: 0 }, { accountId: 'm', debit: 900000, credit: 0 }, { accountId: 'd', debit: 0, credit: 400000 }] };
     const cu = F.cuadraturaActivoFijo([f1, f2], accs, [ap, { id: 'y', status: 'Valido', origin: 'ACTIVO_FIJO', date: '2025-12-31', lines: dep.lineas } as any], 2025);
-    ok('Activo fijo: cuadratura por cuenta contra la contabilidad', cu.find(x => x.accountId === 'v')!.diferencia === 0 && cu.find(x => x.accountId === 'm')!.diferencia === 100000 && cu.find(x => x.accountId === 'd')!.diferencia === 0 && cu.find(x => x.accountId === 'd')!.bienes === -400000 && cu.find(x => x.accountId === 'd')!.contabilidad === -400000);
+    ok('Activo fijo: cuadratura por cuenta contra la contabilidad', cu.find(x => x.accountId === 'v')!.diferencia === 0 && cu.find(x => x.accountId === 'm')!.diferencia === 100000 && cu.find(x => x.accountId === 'd')!.diferencia === 0 && cu.find(x => x.accountId === 'd')!.auxiliar.saldo === -400000 && cu.find(x => x.accountId === 'd')!.contabilidad.saldo === -400000);
     const f3 = fila('C', { accountAssetId: 'p', accountDepreciationId: 'd', accountExpenseId: 'g', costCenter: 'ADM' });
     const cu2 = F.cuadraturaActivoFijo([f1, f2, f3], accs, [{ ...ap, lines: [...ap.lines, { accountId: 'p', debit: 672, credit: 0 }, { accountId: 'z', debit: 50, credit: 0 }] }], 2025);
-    ok('Activo fijo: solo cuentan las cuentas marcadas en el plan; una marcada con saldo y sin bienes también aparece', !cu2.some(x => x.accountId === 'p') && cu2.some(x => x.accountId === 'z' && x.diferencia === -50) && F.asientoCorreccion([f3], accs, 'c', 2025).faltan.some(t => t.includes('no está marcada')));
+    ok('Activo fijo: solo cuentan las cuentas marcadas en el plan; una marcada con saldo y sin bienes también aparece', !cu2.some(x => x.accountId === 'p') && cu2.some(x => x.accountId === 'z' && x.diferencia === -50) && F.asientoCorreccion([f3], accs, 'c', 'diciembre 2025').faltan.some(t => t.includes('no está marcada')));
+    // Proceso mensual: enero sin reversa; después reversa el anterior y contabiliza el acumulado; diciembre = año completo
+    const opM = (mes: number) => ({ ...op(2025), mes });
+    const filaM = (mes: number) => [f1, f2].map(x => ({ activo: x.activo, calculo: D.calcularDepreciacion(x.activo, opM(mes)) }));
+    ok('Activo fijo mensual: diciembre es igual al cálculo anual', JSON.stringify(D.calcularDepreciacion(f1.activo, opM(12))) === JSON.stringify(f1.calculo));
+    ok('Activo fijo mensual: IPC hasta el mes anterior al balance (jun 2025 = may 25 / nov 24)', I.factorPorPuntos(2025, 0, I.ipcPuntosOficial, 6) === Math.round(108.12 / 105.83 * 1000) / 1000 && I.factorPorPuntos(2025, 3, I.ipcPuntosOficial, 6) === Math.round(108.12 / 107.16 * 1000) / 1000 && I.factorPorPuntos(2025, 6, I.ipcPuntosOficial, 6) === 1);
+    const libro: any[] = []; let nro = 0; const resumen: string[] = [];
+    for (let mes = 1; mes <= 12; mes++) {
+      const fs = filaM(mes);
+      const pl = F.planProcesoMensual({ vouchers: libro, anio: 2025, mes, depreciacion: F.asientoDepreciacion(fs, accs, 'TRIBUTARIO', 'x'), correccion: F.asientoCorreccion(fs, accs, 'c', 'x') });
+      resumen.push(`${pl.comprobantes.filter(c => c.clase === 'REVERSA').length}/${pl.comprobantes.filter(c => c.clase === 'PROCESO').length}/${pl.bloqueos.length}`);
+      pl.comprobantes.forEach(c => { nro++; libro.push({ id: 'p' + nro, voucherNumber: nro, status: 'Valido', origin: 'ACTIVO_FIJO', date: c.fecha, lines: c.lineas, tipoActivoFijo: c.tipo, reversaDe: c.reversaDe }); });
+    }
+    const saldoDe = (id: string, hasta: string) => libro.filter(v => v.date <= hasta).reduce((t, v) => t + v.lines.reduce((n: number, l: any) => n + (l.accountId === id ? l.debit - l.credit : 0), 0), 0);
+    ok('Activo fijo mensual: enero (C.M. de enero 2025 es 0) sin reversa; de marzo en adelante reversa y contabiliza ambos', resumen[0] === '0/1/0' && resumen[1] === '1/2/0' && resumen.slice(2).every(x => x === '2/2/0'));
+    ok('Activo fijo mensual: el saldo de cada mes es el acumulado y diciembre queda con el año completo', saldoDe('g', '2025-06-30') === filaM(6).reduce((t, x) => t + x.calculo.tributario.ejercicio, 0) && saldoDe('g', '2025-12-31') === dep.total && saldoDe('v', '2025-12-31') === f1.calculo.tributario.cmBruto);
+    const vacio = { lineas: [], total: 0, faltan: [] };
+    ok('Activo fijo mensual: no deja procesar un mes anterior a uno ya procesado', F.planProcesoMensual({ vouchers: libro, anio: 2025, mes: 5, depreciacion: dep, correccion: null }).bloqueos.some(t => t.includes('junio 2025')));
+    const re = F.planProcesoMensual({ vouchers: libro, anio: 2025, mes: 12, depreciacion: dep, correccion: cmA });
+    ok('Activo fijo mensual: reprocesar reemplaza el del mes y no vuelve a reversar', re.comprobantes.length === 2 && re.comprobantes.every(c => c.clase === 'PROCESO' && c.reemplaza.length === 1));
+    ok('Activo fijo mensual: enero del año siguiente no reversa diciembre', F.planProcesoMensual({ vouchers: libro, anio: 2026, mes: 1, depreciacion: vacio, correccion: null }).comprobantes.length === 0);
+    // Altas y bajas del auxiliar contra la contabilidad
+    const alta = { id: 'N', code: 'N', name: 'N', acquisitionDate: '2025-05-10', acquisitionValue: 500000, usefulLifeTributariaMonths: 60, accountAssetId: 'v', accountDepreciationId: 'd', accountExpenseId: 'g', costCenter: 'ADM' };
+    const cuAB = (vs: any[], mes: number, baja?: string) => F.cuadraturaActivoFijo([{ ...f1, activo: { ...f1.activo, bajaFecha: baja } }, f2, { activo: alta, calculo: D.calcularDepreciacion(alta, opM(mes)) }], accs, vs, 2025, mes);
+    const ap2: any = { ...ap, lines: ap.lines.map((l: any) => l.accountId === 'm' ? { ...l, debit: 1000000 } : l) };
+    const compra: any = { id: 'co', status: 'Valido', date: '2025-05-10', lines: [{ accountId: 'v', debit: 500000, credit: 0 }] };
+    const venta: any = { id: 've', status: 'Valido', date: '2025-08-20', lines: [{ accountId: 'v', debit: 0, credit: 1000000 }, { accountId: 'd', debit: 200000, credit: 0 }] };
+    const difs = (x: any[]) => x.map(y => y.diferencia).join(',');
+    ok('Activo fijo: alta sin contabilizar descuadra desde su mes; contabilizada cuadra', difs(cuAB([ap2], 4)) === '0,0,0' && difs(cuAB([ap2], 5)) === '500000,0,0' && difs(cuAB([ap2, compra], 5)) === '0,0,0');
+    ok('Activo fijo: baja en el auxiliar y en los libros cuadra; en uno solo, no', difs(cuAB([ap2, compra, venta], 8, '2025-08-20')) === '0,0,0' && difs(cuAB([ap2, compra], 8, '2025-08-20')) !== '0,0,0' && difs(cuAB([ap2, compra, venta], 8)) !== '0,0,0');
     const lee = F.leerPlanillaActivos([['x'], F.COLUMNAS_AF, ['AF-1', 'Camión', 'VEHICULOS', '31/01/2024', 1000, 200, 48], ['AF-1', 'Otro', 'Muebles y útiles', 45322, '1.500', 2000, 0]], [], 2025);
     ok('Activo fijo: lee la planilla, fechas y montos chilenos, e informa las filas malas', lee.filas.length === 2 && lee.filas[0].errores.length === 0 && lee.filas[0].fecha === '2024-01-31' && lee.filas[0].category === 'VEHICULOS' && lee.filas[1].valor === 1500 && lee.filas[1].category === 'MUEBLES_UTILES' && lee.filas[1].errores.length === 2);
     const conCtas = F.leerPlanillaActivos([[...F.COLUMNAS_AF, ...F.COLUMNAS_CUENTAS_AF], ['AF-1', 'A', 'VEHICULOS', '31/01/2024', 1000, 200, 48, 1201, '1209', '4105 DEPRECIACION', 'ADM', 'X1'], ['AF-2', 'B', 'VEHICULOS', '31/01/2024', 1000, 200, 48, 9999, 1209, 4102002, 'ADM', '']], [], 2025);

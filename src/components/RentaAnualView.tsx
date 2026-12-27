@@ -14,7 +14,7 @@ import { db, auth } from '../lib/firebase';
 import type { Company, ChartOfAccount, Voucher } from '../types';
 import { getNaturaleza } from '../utils/ifrsClassification';
 import {
-  AjusteRenta, AJUSTES_SUGERIDOS, NOMBRE_REGIMEN, TASA_IDPC_SUGERIDA, RegimenRenta, HojaRenta, ResultadoRenta, tasaIdpcSugerida,
+  AjusteRenta, ID_AJUSTE_CPT_AF, AJUSTES_SUGERIDOS, NOMBRE_REGIMEN, TASA_IDPC_SUGERIDA, RegimenRenta, HojaRenta, ResultadoRenta, tasaIdpcSugerida,
   calcularRenta, datosContablesDelAnio, hojaInicial, normalizarRegimen, movimientoCuentaDelAnio, sugerirCuentaPpm, esquemaAnexo2,
 } from '../utils/rentaAnual';
 
@@ -121,11 +121,12 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
     setTimeout(() => setAviso(''), 4000);
   };
   const claveFijados = ajustesFijados ? JSON.stringify(ajustesFijados) : '';
-  const ajustesAuto = useMemo<AjusteRenta[]>(() => (claveFijados ? JSON.parse(claveFijados) : [...(aplicaAF ? propuestaAF.ajustes : []), ...(hoja.excluirAnterior ? [] : propuestaAnterior)]), [claveFijados, aplicaAF, propuestaAF, propuestaAnterior, hoja.excluirAnterior]);
+  const ajustesAuto = useMemo<AjusteRenta[]>(() => (claveFijados ? JSON.parse(claveFijados) : [...(aplicaAF ? propuestaAF.ajustes : []), ...(aplicaAF && propuestaAF.ajusteCPT && hoja.regimen === '14_A_SEMI_INTEGRADO' ? [{ id: ID_AJUSTE_CPT_AF, concepto: 'Activo fijo: de valor en libros a valor tributario', tipo: propuestaAF.ajusteCPT > 0 ? 'AGREGADO' as const : 'DEDUCCION' as const, monto: Math.abs(propuestaAF.ajusteCPT) }] : []), ...(hoja.excluirAnterior ? [] : propuestaAnterior)]), [claveFijados, aplicaAF, propuestaAF, propuestaAnterior, hoja.excluirAnterior, hoja.regimen]);
+  const autoRLI = ajustesAuto.filter(a => a.id !== ID_AJUSTE_CPT_AF), autoCPT = ajustesAuto.find(a => a.id === ID_AJUSTE_CPT_AF);
   const hojaEfectiva = useMemo(() => ({
     ...hoja,
     ajustesAuto,
-    ajustes: [...hoja.ajustes, ...ajustesAuto],
+    ajustes: [...hoja.ajustes, ...ajustesAuto.filter(a => a.id !== ID_AJUSTE_CPT_AF)],
     ...(cmPpm && !hoja.ppmCmManual ? { ppmCm: cmPpm.cmSugerida } : {}),
     ...(ppmDesdeCuenta === null ? {} : { ppmPagados: ppmDesdeCuenta }),
     ...(hoja.capitalManual ? {} : { capitalAportado: datos.capitalSugerido }),
@@ -251,10 +252,10 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
             ? 'Pro Pyme tributa sobre ingresos percibidos y gastos pagados: ajusta lo devengado que no se cobró o no se pagó al 31-12.'
             : 'Agrega lo que la contabilidad rebajó y la ley no acepta; deduce lo que la ley permite y la contabilidad no registró.'}
         </p>
-        {ajustesFijados && ajustesAuto.length > 0 && (
+        {ajustesFijados && autoRLI.length > 0 && (
           <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
             <p className="font-semibold text-slate-900">Ajustes propuestos con que se cerró el año</p>
-            {ajustesAuto.map(a => <Fila key={a.id} label={`${a.tipo === 'AGREGADO' ? 'Agregado' : 'Deducción'}: ${a.concepto}`} value={a.tipo === 'AGREGADO' ? a.monto : -a.monto} />)}
+            {autoRLI.map(a => <Fila key={a.id} label={`${a.tipo === 'AGREGADO' ? 'Agregado' : 'Deducción'}: ${a.concepto}`} value={a.tipo === 'AGREGADO' ? a.monto : -a.monto} />)}
           </div>
         )}
         {!ajustesFijados && propuestaAnterior.length > 0 && (
@@ -439,6 +440,7 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
             <p className="text-sm text-slate-500 mb-2">Activos menos pasivos exigibles a valores tributarios. Ajusta lo que la contabilidad valoriza distinto (activos intangibles, valorizaciones, provisiones).</p>
             <Fila label="Total activos" value={datos.activos} />
             <Fila label="Pasivos exigibles" value={-datos.pasivos} />
+            {autoCPT && <Fila label={autoCPT.concepto} value={autoCPT.tipo === 'AGREGADO' ? autoCPT.monto : -autoCPT.monto} />}
             {hoja.ajustesCpt.map(a => (
               <div key={a.id} className="flex flex-wrap items-center gap-2 py-1">
                 <input value={a.concepto} disabled={soloLectura}

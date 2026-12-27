@@ -489,6 +489,10 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Renta: si falta el año anterior, se piden sus determinaciones (RLI o pérdida, CPT, registros y ajustes temporales) o se marca empresa nueva; sin eso no se cierra el año. La pérdida y las reversas se proponen solas. Gest_Rta parte con el régimen de la empresa.
 - Ventanas: eliminar, anular, reactivar y duplicar comprobante quedan sobre el comprobante. En todo el sistema, la última ventana abierta queda encima.
 
+## 1.84.0 — 27/12/2026
+- Activo fijo: valor razonable (tasación) por activo, al cierre de un mes. El alza va a una cuenta de patrimonio y la baja a una de resultado; el alza repone antes una pérdida previa y la baja consume antes el superávit del bien. Se contabiliza con el proceso del mes, no se reversa y no toca la tributaria.
+- Renta: la pérdida por valor razonable se agrega sola a la RLI. En 14 A, el capital propio lleva solo el activo fijo de valor en libros a valor tributario.
+
 ---
 
 ## 1.42.2 — 2026-12-05

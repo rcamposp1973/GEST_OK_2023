@@ -10888,8 +10888,8 @@ export default function CompanyAccountingDashboard({
             await fetchData();
             return r.map(x => x.voucherNumber);
           }}
-          onGuardarCuentaCM={async (accountId) => {
-            await handleSaveMasterAccountingParams({ ...(rcvParams || {}), correccionMonetariaAccountId: accountId } as any);
+          onGuardarCuenta={async (campo, accountId) => {
+            await handleSaveMasterAccountingParams({ ...(rcvParams || {}), [campo]: accountId } as any);
           }}
           costCenters={costCenters}
           expenseItems={expenseItems}

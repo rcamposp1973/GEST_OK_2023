@@ -2073,6 +2073,37 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
         && AP.propuestaAnioAnterior({ anio: 2027, base: 70, saldos: sa, factor: 1, perdidaManual: false }).length === 0;
     })());
     ok('Año anterior: se pide si no está en el sistema ni en los saldos', AP.faltaAnioAnterior(2026, false, null) && !AP.faltaAnioAnterior(2026, true, null) && !AP.faltaAnioAnterior(2026, false, { anioInicio: 2026, cptInicial: 0, perdidaArrastre: 0 }));
+    // Valor razonable: solo libros, alza a patrimonio y baja a resultado
+    {
+      const b0 = { ...bienVU, id: 'z', code: 'Z', name: 'Z', accountAssetId: 'v', accountDepreciationId: 'd', accountExpenseId: 'g', costCenter: 'ADM', expenseItem: 'X1' } as any;
+      const cal = (vr: any[], anio: number, mes: number, cm = false) => D.calcularDepreciacion({ ...b0, valoresRazonables: vr }, cm ? { ...op(anio), anio, mes } : { anio, mes, ipcPorcentaje: 0, aplicaCM: false });
+      const sube = cal([{ mes: '2026-06', valor: 1800000 }], 2026, 6), dic = cal([{ mes: '2026-06', valor: 1800000 }], 2026, 12);
+      ok('Valor razonable: al cierre del mes el libro queda en la tasación, contra patrimonio', sube.financiero.valorLibros === 1800000 && sube.financiero.ejercicio === 300000 && sube.financiero.ajustesVR[0].superavit === 900000 && sube.financiero.ajustesVR[0].resultado === 0);
+      ok('Valor razonable: después se deprecia el nuevo valor en la vida que queda; la tributaria no cambia', dic.financiero.ejercicio === 300000 + 600000 && dic.financiero.valorLibros === 1200000 && dic.tributario.valorNetoFinal === 600000 && dic.financiero.ajustesVR[0].monto === 900000);
+      const doble = cal([{ mes: '2026-06', valor: 1800000 }, { mes: '2026-12', valor: 200000 }], 2026, 12).financiero.ajustesVR[1];
+      ok('Valor razonable: la baja consume primero el superávit y el resto va a pérdida', doble.monto === -1000000 && doble.superavit === -900000 && doble.resultado === -100000);
+      const repone = cal([{ mes: '2026-06', valor: 500000 }, { mes: '2027-01', valor: 900000 }], 2027, 1).financiero;
+      ok('Valor razonable: el alza repone primero la pérdida de un año anterior', repone.ajustesVR.length === 1 && repone.ajustesVR[0].resultado === 400000 && repone.ajustesVR[0].monto > 400000 && repone.valorLibros === 900000);
+      const conCM = cal([{ mes: '2025-06', valor: 1800000 }], 2025, 12, true);
+      ok('Valor razonable: con C.M. cuadran el bruto, la depreciación y el neto', (() => { const x = D.calcularDepreciacion({ ...b0, aperturaAnio: 2024, valoresRazonables: [{ mes: '2025-06', valor: 1800000 }] }, op(2025)).financiero; return conCM !== null && x.valorizacion > 0 && x.valorLibros === x.brutoInicial + x.cmBruto + x.valorizacion - x.depAcumuladaInicial - x.cmDepAcumulada - x.ejercicio; })());
+      const ctas2 = [...accs, { id: 's', code: '2301', name: 'SUPERAVIT', type: 'Patrimonio' }, { id: 'p', code: '4201', name: 'PERDIDA VR', type: 'Gasto' }] as any[];
+      const fila = (vr: any[], mes: number, extra: any = {}) => { const act = { ...b0, valoresRazonables: vr, ...extra }; return { activo: act, calculo: D.calcularDepreciacion(act, { anio: 2026, mes, ipcPorcentaje: 0, aplicaCM: false }) }; };
+      const vr1 = [{ mes: '2026-06', valor: 1800000 }], vr2 = [{ mes: '2026-06', valor: 500000 }];
+      const as = (f: any, m: number, c: any = { superavit: 's', deterioro: 'p' }) => F.asientoValorRazonable([f], ctas2, c, 2026, m);
+      const a1 = as(fila(vr1, 12), 6), a2 = as(fila(vr2, 12), 6);
+      const saldo = (x: any, id: string) => x.lineas.filter((l: any) => l.accountId === id).reduce((t: number, l: any) => t + l.debit - l.credit, 0);
+      ok('Valor razonable: el asiento cuadra, usa las cuentas elegidas y avisa si faltan', saldo(a1, 'v') === 900000 && saldo(a1, 's') === -900000 && saldo(a2, 'v') === -400000 && saldo(a2, 'p') === 400000 && as(fila(vr1, 12), 6, {}).faltan.length === 1);
+      const plan = (vs: any[], mes: number, vr: any[], deshacer = false) => { const f = fila(vr, mes); return F.planProcesoMensual({ vouchers: vs, anio: 2026, mes, depreciacion: F.asientoDepreciacion([f], ctas2, 'x'), correccion: null, valorRazonable: m => as(f, m), deshacer }); };
+      const p1 = plan([], 7, vr1), post = p1.comprobantes.map((c, i) => ({ id: `q${i}`, status: 'Valido', origin: 'ACTIVO_FIJO', tipoActivoFijo: c.tipo, date: c.fecha, lines: c.lineas })) as any[];
+      ok('Valor razonable: se contabiliza una vez, no se reversa y se rehace solo si cambia', p1.comprobantes.filter(c => c.tipo === 'VALOR_RAZONABLE').length === 1 && !plan(post, 8, vr1).comprobantes.some(c => c.tipo === 'VALOR_RAZONABLE') && plan(post, 8, vr2).comprobantes.find(c => c.tipo === 'VALOR_RAZONABLE')!.reemplaza.length === 1 && plan(post, 8, []).anular.length === 1);
+      const pd = plan([], 12, vr2), libroD = pd.comprobantes.map((c, i) => ({ id: `r${i}`, status: 'Valido', origin: 'ACTIVO_FIJO', tipoActivoFijo: c.tipo, date: c.fecha, lines: c.lineas })) as any[];
+      const fd = fila(vr2, 12), rl = F.propuestaRLI([fd], libroD, 2026);
+      ok('Valor razonable: la pérdida se agrega a la RLI y el CPT vuelve a valor tributario', rl.lista && rl.ajustes.find(x => x.id === 'af-vr')!.monto === 400000 && rl.ajustes.find(x => x.id === 'af-vr')!.tipo === 'AGREGADO' && rl.ajusteCPT === fd.calculo.tributario.valorNetoFinal - fd.calculo.financiero.valorLibros && rl.neto === rl.ajusteCPT && !F.propuestaRLI([fd], libroD.filter(v => v.tipoActivoFijo !== 'VALOR_RAZONABLE'), 2026).lista);
+      const up = fila(vr1, 12), rs = F.propuestaRLI([up], plan([], 12, vr1).comprobantes.map((c, i) => ({ id: `t${i}`, status: 'Valido', origin: 'ACTIVO_FIJO', tipoActivoFijo: c.tipo, date: c.fecha, lines: c.lineas })) as any[], 2026);
+      ok('Valor razonable: el superávit no pasa por la RLI, solo su mayor depreciación', !rs.ajustes.some(x => x.id === 'af-vr') && rs.neto === 300000 && rs.ajusteCPT === -600000);
+      const bajaF = fila(vr1, 12, { bajaFecha: '2026-09-15' }), q = F.cuadraturaActivoFijo([bajaF], ctas2, [], 2026, 12).find(x => x.accountId === 'v')!;
+      ok('Valor razonable: la baja rebaja también el ajuste del año', q.auxiliar.bajas === -2100000);
+    }
     const lee = F.leerPlanillaActivos([['x'], F.COLUMNAS_AF, ['AF-1', 'Camión', 'VEHICULOS', '31/01/2024', 1000, 200, 48], ['AF-1', 'Otro', 'Muebles y útiles', 45322, '1.500', 2000, 0]], [], 2025);
     ok('Activo fijo: lee la planilla, fechas y montos chilenos, e informa las filas malas', lee.filas.length === 2 && lee.filas[0].errores.length === 0 && lee.filas[0].fecha === '2024-01-31' && lee.filas[0].category === 'VEHICULOS' && lee.filas[1].valor === 1500 && lee.filas[1].category === 'MUEBLES_UTILES' && lee.filas[1].errores.length === 2);
     const conCtas = F.leerPlanillaActivos([[...F.COLUMNAS_AF, ...F.COLUMNAS_CUENTAS_AF], ['AF-1', 'A', 'VEHICULOS', '31/01/2024', 1000, 200, 48, 1201, '1209', '4105 DEPRECIACION', 'ADM', 'X1'], ['AF-2', 'B', 'VEHICULOS', '31/01/2024', 1000, 200, 48, 9999, 1209, 4102002, 'ADM', '']], [], 2025);

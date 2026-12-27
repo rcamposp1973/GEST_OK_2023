@@ -17,6 +17,10 @@ export type MetodoTributario = 'LINEAL' | 'ACELERADA_UN_TERCIO' | 'INSTANTANEA_P
 /** Mirada de un informe. A los libros va siempre la financiera. */
 export type CriterioLibros = 'FINANCIERO' | 'TRIBUTARIO';
 
+export interface ValorRazonable { mes: string; valor: number; meses?: number }
+/** Ajuste a valor razonable de un mes. Con signo: superávit va a patrimonio y resultado a pérdida (−) o recuperación (+). */
+export interface AjusteValorRazonable { mes: number; monto: number; superavit: number; resultado: number }
+
 export interface ActivoDepreciable {
   category?: string;
   acquisitionDate: string;
@@ -39,6 +43,8 @@ export interface ActivoDepreciable {
   aperturaMesesRestantesTrib?: number;
   /** Cambios de la vida útil financiera: desde ese mes (AAAA-MM) quedan esos meses. Rigen hacia adelante y no tocan la tributaria. */
   cambiosVidaFinanciera?: { desde: string; meses: number }[];
+  /** Valor razonable en libros al cierre de un mes (AAAA-MM), con la vida útil que queda si cambia. No toca la tributaria. */
+  valoresRazonables?: ValorRazonable[];
 }
 
 export interface OpcionesDepreciacion {
@@ -99,6 +105,9 @@ export interface MiradaTributaria {
   vidaInicial: number;
   vidaTranscurrida: number;
   vidaSaldo: number;
+  /** Ajustes a valor razonable del ejercicio (solo libros), y su suma. */
+  ajustesVR: AjusteValorRazonable[];
+  valorizacion: number;
 }
 
 export interface CalculoDepreciacion {
@@ -148,40 +157,67 @@ export function regimenAplicaCM(regimen?: string): boolean {
   return !/D3|D8|PRO\s*_?PYME/i.test(String(regimen || ''));
 }
 
-interface Partida { valor: number; dep: number; restantes: number; desde: number; mesCompra: number | null; residual: number; noDepreciable: boolean; cambios?: { desde: string; meses: number }[] }
+interface Partida { valor: number; dep: number; restantes: number; desde: number; mesCompra: number | null; residual: number; noDepreciable: boolean; cambios?: { desde: string; meses: number }[]; razonables?: ValorRazonable[] }
 
 /** Recorre los años desde `desde` hasta op.anio, reajustando por separado el bien y su depreciación acumulada. */
 function recorrer(p: Partida, op: OpcionesDepreciacion): MiradaTributaria {
   const mes = op.mes ?? 12;
   let bruto = p.valor, dep = p.dep, rest = p.restantes;
-  let r: MiradaTributaria = { vidaMeses: p.restantes, valorNetoInicial: 0, reajuste: 0, valorNetoActualizado: 0, ejercicio: 0, valorNetoFinal: 0, brutoInicial: 0, depAcumuladaInicial: 0, cmBruto: 0, cmDepAcumulada: 0, vidaInicial: p.noDepreciable ? 0 : p.restantes, vidaTranscurrida: 0, vidaSaldo: p.noDepreciable ? 0 : p.restantes };
+  let superavit = 0, perdida = 0; // acumulados por valor razonable
+  const periodo = (t: string) => ({ a: Number(t.slice(0, 4)), m: Number(t.slice(5, 7)) });
+  let r: MiradaTributaria = { vidaMeses: p.restantes, valorNetoInicial: 0, reajuste: 0, valorNetoActualizado: 0, ejercicio: 0, valorNetoFinal: 0, brutoInicial: 0, depAcumuladaInicial: 0, cmBruto: 0, cmDepAcumulada: 0, vidaInicial: p.noDepreciable ? 0 : p.restantes, vidaTranscurrida: 0, vidaSaldo: p.noDepreciable ? 0 : p.restantes, ajustesVR: [], valorizacion: 0 };
   for (let y = p.desde; y <= op.anio; y++) {
     const m = y === op.anio ? mes : 12;
     const compra = y === p.desde ? p.mesCompra : null;
-    const uso = compra !== null ? m - compra + 1 : m;
-    if (uso <= 0) break; // comprado después del mes del proceso
+    if (compra !== null && m < compra) break; // comprado después del mes del proceso
     const neto = bruto - dep;
-    const exacto = op.ipcMensual ? factorCM(y, compra, op.ipcMensual, op.ipcPuntos, m) : null;
-    const fraccion = compra !== null ? Math.max(0, m - compra) / m : 1;
-    // Agotada la vida útil no se corrige ni se deprecia más
-    const f = !op.aplicaCM || neto <= 1 || (rest <= 0 && !p.noDepreciable) ? 1 : exacto !== null ? exacto : y === op.anio ? 1 + ((Number(op.ipcPorcentaje) || 0) / 100) * fraccion : 1;
-    const cmBruto = Math.round(bruto * (f - 1)), cmDep = Math.round(dep * (f - 1));
-    const actualizado = neto + cmBruto - cmDep;
-    const piso = Math.min(actualizado, Math.max(1, p.residual)); // al terminar queda en $1 (o en su valor residual)
-    // Por tramos: cada cambio de vida útil parte desde lo que quedaba por depreciar en ese mes
-    let ejercicio = 0, vida = rest, mesActual = compra ?? 1, transcurridos = 0;
-    const tramo = (n: number) => {
-      if (p.noDepreciable || vida <= 0 || n <= 0) return;
-      const queda = actualizado - ejercicio;
-      ejercicio += vida <= n ? Math.max(0, queda - piso) : Math.round((Math.max(0, queda - p.residual) / vida) * n);
-      transcurridos += Math.min(vida, n); vida = Math.max(0, vida - n);
+    // Del 1 de enero (o la compra) al cierre del mes `hasta`, con los ajustes a valor razonable ya determinados
+    const calcular = (hasta: number, vr: { mes: number; monto: number; meses?: number }[]) => {
+      const exacto = op.ipcMensual ? factorCM(y, compra, op.ipcMensual, op.ipcPuntos, hasta) : null;
+      const manual = y === op.anio ? ((Number(op.ipcPorcentaje) || 0) / 100) * (hasta / m) : 0;
+      // Agotada la vida útil no se corrige ni se deprecia más
+      const f = !op.aplicaCM || neto <= 1 || (rest <= 0 && !p.noDepreciable) ? 1 : exacto ?? 1 + manual * (compra !== null ? Math.max(0, hasta - compra) / hasta : 1);
+      let cmBruto = Math.round(bruto * (f - 1)); const cmDep = Math.round(dep * (f - 1));
+      let ejercicio = 0, vida = rest, mesActual = compra ?? 1, transcurridos = 0, base = neto + cmBruto - cmDep;
+      // Por tramos: cada cambio de vida útil o de valor parte desde lo que quedaba por depreciar en ese mes
+      const tramo = (n: number) => {
+        if (p.noDepreciable || vida <= 0 || n <= 0) return;
+        const queda = base - ejercicio, piso = Math.min(queda, Math.max(1, p.residual)); // al terminar queda en $1 (o en su valor residual)
+        ejercicio += vida <= n ? Math.max(0, queda - piso) : Math.round((Math.max(0, queda - p.residual) / vida) * n);
+        transcurridos += Math.min(vida, n); vida = Math.max(0, vida - n);
+      };
+      const hitos = [
+        ...vr.map(v => ({ desde: v.mes + 1, orden: 0, aplicar: () => {
+          // El ajuste se corrige desde el mes siguiente, como una compra de ese mes
+          const g = !op.aplicaCM ? 1 : (op.ipcMensual ? factorCM(y, v.mes, op.ipcMensual, op.ipcPuntos, hasta) : null) ?? 1 + manual * ((hasta - v.mes) / hasta);
+          const cm = Math.round(v.monto * (g - 1));
+          base += v.monto + cm; cmBruto += cm;
+          if (v.meses && !p.noDepreciable) vida = v.meses;
+        } })),
+        ...(p.cambios || []).map(c => ({ ...periodo(c.desde), meses: entero(c.meses) })).filter(c => c.a === y && c.m >= mesActual && c.m <= hasta).map(c => ({ desde: c.m, orden: 1, aplicar: () => { vida = Math.max(0, c.meses); } })),
+      ].sort((a, b) => a.desde - b.desde || a.orden - b.orden);
+      hitos.forEach(h => { tramo(h.desde - mesActual); mesActual = h.desde; h.aplicar(); });
+      tramo(hasta - mesActual + 1);
+      return { cmBruto, cmDep, ejercicio, vida, transcurridos, final: base - ejercicio };
     };
-    (p.cambios || []).map(c => ({ a: Number(c.desde.slice(0, 4)), m: Number(c.desde.slice(5, 7)), meses: c.meses }))
-      .filter(c => c.a === y && c.m >= mesActual && c.m <= m).sort((a, b) => a.m - b.m)
-      .forEach(c => { tramo(c.m - mesActual); vida = Math.max(0, entero(c.meses)); mesActual = c.m; });
-    tramo(m - mesActual + 1);
-    r = { vidaMeses: p.restantes, valorNetoInicial: neto, reajuste: cmBruto - cmDep, valorNetoActualizado: actualizado, ejercicio, valorNetoFinal: actualizado - ejercicio, brutoInicial: bruto, depAcumuladaInicial: dep, cmBruto, cmDepAcumulada: cmDep, vidaInicial: p.noDepreciable ? 0 : rest, vidaTranscurrida: transcurridos, vidaSaldo: p.noDepreciable ? 0 : vida };
-    bruto += cmBruto; dep += cmDep + ejercicio; rest = vida;
+    const ajustes: (AjusteValorRazonable & { meses?: number })[] = [];
+    (p.razonables || []).map(v => ({ ...periodo(v.mes), valor: Math.max(0, entero(v.valor)), meses: entero(v.meses) || undefined }))
+      .filter(v => v.a === y && v.m >= (compra ?? 1) && v.m <= m).sort((a, b) => a.m - b.m)
+      .forEach(v => {
+        const monto = v.valor - calcular(v.m, ajustes).final;
+        // El alza primero repone la pérdida que el bien tuvo antes; la baja primero consume su superávit (NIC 16, 39 y 40)
+        const resultado = monto > 0 ? Math.min(monto, perdida) : -Math.max(0, -monto - superavit);
+        perdida -= resultado; superavit += monto - resultado;
+        ajustes.push({ mes: v.m, monto, superavit: monto - resultado, resultado, meses: v.meses });
+      });
+    const c = calcular(m, ajustes), valorizacion = ajustes.reduce((t, x) => t + x.monto, 0), actualizado = neto + c.cmBruto - c.cmDep;
+    r = {
+      vidaMeses: p.restantes, valorNetoInicial: neto, reajuste: c.cmBruto - c.cmDep, valorNetoActualizado: actualizado, ejercicio: c.ejercicio, valorNetoFinal: c.final,
+      brutoInicial: bruto, depAcumuladaInicial: dep, cmBruto: c.cmBruto, cmDepAcumulada: c.cmDep,
+      vidaInicial: p.noDepreciable ? 0 : rest, vidaTranscurrida: c.transcurridos, vidaSaldo: p.noDepreciable ? 0 : c.vida,
+      ajustesVR: ajustes.map(({ mes: k, monto, superavit: su, resultado }) => ({ mes: k, monto, superavit: su, resultado })), valorizacion,
+    };
+    bruto += c.cmBruto + valorizacion; dep += c.cmDep + c.ejercicio; rest = c.vida;
   }
   return r;
 }
@@ -201,14 +237,14 @@ export function calcularDepreciacion(a: ActivoDepreciable, op: OpcionesDepreciac
     previos = Math.max(0, (op.anio - desde - 1) * 12);
     enAnio = op.anio > desde ? Math.min(op.mes ?? 12, Math.max(0, restantes - previos)) : 0;
     const base = { valor, desde: desde + 1, mesCompra: null, noDepreciable };
-    const cierre = (valor: number, d: number, r: number): MiradaTributaria => ({ vidaMeses: r, valorNetoInicial: valor - d, reajuste: 0, valorNetoActualizado: valor - d, ejercicio: 0, valorNetoFinal: valor - d, brutoInicial: valor, depAcumuladaInicial: d, cmBruto: 0, cmDepAcumulada: 0, vidaInicial: r, vidaTranscurrida: 0, vidaSaldo: r });
-    f = op.anio === desde ? cierre(valor, dep, restantes) : recorrer({ ...base, dep, restantes, residual, cambios: a.cambiosVidaFinanciera }, op);
+    const cierre = (valor: number, d: number, r: number): MiradaTributaria => ({ vidaMeses: r, valorNetoInicial: valor - d, reajuste: 0, valorNetoActualizado: valor - d, ejercicio: 0, valorNetoFinal: valor - d, brutoInicial: valor, depAcumuladaInicial: d, cmBruto: 0, cmDepAcumulada: 0, vidaInicial: r, vidaTranscurrida: 0, vidaSaldo: r, ajustesVR: [], valorizacion: 0 });
+    f = op.anio === desde ? cierre(valor, dep, restantes) : recorrer({ ...base, dep, restantes, residual, cambios: a.cambiosVidaFinanciera, razonables: a.valoresRazonables }, op);
     t = op.anio === desde ? cierre(valorT, depT, restT) : recorrer({ ...base, valor: valorT, dep: depT, restantes: restT, residual: 0 }, op);
   } else {
     ({ previos, enAnio } = mesesDeUso(a.acquisitionDate, op.anio, op.mes ?? 12));
     const am = anioMes(a.acquisitionDate);
     const base = { valor: Math.max(0, entero(a.acquisitionValue)), dep: 0, desde: am ? am.anio : op.anio + 1, mesCompra: am ? am.mes : null, noDepreciable };
-    f = recorrer({ ...base, restantes: Math.max(1, entero(a.usefulLifeIFRSMonths) || 60), residual: Math.min(base.valor, residual), cambios: a.cambiosVidaFinanciera }, op);
+    f = recorrer({ ...base, restantes: Math.max(1, entero(a.usefulLifeIFRSMonths) || 60), residual: Math.min(base.valor, residual), cambios: a.cambiosVidaFinanciera, razonables: a.valoresRazonables }, op);
     t = recorrer({ ...base, restantes: vidaTributariaMeses(a), residual: 0 }, op);
   }
   const financiero: MiradaFinanciera = { ...f, acumuladaInicial: f.depAcumuladaInicial, acumuladaFinal: f.depAcumuladaInicial + f.cmDepAcumulada + f.ejercicio, valorLibros: f.valorNetoFinal };

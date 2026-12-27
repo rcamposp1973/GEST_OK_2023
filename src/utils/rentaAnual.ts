@@ -124,6 +124,9 @@ export function datosContablesDelAnio(vouchers: VoucherMin[], accounts: CuentaMi
   };
 }
 
+/** Ajuste automático que no es de la RLI: lleva el activo fijo de libros a valor tributario en el capital propio (14 A). */
+export const ID_AJUSTE_CPT_AF = 'af-cpt';
+
 export interface HojaRenta {
   regimen: RegimenRenta;
   tasaIdpc: number;
@@ -185,7 +188,8 @@ export function calcularRenta(datos: DatosContablesAnio, hoja: HojaRenta): Resul
   const perdidaAnterior = (hoja.ajustesAuto || []).filter(a => a.id === 'ant-perdida').reduce((s, a) => s + a.monto, 0);
   let cpt: number;
   if (hoja.regimen === '14_A_SEMI_INTEGRADO') {
-    cpt = datos.activos - datos.pasivos + hoja.ajustesCpt.reduce((s, a) => s + (Number(a.monto) || 0), 0);
+    cpt = datos.activos - datos.pasivos + hoja.ajustesCpt.reduce((s, a) => s + (Number(a.monto) || 0), 0)
+      + (hoja.ajustesAuto || []).filter(a => a.id === ID_AJUSTE_CPT_AF).reduce((s, a) => s + (a.tipo === 'AGREGADO' ? a.monto : -a.monto), 0);
   } else {
     // CPT simplificado: capital aportado ± aumentos/disminuciones + utilidades tributarias + resultado tributario del año − retiros
     cpt = (Number(hoja.capitalAportado) || 0) + (Number(hoja.aumentosCapital) || 0) - (Number(hoja.disminucionesCapital) || 0)

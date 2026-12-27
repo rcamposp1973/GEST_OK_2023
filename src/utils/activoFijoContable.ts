@@ -90,6 +90,30 @@ export function asientoCorreccion(filas: ActivoCalculado[], accounts: ChartOfAcc
   return cerrar(ls, faltan);
 }
 
+/** Ajustes a valor razonable vigentes del bien en el ejercicio: los de fecha anterior a su baja. */
+export const ajustesVRde = ({ activo: a, calculo }: ActivoCalculado, anio: number) => calculo.financiero.ajustesVR.filter(x => !a.bajaFecha || finDeMes(anio, x.mes) < a.bajaFecha);
+/**
+ * Ajuste a valor razonable de un mes, contra la cuenta del bien. El alza va a superávit (patrimonio), salvo la parte que
+ * repone una pérdida anterior; la baja va a pérdida, salvo la parte que cubre su superávit. No se reversa.
+ */
+export function asientoValorRazonable(filas: ActivoCalculado[], accounts: ChartOfAccount[], cuentas: { superavit?: string; deterioro?: string }, anio: number, mes: number): Asiento {
+  const cta = (id?: string) => accounts.find(a => a.id === id);
+  const faltan = new Set<string>(); const ls: VoucherLine[] = []; const g = `Ajuste a valor razonable activo fijo ${nombrePeriodoAF(anio, mes)}`;
+  const lado = (acc: ChartOfAccount, monto: number, a: ActivoContable) => ls.push(linea(acc, monto > 0 ? monto : 0, monto < 0 ? -monto : 0, g, a));
+  filas.forEach(f => ajustesVRde(f, anio).filter(x => x.mes === mes && x.monto).forEach(x => {
+    const a = f.activo, bien = cta(a.accountAssetId), sup = cta(cuentas.superavit), det = cta(cuentas.deterioro);
+    if (!bien) faltan.add(falta(a, 'la cuenta de balance del activo')); else if (!esCuentaActivoFijo(bien)) faltan.add(noMarcada(a, bien));
+    if (x.superavit && !sup) faltan.add('Falta elegir la cuenta de superávit por valor razonable');
+    if (x.resultado && !det) faltan.add('Falta elegir la cuenta de pérdida por valor razonable');
+    if (x.resultado && det?.requiereCentroCosto && !a.costCenter) faltan.add(falta(a, 'el centro de costo'));
+    if (x.resultado && det?.requiereItemGasto && !a.expenseItem) faltan.add(falta(a, 'el ítem de gasto'));
+    if (bien) lado(bien, x.monto, a);
+    if (sup && x.superavit) lado(sup, -x.superavit, a);
+    if (det && x.resultado) lado(det, -x.resultado, a);
+  }));
+  return cerrar(ls, [...faltan]);
+}
+
 export const esCorreccionAF = (v: Voucher) => (v as any).tipoActivoFijo === 'CORRECCION_MONETARIA';
 
 // ── Proceso mensual ────────────────────────────────────────────────────────────────────────────────────────────
@@ -100,11 +124,14 @@ export const finDeMes = (anio: number, mes: number) => new Date(Date.UTC(anio, m
 /** ¿El bien está en el auxiliar al cierre del mes? (comprado hasta ese día y sin baja hasta ese día) */
 export const estaVigente = (a: { acquisitionDate?: string; bajaFecha?: string }, fin: string) => String(a.acquisitionDate || '').slice(0, 10) <= fin && !(a.bajaFecha && a.bajaFecha <= fin);
 
-export type TipoProcesoAF = 'DEPRECIACION' | 'CORRECCION_MONETARIA';
+export type TipoProcesoAF = 'DEPRECIACION' | 'CORRECCION_MONETARIA' | 'VALOR_RAZONABLE';
 export interface ProcesoAF { v: Voucher; tipo: TipoProcesoAF; mes: number; reversaDe?: string }
-/** Comprobantes vigentes del proceso de activo fijo en el año (los anulados no cuentan). */
+const esValorRazonable = (v: Voucher) => (v as any).tipoActivoFijo === 'VALOR_RAZONABLE';
+/** Comprobantes vigentes de ajuste a valor razonable del año. */
+export const valorRazonableDelAnio = (vouchers: Voucher[], anio: number) => vouchers.filter(v => v.origin === 'ACTIVO_FIJO' && esValorRazonable(v) && v.status !== 'Anulado' && String(v.date || '').startsWith(`${anio}-`));
+/** Comprobantes vigentes del proceso acumulado (depreciación, C.M. y sus reversas) en el año; los anulados no cuentan. */
 export function procesosDelAnio(vouchers: Voucher[], anio: number): ProcesoAF[] {
-  return vouchers.filter(v => v.origin === 'ACTIVO_FIJO' && v.status !== 'Anulado' && String(v.date || '').startsWith(`${anio}-`))
+  return vouchers.filter(v => v.origin === 'ACTIVO_FIJO' && !esValorRazonable(v) && v.status !== 'Anulado' && String(v.date || '').startsWith(`${anio}-`))
     .map(v => ({ v, tipo: esCorreccionAF(v) ? 'CORRECCION_MONETARIA' as const : 'DEPRECIACION' as const, mes: Number(v.date.slice(5, 7)), reversaDe: (v as any).reversaDe }));
 }
 
@@ -116,7 +143,7 @@ export interface ComprobanteProceso { clave: string; clase: 'REVERSA' | 'PROCESO
  * sin reversa. Reprocesar reemplaza el comprobante del mes y su reversa en el mes siguiente; si ya no existen, los crea.
  * Con `deshacer` se quita el proceso del mes. `anular` son comprobantes que sobran y no tienen reemplazo directo.
  */
-export function planProcesoMensual(o: { vouchers: Voucher[]; anio: number; mes: number; depreciacion: Asiento; correccion: Asiento | null; deshacer?: boolean }): { comprobantes: ComprobanteProceso[]; anular: string[]; bloqueos: string[]; notas: string[] } {
+export function planProcesoMensual(o: { vouchers: Voucher[]; anio: number; mes: number; depreciacion: Asiento; correccion: Asiento | null; valorRazonable?: (mes: number) => Asiento; deshacer?: boolean }): { comprobantes: ComprobanteProceso[]; anular: string[]; bloqueos: string[]; notas: string[] } {
   const { anio, mes } = o; const nombre = nombrePeriodoAF(anio, mes).toUpperCase();
   const ps = procesosDelAnio(o.vouchers, anio);
   const bloqueos: string[] = [], notas: string[] = [], anular: string[] = [];
@@ -146,11 +173,23 @@ export function planProcesoMensual(o: { vouchers: Voucher[]; anio: number; mes: 
     });
     anular.push(...reversas.filter(r => !usadas.has(r.v.id)).map(r => r.v.id));
   });
-  const comprobantes = [...previas, ...proceso, ...siguientes];
+  // Valor razonable: un comprobante por mes con ajuste, sin reversa. Se ponen al día los meses hasta el que se procesa
+  const vr: ComprobanteProceso[] = [], hechos = valorRazonableDelAnio(o.vouchers, anio);
+  const firma = (ls: VoucherLine[]) => ls.map(l => [l.accountId, Number(l.debit) || 0, Number(l.credit) || 0, l.costCenter || '', l.expenseItem || ''].join('|')).sort().join(';');
+  for (let k = 1; k <= mes; k++) {
+    const suyos = hechos.filter(v => Number(v.date.slice(5, 7)) === k);
+    if (o.deshacer) { if (k === mes) anular.push(...suyos.map(v => v.id)); continue; }
+    const asiento = o.valorRazonable?.(k);
+    if (!asiento) continue;
+    if (!asiento.lineas.length) { anular.push(...suyos.map(v => v.id)); continue; }
+    if (suyos.length === 1 && firma(suyos[0].lines || []) === firma(asiento.lineas)) continue;
+    vr.push({ clave: `valor-razonable-${k}`, clase: 'PROCESO', tipo: 'VALOR_RAZONABLE', fecha: finDeMes(anio, k), glosa: `AJUSTE A VALOR RAZONABLE ACTIVO FIJO ${nombrePeriodoAF(anio, k).toUpperCase()}`, lineas: asiento.lineas, total: asiento.total, reemplaza: suyos.map(v => v.id) });
+  }
+  const comprobantes = [...previas, ...proceso, ...vr, ...siguientes];
   if (!o.deshacer) {
     if (mes > 1 && !ps.some(p => p.mes === mes - 1 && !p.reversaDe)) notas.push(`No hay proceso de ${nombrePeriodoAF(anio, mes - 1)}${previas.length ? '; se reversa el último contabilizado' : ', así que no hay nada que reversar'}.`);
     if (siguientes.length) notas.push(`También se rehace la reversa en ${[...new Set(siguientes.map(c => nombrePeriodoAF(anio, Number(c.fecha.slice(5, 7)))))].join(', ')}.`);
-    if (!proceso.length) bloqueos.push('No hay depreciación ni corrección monetaria que contabilizar en este mes.');
+    if (!proceso.length && !vr.length) bloqueos.push('No hay depreciación ni corrección monetaria que contabilizar en este mes.');
   }
   return { comprobantes, anular, bloqueos, notas };
 }
@@ -188,7 +227,8 @@ export function cuadraturaActivoFijo(filas: ActivoCalculado[], accounts: ChartOf
     const x = m.get(acc.id) || { acc, tipo, aux: cero() };
     x.aux[campo] += monto; m.set(acc.id, x);
   };
-  filas.forEach(({ activo: a, calculo: c }) => {
+  filas.forEach(fila => {
+    const { activo: a, calculo: c } = fila;
     const compra = String(a.acquisitionDate || '').slice(0, 10), baja = a.bajaFecha || '';
     if (compra > fin || (baja && baja < inicio)) return;
     const delAnio = compra >= inicio && !(Number(a.aperturaAnio) > 0);
@@ -197,7 +237,7 @@ export function cuadraturaActivoFijo(filas: ActivoCalculado[], accounts: ChartOf
     const dep = delAnio ? 0 : c.financiero.depAcumuladaInicial;
     sumar(a.accountAssetId, 'Activo', delAnio ? 'altas' : 'inicial', bruto);
     sumar(a.accountDepreciationId, 'Dep. acumulada', 'inicial', -dep);
-    if (baja && baja <= fin) { sumar(a.accountAssetId, 'Activo', 'bajas', -bruto); sumar(a.accountDepreciationId, 'Dep. acumulada', 'altas', dep); }
+    if (baja && baja <= fin) { sumar(a.accountAssetId, 'Activo', 'bajas', -bruto - ajustesVRde(fila, anio).reduce((t, x) => t + x.monto, 0)); sumar(a.accountDepreciationId, 'Dep. acumulada', 'altas', dep); }
   });
   accounts.filter(esCuentaActivoFijo).forEach(acc => {
     const t = libros.get(acc.id);
@@ -212,7 +252,7 @@ export function cuadraturaActivoFijo(filas: ActivoCalculado[], accounts: ChartOf
 
 // ── Ajuste a la RLI ────────────────────────────────────────────────────────────────────────────────────────────
 
-export interface PropuestaRLI { ajustes: AjusteRenta[]; neto: number; contabilizado: number; calculado: number; lista: boolean; motivo: string }
+export interface PropuestaRLI { ajustes: AjusteRenta[]; neto: number; /** Lo que falta (o sobra) para llevar el activo fijo de libros a valor tributario en el CPT. */ ajusteCPT: number; contabilizado: number; calculado: number; lista: boolean; motivo: string }
 /**
  * Ajuste a la RLI que propone el activo fijo: agrega lo que los libros llevaron a resultado y deduce lo tributario.
  * `filas` son TODOS los bienes calculados al año completo. Solo está lista cuando diciembre está procesado y lo
@@ -225,18 +265,26 @@ export function propuestaRLI(filas: ActivoCalculado[], vouchers: Voucher[], anio
   const financiera = suma(vig, c => c.financiero.ejercicio), tributaria = suma(vig, c => c.tributario.ejercicio);
   const cm = suma(vig, c => c.tributario.reajuste - c.financiero.reajuste);
   const bajas = filas.filter(f => f.activo.bajaFecha && f.activo.bajaFecha >= inicio && f.activo.bajaFecha <= fin && (String(f.activo.acquisitionDate).slice(0, 10) < inicio || Number(f.activo.aperturaAnio) > 0));
-  const costo = suma(bajas, c => (c.financiero.brutoInicial - c.financiero.depAcumuladaInicial) - (c.tributario.brutoInicial - c.tributario.depAcumuladaInicial));
+  const vrDe = (f: ActivoCalculado, k: 'monto' | 'resultado') => ajustesVRde(f, anio).reduce((t, x) => t + x[k], 0);
+  const resultadoVR = filas.reduce((t, f) => t + vrDe(f, 'resultado'), 0);
+  const costo = bajas.reduce((t, f) => t + vrDe(f, 'monto'), 0) + suma(bajas, c => (c.financiero.brutoInicial - c.financiero.depAcumuladaInicial) - (c.tributario.brutoInicial - c.tributario.depAcumuladaInicial));
   const ajustes: AjusteRenta[] = [];
   const poner = (id: string, concepto: string, monto: number) => { if (monto) ajustes.push({ id: `af-${id}`, concepto, tipo: monto > 0 ? 'AGREGADO' : 'DEDUCCION', monto: Math.abs(monto) }); };
   poner('fin', 'Depreciación financiera (activo fijo)', financiera);
   poner('trib', 'Depreciación tributaria (activo fijo)', -tributaria);
   poner('cm', 'Diferencia de corrección monetaria del activo fijo', cm);
+  poner('vr', resultadoVR < 0 ? 'Pérdida por valor razonable del activo fijo' : 'Recuperación por valor razonable del activo fijo', -resultadoVR);
   poner('baja', 'Diferencia de costo de activos dados de baja', costo);
   const dep = procesosDelAnio(vouchers, anio).filter(p => p.tipo === 'DEPRECIACION');
   const contabilizado = dep.reduce((t, p) => t + (p.reversaDe ? -1 : 1) * (p.v.lines || []).reduce((n, l) => n + (Number(l.debit) || 0), 0), 0);
+  // El valor razonable contabilizado en las cuentas de los bienes debe ser el calculado
+  const ctas = new Set(filas.map(f => f.activo.accountAssetId));
+  const vrLibros = valorRazonableDelAnio(vouchers, anio).reduce((t, v) => t + (v.lines || []).reduce((n, l) => n + (ctas.has(l.accountId) ? (Number(l.debit) || 0) - (Number(l.credit) || 0) : 0), 0), 0);
+  const vrAlDia = vrLibros === filas.reduce((t, f) => t + vrDe(f, 'monto'), 0);
+  const ajusteCPT = suma(vig, c => c.tributario.valorNetoFinal - c.financiero.valorLibros);
   const diciembre = dep.some(p => p.mes === 12 && !p.reversaDe);
-  const motivo = !ajustes.length ? '' : !diciembre && financiera ? `Falta procesar diciembre ${anio} en Activo Fijo.` : contabilizado !== financiera ? 'Lo contabilizado no coincide con el cálculo actual: vuelve a procesar diciembre en Activo Fijo.' : '';
-  return { ajustes, neto: financiera - tributaria + cm + costo, contabilizado, calculado: financiera, lista: ajustes.length > 0 && !motivo, motivo };
+  const motivo = !ajustes.length && !ajusteCPT ? '' : !diciembre && financiera ? `Falta procesar diciembre ${anio} en Activo Fijo.` : contabilizado !== financiera || !vrAlDia ? 'Lo contabilizado no coincide con el cálculo actual: vuelve a procesar diciembre en Activo Fijo.' : '';
+  return { ajustes, neto: financiera - tributaria + cm - resultadoVR + costo, ajusteCPT, contabilizado, calculado: financiera, lista: (ajustes.length > 0 || ajusteCPT !== 0) && !motivo, motivo };
 }
 
 // ── Movimientos del mes en las cuentas de activo fijo ──────────────────────────────────────────────────────────

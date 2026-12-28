@@ -249,3 +249,10 @@ export function crearPdfDte(d: DteLeido, o: OpcionesPdfDte = {}): jsPDF {
   }
   return doc;
 }
+
+/** Archivo XML de un DTE en ISO-8859-1 real, como lo declara su encabezado y lo exige el SII (un Blob de texto saldría en UTF-8 y dañaría tildes y ñ). */
+export function archivoXmlDte(xml: string): Blob {
+  const t = `<?xml version="1.0" encoding="ISO-8859-1"?>\n${xml}`, bytes: number[] = [];
+  for (const c of t) { const n = c.codePointAt(0)!; if (n <= 0xff) bytes.push(n); else for (const d of `&#${n};`) bytes.push(d.charCodeAt(0)); }
+  return new Blob([new Uint8Array(bytes)], { type: 'application/xml' });
+}

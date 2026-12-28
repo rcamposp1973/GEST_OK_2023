@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { collection, getDocs, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { siiXml } from '../servicios/sii';
-import { leerDte, NOMBRE_DTE } from '../utils/dteRepresentacion';
+import { leerDte, NOMBRE_DTE, archivoXmlDte } from '../utils/dteRepresentacion';
 import { pdfDeDte } from './DteEmitidosView';
 import { formatoCL } from './ui/NumeroCL';
 
@@ -90,7 +90,7 @@ export default function HistoricoDteView({ studyId, companyId, unidadSii }: { st
   const ver = (g: DteGuardado) => { if (viendo) URL.revokeObjectURL(viendo.url); setViendo({ g, url: URL.createObjectURL(pdfDeDte(g as any, unidadSii).output('blob')) }); };
   const bajarXml = (g: DteGuardado) => {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([`<?xml version="1.0" encoding="ISO-8859-1"?>\n${g.xml}`], { type: 'application/xml' }));
+    a.href = URL.createObjectURL(archivoXmlDte(g.xml));
     a.download = `DTE_${g.tipo}_${g.folio}.xml`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
   const monedasTexto = (mm: Record<string, number>) => Object.entries(mm).map(([mon, v]) => `${mon} ${dos(v)}`).join(' · ');

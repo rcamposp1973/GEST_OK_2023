@@ -75,6 +75,8 @@ import { validarNaturalezaParametros } from '../utils/validarParametros';
 import { puedeUsarAgente, AGENTE_FASE_PILOTO } from '../utils/agenteAcceso';
 import { crearComprobante, reversarLineas, type ContextoContable } from '../utils/capaContable';
 import { nuevoPmp } from '../utils/costoVentas';
+import { abrirDocumento } from '../utils/visorDocumentos';
+import { archivoXmlDte, NOMBRE_DTE } from '../utils/dteRepresentacion';
 import { nuevoIdAsiento, registrarAsiento, registrarAsientos, actualizarAsiento, anularAsiento, anularAsientos, reactivarAsiento, eliminarAsientos, exigirPeriodosAbiertos } from '../servicios/finanzas';
 import { asegurarEnMaestro } from '../servicios/maestroRut';
 import MaestroRutPanel from './MaestroRutPanel';
@@ -4270,21 +4272,22 @@ export default function CompanyAccountingDashboard({
     const cuerpo = limpio.slice(0, -1);
     const tipo = String(docItem.tipoDoc);
     const folio = String(docItem.folio).replace(/[^0-9]/g, '');
-    const ventana = window.open('', '_blank');
     try {
       const snap = await getDoc(doc(db, 'studies', studyId, 'companies', company.id, 'dteXml', `${cuerpo}_${tipo}_${folio}`));
       if (!snap.exists()) {
-        ventana?.close();
         const lado = docItem.tipoRegistro === 'Venta' ? 'Documentos emitidos (XML)' : 'Documentos recibidos (XML)';
         alert(`Este documento aún no tiene su XML en Gest_OK.\n\nSi lo emitió el facturador gratuito del SII: abre "${lado}" en el RCV del mes de emisión (${String(docItem.fechaEmision || '').slice(0, 7)}) y pulsa "Descargar desde el SII".\nSi viene de otro facturador: cárgalo con "Cargar XML de facturador". Luego vuelve a pulsar "Ver".`);
         return;
       }
       const g = { id: snap.id, ...(snap.data() as any) };
-      const url = URL.createObjectURL(pdfDeDte(g, (company as any).siiUnidadOperativa).output('blob'));
-      if (ventana) ventana.location.href = url; else window.open(url, '_blank');
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      const venta = docItem.tipoRegistro === 'Venta';
+      abrirDocumento({
+        id: `dte_${company.id}_${snap.id}`, titulo: `${NOMBRE_DTE[tipo] || `Documento ${tipo}`} N° ${folio}`, detalle: (venta ? docItem.razonSocialReceptor : docItem.razonSocialEmisor) || '',
+        pestana: `N° ${folio} ${(venta ? docItem.razonSocialReceptor : docItem.razonSocialEmisor) || ''}`.trim(),
+        nombreArchivo: `DTE_${venta ? '' : `${cuerpo}_`}${tipo}_${folio}.pdf`, archivo: pdfDeDte(g, (company as any).siiUnidadOperativa).output('blob'),
+        descargas: g.xml ? [{ texto: 'XML', nombre: `DTE_${venta ? '' : `${cuerpo}_`}${tipo}_${folio}.xml`, archivo: archivoXmlDte(g.xml) }] : undefined,
+      });
     } catch (e: any) {
-      ventana?.close();
       alert('No se pudo abrir el documento: ' + (e?.message || e));
     }
   };

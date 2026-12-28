@@ -499,6 +499,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 ## 1.84.2 — 27/12/2026
 - Ventanas: ninguna se sale de la pantalla. Si el contenido es más alto, se desplaza por dentro y la cabecera con su botón Cerrar queda siempre visible. Vale para todo el sistema.
 
+## 1.85.0 — 27/12/2026
+- Documentos: "Ver" en el RCV y los respaldos previsionales se abren dentro del sistema, en una ventana flotante que se mueve, agranda, minimiza y maximiza. No bloquea el módulo, admite varios documentos en pestañas y sigue abierta al cambiar de módulo.
+
 ---
 
 ## 1.42.2 — 2026-12-05

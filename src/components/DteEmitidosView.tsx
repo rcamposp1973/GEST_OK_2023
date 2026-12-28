@@ -3,7 +3,7 @@ import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import bwipjs from 'bwip-js/browser';
 import { db } from '../lib/firebase';
 import { siiXml } from '../servicios/sii';
-import { leerDte, crearPdfDte, textoTimbre, NOMBRE_DTE } from '../utils/dteRepresentacion';
+import { leerDte, crearPdfDte, textoTimbre, NOMBRE_DTE, archivoXmlDte } from '../utils/dteRepresentacion';
 
 interface DteGuardado { id: string; tipo: string; folio: string; fecha: string; rutEmisor?: string; razonEmisor?: string; rutReceptor: string; razonReceptor: string; total: number; xml: string; nroResol?: string; fchResol?: string; lado?: 'EMITIDO' | 'RECIBIDO' }
 
@@ -57,7 +57,7 @@ export default function DteEmitidosView({ studyId, companyId, periodo, unidadSii
   const bajarPdf = (g: DteGuardado, cedible = false) => pdfDeDte(g, unidadSii, cedible).save(nombreArchivo(g, 'pdf'));
   const bajarXml = (g: DteGuardado) => {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([`<?xml version="1.0" encoding="ISO-8859-1"?>\n${g.xml}`], { type: 'application/xml' }));
+    a.href = URL.createObjectURL(archivoXmlDte(g.xml));
     a.download = nombreArchivo(g, 'xml'); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
   // Nacionales en pesos; exportaciones aparte, en su moneda y con su equivalente en pesos cuando el XML lo trae (nunca se suman dólares como pesos)

@@ -1,3 +1,4 @@
+import { abrirDocumento } from './visorDocumentos';
 import { collection, doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 
@@ -32,7 +33,6 @@ export async function abrirRespaldo(studyId: string, companyId: string, id: stri
   const bin = atob(d.datosBase64 || '');
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const url = URL.createObjectURL(new Blob([bytes], { type: d.tipo || 'application/octet-stream' }));
-  window.open(url, '_blank');
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  const nombre = String(d.nombre || 'Respaldo');
+  abrirDocumento({ id: `respaldo_${companyId}_${id}`, titulo: nombre, nombreArchivo: nombre, archivo: new Blob([bytes], { type: d.tipo || 'application/octet-stream' }) });
 }

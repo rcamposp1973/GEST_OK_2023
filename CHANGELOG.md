@@ -496,6 +496,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 ## 1.84.1 — 27/12/2026
 - Activo fijo: al dar de baja un bien con superávit por valor razonable, el proceso del mes propone pasar ese saldo a resultados acumulados. Si se deshace la baja o el mes, el traspaso se anula.
 
+## 1.84.2 — 27/12/2026
+- Ventanas: ninguna se sale de la pantalla. Si el contenido es más alto, se desplaza por dentro y la cabecera con su botón Cerrar queda siempre visible. Vale para todo el sistema.
+
 ---
 
 ## 1.42.2 — 2026-12-05

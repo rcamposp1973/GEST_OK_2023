@@ -294,7 +294,7 @@ export const CentralizacionesContablesView: React.FC<CentralizacionesContablesVi
     const existingVoucher = vouchers.find(v =>
       v.type === 'Traspaso' &&
       v.status !== 'Anulado' &&
-      (v.origin === 'ACTIVO_FIJO' ? (!['CORRECCION_MONETARIA', 'VALOR_RAZONABLE'].includes((v as any).tipoActivoFijo) && !(v as any).reversaDe) : ((v.gloss || '').toLowerCase().includes('depreciación') || (v.gloss || '').toLowerCase().includes('activo fijo'))) &&
+      (v.origin === 'ACTIVO_FIJO' ? (!['CORRECCION_MONETARIA', 'VALOR_RAZONABLE', 'TRASPASO_SUPERAVIT'].includes((v as any).tipoActivoFijo) && !(v as any).reversaDe) : ((v.gloss || '').toLowerCase().includes('depreciación') || (v.gloss || '').toLowerCase().includes('activo fijo'))) &&
       ((v.period === selectedPeriod) || (v.date && v.date.startsWith(selectedPeriod)))
     );
 

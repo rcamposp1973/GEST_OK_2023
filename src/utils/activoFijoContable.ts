@@ -114,6 +114,23 @@ export function asientoValorRazonable(filas: ActivoCalculado[], accounts: ChartO
   return cerrar(ls, [...faltan]);
 }
 
+/** Superávit que le queda al bien al darse de baja en el ejercicio (0 si sigue vigente). */
+export const superavitAlBaja = (f: ActivoCalculado, anio: number) => (f.activo.bajaFecha?.startsWith(`${anio}-`) ? f.calculo.financiero.superavitInicial + ajustesVRde(f, anio).reduce((t, x) => t + x.superavit, 0) : 0);
+/** Bajas del mes: el superávit de cada bien pasa a resultados acumulados, dentro del patrimonio y sin pasar por resultado (NIC 16, 41). */
+export function asientoTraspasoSuperavit(filas: ActivoCalculado[], accounts: ChartOfAccount[], cuentas: { superavit?: string; acumulados?: string }, anio: number, mes: number): Asiento {
+  const cta = (id?: string) => accounts.find(a => a.id === id);
+  const sup = cta(cuentas.superavit), acu = cta(cuentas.acumulados), faltan = new Set<string>(), ls: VoucherLine[] = [];
+  filas.filter(f => Number(String(f.activo.bajaFecha || '').slice(5, 7)) === mes).forEach(f => {
+    const monto = superavitAlBaja(f, anio);
+    if (monto <= 0) return;
+    if (!sup) faltan.add('Falta elegir la cuenta de superávit por valor razonable');
+    if (!acu) faltan.add('Falta elegir la cuenta de resultados acumulados');
+    const g = `Superávit de ${f.activo.code} ${f.activo.name} dado de baja`;
+    if (sup && acu) ls.push(linea(sup, monto, 0, g, f.activo), linea(acu, 0, monto, g, f.activo));
+  });
+  return cerrar(ls, [...faltan]);
+}
+
 export const esCorreccionAF = (v: Voucher) => (v as any).tipoActivoFijo === 'CORRECCION_MONETARIA';
 
 // ── Proceso mensual ────────────────────────────────────────────────────────────────────────────────────────────
@@ -124,10 +141,11 @@ export const finDeMes = (anio: number, mes: number) => new Date(Date.UTC(anio, m
 /** ¿El bien está en el auxiliar al cierre del mes? (comprado hasta ese día y sin baja hasta ese día) */
 export const estaVigente = (a: { acquisitionDate?: string; bajaFecha?: string }, fin: string) => String(a.acquisitionDate || '').slice(0, 10) <= fin && !(a.bajaFecha && a.bajaFecha <= fin);
 
-export type TipoProcesoAF = 'DEPRECIACION' | 'CORRECCION_MONETARIA' | 'VALOR_RAZONABLE';
+export type TipoProcesoAF = 'DEPRECIACION' | 'CORRECCION_MONETARIA' | 'VALOR_RAZONABLE' | 'TRASPASO_SUPERAVIT';
 export interface ProcesoAF { v: Voucher; tipo: TipoProcesoAF; mes: number; reversaDe?: string }
-const esValorRazonable = (v: Voucher) => (v as any).tipoActivoFijo === 'VALOR_RAZONABLE';
-/** Comprobantes vigentes de ajuste a valor razonable del año. */
+const TIPOS_SIN_REVERSA: TipoProcesoAF[] = ['VALOR_RAZONABLE', 'TRASPASO_SUPERAVIT'];
+const esValorRazonable = (v: Voucher) => TIPOS_SIN_REVERSA.includes((v as any).tipoActivoFijo);
+/** Comprobantes vigentes de valor razonable del año: ajustes y traspasos de superávit por bajas. */
 export const valorRazonableDelAnio = (vouchers: Voucher[], anio: number) => vouchers.filter(v => v.origin === 'ACTIVO_FIJO' && esValorRazonable(v) && v.status !== 'Anulado' && String(v.date || '').startsWith(`${anio}-`));
 /** Comprobantes vigentes del proceso acumulado (depreciación, C.M. y sus reversas) en el año; los anulados no cuentan. */
 export function procesosDelAnio(vouchers: Voucher[], anio: number): ProcesoAF[] {
@@ -143,7 +161,7 @@ export interface ComprobanteProceso { clave: string; clase: 'REVERSA' | 'PROCESO
  * sin reversa. Reprocesar reemplaza el comprobante del mes y su reversa en el mes siguiente; si ya no existen, los crea.
  * Con `deshacer` se quita el proceso del mes. `anular` son comprobantes que sobran y no tienen reemplazo directo.
  */
-export function planProcesoMensual(o: { vouchers: Voucher[]; anio: number; mes: number; depreciacion: Asiento; correccion: Asiento | null; valorRazonable?: (mes: number) => Asiento; deshacer?: boolean }): { comprobantes: ComprobanteProceso[]; anular: string[]; bloqueos: string[]; notas: string[] } {
+export function planProcesoMensual(o: { vouchers: Voucher[]; anio: number; mes: number; depreciacion: Asiento; correccion: Asiento | null; valorRazonable?: (mes: number) => Asiento; traspasoSuperavit?: (mes: number) => Asiento; deshacer?: boolean }): { comprobantes: ComprobanteProceso[]; anular: string[]; bloqueos: string[]; notas: string[] } {
   const { anio, mes } = o; const nombre = nombrePeriodoAF(anio, mes).toUpperCase();
   const ps = procesosDelAnio(o.vouchers, anio);
   const bloqueos: string[] = [], notas: string[] = [], anular: string[] = [];
@@ -176,15 +194,17 @@ export function planProcesoMensual(o: { vouchers: Voucher[]; anio: number; mes: 
   // Valor razonable: un comprobante por mes con ajuste, sin reversa. Se ponen al día los meses hasta el que se procesa
   const vr: ComprobanteProceso[] = [], hechos = valorRazonableDelAnio(o.vouchers, anio);
   const firma = (ls: VoucherLine[]) => ls.map(l => [l.accountId, Number(l.debit) || 0, Number(l.credit) || 0, l.costCenter || '', l.expenseItem || ''].join('|')).sort().join(';');
-  for (let k = 1; k <= mes; k++) {
-    const suyos = hechos.filter(v => Number(v.date.slice(5, 7)) === k);
-    if (o.deshacer) { if (k === mes) anular.push(...suyos.map(v => v.id)); continue; }
-    const asiento = o.valorRazonable?.(k);
-    if (!asiento) continue;
-    if (!asiento.lineas.length) { anular.push(...suyos.map(v => v.id)); continue; }
-    if (suyos.length === 1 && firma(suyos[0].lines || []) === firma(asiento.lineas)) continue;
-    vr.push({ clave: `valor-razonable-${k}`, clase: 'PROCESO', tipo: 'VALOR_RAZONABLE', fecha: finDeMes(anio, k), glosa: `AJUSTE A VALOR RAZONABLE ACTIVO FIJO ${nombrePeriodoAF(anio, k).toUpperCase()}`, lineas: asiento.lineas, total: asiento.total, reemplaza: suyos.map(v => v.id) });
-  }
+  ([['VALOR_RAZONABLE', o.valorRazonable, 'AJUSTE A VALOR RAZONABLE ACTIVO FIJO'], ['TRASPASO_SUPERAVIT', o.traspasoSuperavit, 'TRASPASO DE SUPERAVIT POR BAJAS DE ACTIVO FIJO']] as [TipoProcesoAF, ((m: number) => Asiento) | undefined, string][]).forEach(([tipo, asientoDe, texto]) => {
+    for (let k = 1; k <= mes; k++) {
+      const suyos = hechos.filter(v => (v as any).tipoActivoFijo === tipo && Number(v.date.slice(5, 7)) === k);
+      if (o.deshacer) { if (k === mes) anular.push(...suyos.map(v => v.id)); continue; }
+      const asiento = asientoDe?.(k);
+      if (!asiento) continue;
+      if (!asiento.lineas.length) { anular.push(...suyos.map(v => v.id)); continue; }
+      if (suyos.length === 1 && firma(suyos[0].lines || []) === firma(asiento.lineas)) continue;
+      vr.push({ clave: `${tipo}-${k}`, clase: 'PROCESO', tipo, fecha: finDeMes(anio, k), glosa: `${texto} ${nombrePeriodoAF(anio, k).toUpperCase()}`, lineas: asiento.lineas, total: asiento.total, reemplaza: suyos.map(v => v.id) });
+    }
+  });
   const comprobantes = [...previas, ...proceso, ...vr, ...siguientes];
   if (!o.deshacer) {
     if (mes > 1 && !ps.some(p => p.mes === mes - 1 && !p.reversaDe)) notas.push(`No hay proceso de ${nombrePeriodoAF(anio, mes - 1)}${previas.length ? '; se reversa el último contabilizado' : ', así que no hay nada que reversar'}.`);

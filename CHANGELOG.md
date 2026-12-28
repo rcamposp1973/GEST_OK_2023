@@ -493,6 +493,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Activo fijo: valor razonable (tasación) por activo, al cierre de un mes. El alza va a una cuenta de patrimonio y la baja a una de resultado; el alza repone antes una pérdida previa y la baja consume antes el superávit del bien. Se contabiliza con el proceso del mes, no se reversa y no toca la tributaria.
 - Renta: la pérdida por valor razonable se agrega sola a la RLI. En 14 A, el capital propio lleva solo el activo fijo de valor en libros a valor tributario.
 
+## 1.84.1 — 27/12/2026
+- Activo fijo: al dar de baja un bien con superávit por valor razonable, el proceso del mes propone pasar ese saldo a resultados acumulados. Si se deshace la baja o el mes, el traspaso se anula.
+
 ---
 
 ## 1.42.2 — 2026-12-05

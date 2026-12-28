@@ -2102,6 +2102,16 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
       const up = fila(vr1, 12), rs = F.propuestaRLI([up], plan([], 12, vr1).comprobantes.map((c, i) => ({ id: `t${i}`, status: 'Valido', origin: 'ACTIVO_FIJO', tipoActivoFijo: c.tipo, date: c.fecha, lines: c.lineas })) as any[], 2026);
       ok('Valor razonable: el superávit no pasa por la RLI, solo su mayor depreciación', !rs.ajustes.some(x => x.id === 'af-vr') && rs.neto === 300000 && rs.ajusteCPT === -600000);
       const bajaF = fila(vr1, 12, { bajaFecha: '2026-09-15' }), q = F.cuadraturaActivoFijo([bajaF], ctas2, [], 2026, 12).find(x => x.accountId === 'v')!;
+      {
+        const c3 = [...ctas2, { id: 'ra', code: '2302', name: 'RESULTADOS ACUMULADOS', type: 'Patrimonio' }] as any[], cu = { superavit: 's', acumulados: 'ra' };
+        const t9 = F.asientoTraspasoSuperavit([bajaF], c3, cu, 2026, 9), otro = F.asientoTraspasoSuperavit([bajaF], c3, cu, 2026, 8);
+        ok('Baja: el superávit del bien pasa a resultados acumulados en el mes de la baja', t9.total === 900000 && saldo(t9, 's') === 900000 && saldo(t9, 'ra') === -900000 && !otro.lineas.length && F.asientoTraspasoSuperavit([up], c3, cu, 2026, 9).lineas.length === 0 && F.asientoTraspasoSuperavit([bajaF], c3, { superavit: 's' }, 2026, 9).faltan.length === 1);
+        const sig = { ...b0, valoresRazonables: vr1, bajaFecha: '2027-03-10' }, f27 = { activo: sig, calculo: D.calcularDepreciacion(sig, { anio: 2027, mes: 3, ipcPorcentaje: 0, aplicaCM: false }) };
+        ok('Baja: arrastra el superávit de años anteriores; sin superávit no propone nada', F.asientoTraspasoSuperavit([f27], c3, cu, 2027, 3).total === 900000 && F.asientoTraspasoSuperavit([fila(vr2, 12, { bajaFecha: '2026-09-15' })], c3, cu, 2026, 9).lineas.length === 0);
+        const nada = F.asientoDepreciacion([], c3, ''), px = (vs: any[], f: any, deshacer = false) => F.planProcesoMensual({ vouchers: vs, anio: 2026, mes: 9, depreciacion: nada, correccion: null, traspasoSuperavit: m => F.asientoTraspasoSuperavit([f], c3, cu, 2026, m), deshacer });
+        const q1 = px([], bajaF), ya = q1.comprobantes.map(c => ({ id: 'ts', status: 'Valido', origin: 'ACTIVO_FIJO', tipoActivoFijo: c.tipo, date: c.fecha, lines: c.lineas })) as any[];
+        ok('Baja: el traspaso se contabiliza una vez y se anula si se deshace la baja o el mes', q1.comprobantes.length === 1 && q1.comprobantes[0].fecha === '2026-09-30' && px(ya, bajaF).comprobantes.length === 0 && px(ya, up).anular[0] === 'ts' && px(ya, bajaF, true).anular[0] === 'ts');
+      }
       ok('Valor razonable: la baja rebaja también el ajuste del año', q.auxiliar.bajas === -2100000);
     }
     const lee = F.leerPlanillaActivos([['x'], F.COLUMNAS_AF, ['AF-1', 'Camión', 'VEHICULOS', '31/01/2024', 1000, 200, 48], ['AF-1', 'Otro', 'Muebles y útiles', 45322, '1.500', 2000, 0]], [], 2025);

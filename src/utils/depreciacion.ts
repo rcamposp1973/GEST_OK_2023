@@ -107,6 +107,8 @@ export interface MiradaTributaria {
   vidaSaldo: number;
   /** Ajustes a valor razonable del ejercicio (solo libros), y su suma. */
   ajustesVR: AjusteValorRazonable[];
+  /** Superávit por valor razonable del bien al empezar el ejercicio. */
+  superavitInicial: number;
   valorizacion: number;
 }
 
@@ -165,7 +167,7 @@ function recorrer(p: Partida, op: OpcionesDepreciacion): MiradaTributaria {
   let bruto = p.valor, dep = p.dep, rest = p.restantes;
   let superavit = 0, perdida = 0; // acumulados por valor razonable
   const periodo = (t: string) => ({ a: Number(t.slice(0, 4)), m: Number(t.slice(5, 7)) });
-  let r: MiradaTributaria = { vidaMeses: p.restantes, valorNetoInicial: 0, reajuste: 0, valorNetoActualizado: 0, ejercicio: 0, valorNetoFinal: 0, brutoInicial: 0, depAcumuladaInicial: 0, cmBruto: 0, cmDepAcumulada: 0, vidaInicial: p.noDepreciable ? 0 : p.restantes, vidaTranscurrida: 0, vidaSaldo: p.noDepreciable ? 0 : p.restantes, ajustesVR: [], valorizacion: 0 };
+  let r: MiradaTributaria = { vidaMeses: p.restantes, valorNetoInicial: 0, reajuste: 0, valorNetoActualizado: 0, ejercicio: 0, valorNetoFinal: 0, brutoInicial: 0, depAcumuladaInicial: 0, cmBruto: 0, cmDepAcumulada: 0, vidaInicial: p.noDepreciable ? 0 : p.restantes, vidaTranscurrida: 0, vidaSaldo: p.noDepreciable ? 0 : p.restantes, ajustesVR: [], superavitInicial: 0, valorizacion: 0 };
   for (let y = p.desde; y <= op.anio; y++) {
     const m = y === op.anio ? mes : 12;
     const compra = y === p.desde ? p.mesCompra : null;
@@ -200,6 +202,7 @@ function recorrer(p: Partida, op: OpcionesDepreciacion): MiradaTributaria {
       tramo(hasta - mesActual + 1);
       return { cmBruto, cmDep, ejercicio, vida, transcurridos, final: base - ejercicio };
     };
+    const superavitInicial = superavit;
     const ajustes: (AjusteValorRazonable & { meses?: number })[] = [];
     (p.razonables || []).map(v => ({ ...periodo(v.mes), valor: Math.max(0, entero(v.valor)), meses: entero(v.meses) || undefined }))
       .filter(v => v.a === y && v.m >= (compra ?? 1) && v.m <= m).sort((a, b) => a.m - b.m)
@@ -215,7 +218,7 @@ function recorrer(p: Partida, op: OpcionesDepreciacion): MiradaTributaria {
       vidaMeses: p.restantes, valorNetoInicial: neto, reajuste: c.cmBruto - c.cmDep, valorNetoActualizado: actualizado, ejercicio: c.ejercicio, valorNetoFinal: c.final,
       brutoInicial: bruto, depAcumuladaInicial: dep, cmBruto: c.cmBruto, cmDepAcumulada: c.cmDep,
       vidaInicial: p.noDepreciable ? 0 : rest, vidaTranscurrida: c.transcurridos, vidaSaldo: p.noDepreciable ? 0 : c.vida,
-      ajustesVR: ajustes.map(({ mes: k, monto, superavit: su, resultado }) => ({ mes: k, monto, superavit: su, resultado })), valorizacion,
+      ajustesVR: ajustes.map(({ mes: k, monto, superavit: su, resultado }) => ({ mes: k, monto, superavit: su, resultado })), superavitInicial, valorizacion,
     };
     bruto += c.cmBruto + valorizacion; dep += c.cmDep + c.ejercicio; rest = c.vida;
   }
@@ -237,7 +240,7 @@ export function calcularDepreciacion(a: ActivoDepreciable, op: OpcionesDepreciac
     previos = Math.max(0, (op.anio - desde - 1) * 12);
     enAnio = op.anio > desde ? Math.min(op.mes ?? 12, Math.max(0, restantes - previos)) : 0;
     const base = { valor, desde: desde + 1, mesCompra: null, noDepreciable };
-    const cierre = (valor: number, d: number, r: number): MiradaTributaria => ({ vidaMeses: r, valorNetoInicial: valor - d, reajuste: 0, valorNetoActualizado: valor - d, ejercicio: 0, valorNetoFinal: valor - d, brutoInicial: valor, depAcumuladaInicial: d, cmBruto: 0, cmDepAcumulada: 0, vidaInicial: r, vidaTranscurrida: 0, vidaSaldo: r, ajustesVR: [], valorizacion: 0 });
+    const cierre = (valor: number, d: number, r: number): MiradaTributaria => ({ vidaMeses: r, valorNetoInicial: valor - d, reajuste: 0, valorNetoActualizado: valor - d, ejercicio: 0, valorNetoFinal: valor - d, brutoInicial: valor, depAcumuladaInicial: d, cmBruto: 0, cmDepAcumulada: 0, vidaInicial: r, vidaTranscurrida: 0, vidaSaldo: r, ajustesVR: [], superavitInicial: 0, valorizacion: 0 });
     f = op.anio === desde ? cierre(valor, dep, restantes) : recorrer({ ...base, dep, restantes, residual, cambios: a.cambiosVidaFinanciera, razonables: a.valoresRazonables }, op);
     t = op.anio === desde ? cierre(valorT, depT, restT) : recorrer({ ...base, valor: valorT, dep: depT, restantes: restT, residual: 0 }, op);
   } else {

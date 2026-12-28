@@ -879,6 +879,7 @@ export interface F29AccountingParams {
   correccionMonetariaAccountId?: string; // Cuenta Ganancia/Pérdida por Corrección Monetaria / Reajuste Remanente
   superavitValorRazonableAccountId?: string; // Patrimonio: alza de activo fijo a valor razonable
   perdidaValorRazonableAccountId?: string; // Resultado: baja de activo fijo a valor razonable
+  resultadosAcumuladosAccountId?: string; // Patrimonio: recibe el superávit de los activos dados de baja
   ivaPostergadoAccountId?: string; // Cuenta IVA Postergado por Pagar (ej: 2-1-03-05)
   ppmAccountId?: string;
   retencionHonorariosAccountId?: string;

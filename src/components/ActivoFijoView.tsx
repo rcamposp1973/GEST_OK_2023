@@ -8,8 +8,8 @@ import {
 import { Company, ChartOfAccount, Voucher, MasterAccountingParameters, CostCenterMaster, ExpenseItemMaster } from '../types';
 import { SearchableAccountSelect } from './SearchableAccountSelect';
 import { ImportarActivosModal } from './ImportarActivosModal';
-import { ORIGEN_APERTURA } from '../utils/cierreAnio';
-import { pesosAF, esCuentaActivoFijo, ActivoContable, Asiento, CATEGORIAS_AF, CuentasActivo, FilaImportada, asientoCorreccion, asientoDepreciacion, cuadraturaActivoFijo, ComprobanteProceso, estaVigente, finDeMes, movimientosDelMes, nombrePeriodoAF, planProcesoMensual, procesosDelAnio, ajustesVRde, asientoValorRazonable, TOLERANCIA_AF } from '../utils/activoFijoContable';
+import { ORIGEN_APERTURA, sugerirCuentas } from '../utils/cierreAnio';
+import { pesosAF, esCuentaActivoFijo, ActivoContable, Asiento, CATEGORIAS_AF, CuentasActivo, FilaImportada, asientoCorreccion, asientoDepreciacion, cuadraturaActivoFijo, ComprobanteProceso, estaVigente, finDeMes, movimientosDelMes, nombrePeriodoAF, planProcesoMensual, procesosDelAnio, ajustesVRde, asientoValorRazonable, asientoTraspasoSuperavit, superavitAlBaja, TOLERANCIA_AF } from '../utils/activoFijoContable';
 import { db } from '../lib/firebase';
 import { collection, getDocs, doc, setDoc, deleteDoc, writeBatch } from 'firebase/firestore';
 import * as XLSX from 'xlsx';
@@ -67,7 +67,7 @@ export interface FixedAsset {
   createdAt?: string;
 }
 
-type CuentaAF = 'correccionMonetariaAccountId' | 'superavitValorRazonableAccountId' | 'perdidaValorRazonableAccountId';
+type CuentaAF = 'correccionMonetariaAccountId' | 'superavitValorRazonableAccountId' | 'perdidaValorRazonableAccountId' | 'resultadosAcumuladosAccountId';
 
 interface ActivoFijoViewProps {
   studyId: string;
@@ -429,8 +429,10 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
   const fueraDeMarca = assets.map(a => ({ a, c: accounts.find(c => [a.accountAssetId, a.accountDepreciationId].includes(c.id) && !esCuentaActivoFijo(c)) })).filter(x => x.c);
   const cuentaCMId: string | undefined = (masterParams as any)?.correccionMonetariaAccountId;
   const cuentaSuperavit: string | undefined = (masterParams as any)?.superavitValorRazonableAccountId, cuentaPerdidaVR: string | undefined = (masterParams as any)?.perdidaValorRazonableAccountId;
+  // Propuesta: la cuenta de utilidades acumuladas del plan, igual que en el cierre del año; el contador la puede cambiar
+  const cuentaAcumulados: string | undefined = (masterParams as any)?.resultadosAcumuladosAccountId || accounts.find(a => a.id === sugerirCuentas(accounts).utilidadesId && /acumulad/i.test(a.name))?.id;
   const selectorCuenta = (campo: CuentaAF, lista: ChartOfAccount[]) => (
-    <SearchableAccountSelect size="sm" accounts={lista} filterImputableOnly valueAccountId={(masterParams as any)?.[campo] || ''} disabled={!onGuardarCuenta} onSelectAccount={a => { onGuardarCuenta?.(campo, a.id).catch((e: any) => alert('No se pudo guardar la cuenta: ' + (e?.message || e))); }} />
+    <SearchableAccountSelect size="sm" accounts={lista} filterImputableOnly valueAccountId={(campo === 'resultadosAcumuladosAccountId' ? cuentaAcumulados : (masterParams as any)?.[campo]) || ''} disabled={!onGuardarCuenta} onSelectAccount={a => { onGuardarCuenta?.(campo, a.id).catch((e: any) => alert('No se pudo guardar la cuenta: ' + (e?.message || e))); }} />
   );
   const procesos = useMemo(() => procesosDelAnio(vouchers, calculationYear), [vouchers, calculationYear]);
   // Proceso del mes: comprobantes que se generarían y todo lo que impide procesar
@@ -440,8 +442,9 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
     const hayCM = conCM && filasContables.some(f => f.calculo.financiero.cmBruto || f.calculo.financiero.cmDepAcumulada);
     const cm = hayCM ? asientoCorreccion(filasContables, accounts, cuentaCMId, nombreMes) : null;
     const valorRazonable = (m: number) => asientoValorRazonable(filasTodas, accounts, { superavit: cuentaSuperavit, deterioro: cuentaPerdidaVR }, calculationYear, m);
-    const faltanVR = [...new Set(Array.from({ length: calculationMonth }, (_, i) => valorRazonable(i + 1).faltan).flat())];
-    const plan = planProcesoMensual({ vouchers, anio: calculationYear, mes: calculationMonth, depreciacion: dep, correccion: cm, valorRazonable });
+    const traspasoSuperavit = (m: number) => asientoTraspasoSuperavit(filasTodas, accounts, { superavit: cuentaSuperavit, acumulados: cuentaAcumulados }, calculationYear, m);
+    const faltanVR = [...new Set(Array.from({ length: calculationMonth }, (_, i) => [...valorRazonable(i + 1).faltan, ...traspasoSuperavit(i + 1).faltan]).flat())];
+    const plan = planProcesoMensual({ vouchers, anio: calculationYear, mes: calculationMonth, depreciacion: dep, correccion: cm, valorRazonable, traspasoSuperavit });
     const hoy = new Date(); const futuro = calculationYear * 12 + calculationMonth > hoy.getFullYear() * 12 + hoy.getMonth() + 1;
     const bloqueos = [
       ...(futuro ? [`${nombreMes} todavía no comienza.`] : []),
@@ -453,9 +456,9 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
     ];
     const actuales = procesos.filter(p => p.mes === calculationMonth && !p.reversaDe);
     const totalDe = (t: string) => actuales.filter(p => p.tipo === t).reduce((n, p) => n + (p.v.lines || []).reduce((m, l) => m + (Number(l.debit) || 0), 0), 0);
-    const desactualizado = actuales.length > 0 && (totalDe('DEPRECIACION') !== dep.total || totalDe('CORRECCION_MONETARIA') !== (cm?.total || 0) || plan.comprobantes.some(c => c.tipo === 'VALOR_RAZONABLE') || plan.anular.length > 0);
+    const desactualizado = actuales.length > 0 && (totalDe('DEPRECIACION') !== dep.total || totalDe('CORRECCION_MONETARIA') !== (cm?.total || 0) || plan.comprobantes.some(c => c.tipo === 'VALOR_RAZONABLE' || c.tipo === 'TRASPASO_SUPERAVIT') || plan.anular.length > 0);
     return { ...plan, bloqueos, actuales, desactualizado };
-  }, [filasContables, filasTodas, accounts, nombreMes, aplicaCM, cuentaCMId, cuentaSuperavit, cuentaPerdidaVR, vouchers, calculationYear, calculationMonth, descuadradas, sinCuenta.length, fueraDeMarca.length, usarIpcOficial, procesos]);
+  }, [filasContables, filasTodas, accounts, nombreMes, aplicaCM, cuentaCMId, cuentaSuperavit, cuentaPerdidaVR, cuentaAcumulados, vouchers, calculationYear, calculationMonth, descuadradas, sinCuenta.length, fueraDeMarca.length, usarIpcOficial, procesos]);
 
   const numerosDe = (ids: string[]) => vouchers.filter(v => ids.includes(v.id)).map(v => v.voucherNumber).sort((a, b) => a - b).join(', ');
   /** Quita el proceso del mes con sus reversas. Las reversas de otros meses procesados se acomodan solas. */
@@ -657,6 +660,8 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
             {selectorCuenta('superavitValorRazonableAccountId', accounts.filter(a => a.type === 'Patrimonio'))}
             <p className="text-slate-600">Valor razonable, bajas (cuenta de resultado):</p>
             {selectorCuenta('perdidaValorRazonableAccountId', accounts.filter(a => a.type === 'Gasto'))}
+            <p className="text-slate-600">Superávit de activos dados de baja, pasa a (resultados acumulados):</p>
+            {selectorCuenta('resultadosAcumuladosAccountId', accounts.filter(a => a.type === 'Patrimonio'))}
           </div>}
         </div>
         <div className="space-y-1.5" data-rli>
@@ -929,6 +934,7 @@ export const ActivoFijoView: React.FC<ActivoFijoViewProps> = ({
                 <p>Cuenta del activo, al Haber: <strong className="font-mono">{pesosAF(x.bruto)}</strong></p>
                 <p>Depreciación acumulada, al Debe: <strong className="font-mono">{pesosAF(x.dep)}</strong></p>
                 <p>Valor neto, a resultado: <strong className="font-mono">{pesosAF(x.bruto - x.dep)}</strong></p>
+                {(() => { const sup = superavitAlBaja({ activo: { ...bajaDe.asset, bajaFecha: bajaDe.fecha } as unknown as ActivoContable, calculo: calc.calculo }, calculationYear); return sup > 0 ? <p data-superavit className="text-emerald-800">Tiene superávit por valor razonable de <strong className="font-mono">{pesosAF(sup)}</strong>. El proceso del mes propone pasarlo a resultados acumulados.</p> : null; })()}
                 <p className="text-slate-500">Esta pantalla no contabiliza la baja. Mientras no esté el comprobante, el mes no cuadra y no se puede procesar.</p>
               </div>
               <div className="flex justify-end gap-2">

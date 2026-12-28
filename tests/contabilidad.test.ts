@@ -2125,6 +2125,16 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const i = dash.indexOf('const verXmlDocumentoRcv'), f = dash.slice(i, i + 2600);
     ok('Documentos: "Ver" del RCV abre dentro del sistema, no en otra pestaña del navegador', /abrirDocumento\(/.test(f) && !/window\.open/.test(f) && !/window\.open/.test(readFileSync('src/utils/respaldosPrevisionales.ts', 'utf8')));
   }
+  {
+    const B = await import('../src/utils/boletaHonorariosPdf');
+    ok('BHE: el PDF se identifica por RUT del emisor y folio', B.idBoletaHonorarios('12.345.678-K', 'N° 173') === '12345678_173');
+    ok('BHE: la glosa es lo escrito por el emisor, sin montos', B.glosaDeBoleta(['BOLETA DE HONORARIOS', 'Por atención profesional:', 'ASESORIA CONTABLE DICIEMBRE 2026 450.000', 'Total Honorarios $: 450.000']) === 'ASESORIA CONTABLE DICIEMBRE 2026');
+    ok('BHE: junta la glosa de varias líneas y varios servicios', B.glosaDeBoleta(['Por atención profesional:', 'Mantención de equipos', 'sucursal norte $ 100.000', 'Traslado 20.000', 'Total Honorarios: 120.000']) === 'Mantención de equipos sucursal norte; Traslado');
+    ok('BHE: si el PDF no trae las marcas, no inventa glosa', B.glosaDeBoleta(['OTRO DOCUMENTO', 'SERVICIO 10.000']) === '');
+    ok('BHE: el concepto va en mayúsculas y no corta palabras', B.conceptoDeBoleta('Servicio de mantención preventiva', 24) === 'SERVICIO DE MANTENCIÓN');
+    const por = readFileSync('api/sii/portal.ts', 'utf8');
+    ok('BHE: las nulas no se bajan', /if \(f\.estado === 'S'\) \{ anuladas\.push[^}]*\}\); continue; \}/.test(por) && /for \(const d of docs\) \{\s*const id = idBoletaHonorarios/.test(por));
+  }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

@@ -5,7 +5,7 @@ import { auth } from '../lib/firebase';
 // bloquea firmar o emitir y, sólo para el RCV, usa SimpleAPI como respaldo si el SII no responde.
 // Ninguna pantalla debe llamar al SII ni a SimpleAPI por otro camino.
 
-export type AccionSii = 'datos' | 'rcv' | 'f29' | 'xml' | 'factura_preview' | 'factura_emitir' | 'acuse';
+export type AccionSii = 'datos' | 'rcv' | 'f29' | 'xml' | 'bhe_pdf' | 'factura_preview' | 'factura_emitir' | 'acuse';
 
 export interface PeticionSii {
   studyId: string;
@@ -41,6 +41,8 @@ export const siiRcv = (p: PeticionSii & { year: number; month: number }) => cons
 export const siiF29 = (p: PeticionSii) => consultarSii('f29', p);
 /** XML de documentos emitidos o recibidos del período (se guardan en Gest_OK). */
 export const siiXml = (p: PeticionSii & { year: number; month: number; origen: 'emitidos' | 'recibidos' }) => consultarSii('xml', p);
+/** PDF (con su glosa) de las boletas de honorarios recibidas, de `month` a `monthHasta`. Las nulas no se bajan. */
+export const siiBhePdf = (p: PeticionSii & { year: number; month: number; monthHasta?: number }) => consultarSii('bhe_pdf', p);
 /** Vista previa oficial de una factura en el facturador gratuito (no emite). */
 export const siiFacturaVistaPrevia = (p: PeticionSii) => consultarSii('factura_preview', p);
 /** EMITE una factura en el facturador gratuito del SII. Irreversible: solo con la confirmación expresa del usuario para ese documento. */

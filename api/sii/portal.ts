@@ -15,6 +15,7 @@ import crypto from 'crypto';
 import { getApps, initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
+import { glosaDeBoleta, idBoletaHonorarios, lineasDePdf } from '../../src/utils/boletaHonorariosPdf.js';
 
 // ─────────────────────────── Firebase (igual que rescatar-rcv) ───────────────────────────
 const firebaseConfig = {
@@ -266,6 +267,16 @@ export class SesionSii {
     const r = await this.pedir(url);
     this.exigirSesion(r);
     return r.texto;
+  }
+  /** Descarga un PDF. El SII responde 200 también cuando se niega: solo vale si el contenido es de verdad un PDF. */
+  async pdf(url: string): Promise<Uint8Array> {
+    const r = await this.pedir(url);
+    this.exigirSesion(r);
+    if (String.fromCharCode(...r.bytes.slice(0, 5)) !== '%PDF-') {
+      const aviso = /Sr\. Contribuyente:([\s\S]*?)<\/table>/i.exec(r.texto)?.[1]?.replace(/<[^>]+>|&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+      throw new ErrorSii(`El SII no entregó el PDF${aviso ? `: ${aviso.slice(0, 200)}` : '.'}`);
+    }
+    return r.bytes;
   }
   get token() { return this.frasco.valor('TOKEN'); }
 
@@ -629,7 +640,7 @@ export async function leerAcuse(s: SesionSii, rutEmpresa: string, anio: number, 
 }
 
 /** Boletas de honorarios recibidas del mes (requiere sesión de la propia empresa). */
-export async function leerHonorariosRecibidos(s: SesionSii, rutEmpresa: string, nombreEmpresa: string, anio: number, mes: number) {
+export async function leerHonorariosRecibidos(s: SesionSii, rutEmpresa: string, nombreEmpresa: string, anio: number, mes: number, anuladas: { folio: string; rutEmisor: string }[] = []) {
   const p = partirRut(rutEmpresa);
   const mm = String(mes).padStart(2, '0');
   const docs: any[] = []; const vistos = new Set<string>();
@@ -649,7 +660,7 @@ export async function leerHonorariosRecibidos(s: SesionSii, rutEmpresa: string, 
       const clave = `${f.nroboleta}|${rut}`;
       if (vistos.has(clave)) continue;
       vistos.add(clave); nuevos++;
-      if (f.estado === 'S') continue; // anulada
+      if (f.estado === 'S') { anuladas.push({ folio: String(f.nroboleta || ''), rutEmisor: rut }); continue; }
       const bruto = num(f.totalhonorarios), ret = num(f.retencion_receptor), liq = num(f.honorariosliquidos) || bruto - ret;
       docs.push({
         tipoRegistro: 'Honorarios', tipoDocumento: 'BH', tipoDoc: 'BH', nombreTipoDoc: 'Boleta de Honorarios Electrónica',
@@ -657,7 +668,7 @@ export async function leerHonorariosRecibidos(s: SesionSii, rutEmpresa: string, 
         rutReceptor: p.conGuion, razonSocialReceptor: nombreEmpresa, fechaEmision: fechaIso(f.fecha_boleta),
         // Convención de Gest_OK para honorarios: neto = bruto, IVA = retención, total = líquido
         montoNeto: bruto, montoIva: ret, montoExento: 0, montoTotal: liq, montoBruto: bruto, montoRetencion: ret, montoLiquido: liq,
-        period: `${anio}-${mm}`, origenDocumento: 'BHE_SII_PROPIO',
+        period: `${anio}-${mm}`, origenDocumento: 'BHE_SII_PROPIO', ...(f.codigobarras ? { codigoBarras: String(f.codigobarras) } : {}),
       });
     }
     const total = num(meta?.total_boletas);
@@ -665,6 +676,51 @@ export async function leerHonorariosRecibidos(s: SesionSii, rutEmpresa: string, 
     if (nuevos === 0 || vistos.size >= total) break;
   }
   return docs;
+}
+
+/** Glosa escrita en el PDF de la boleta; '' si no se puede leer (el PDF se guarda igual). */
+async function leerGlosaPdf(bytes: Uint8Array): Promise<string> {
+  try {
+    const { getDocumentProxy } = await import('unpdf');
+    const pdf = await getDocumentProxy(new Uint8Array(bytes)); // copia: el lector se queda con los bytes
+    const pagina = await pdf.getPage(1);
+    return glosaDeBoleta(lineasDePdf((await pagina.getTextContent()).items as any));
+  } catch (e: any) { console.warn('[sii-portal] glosa de boleta no leída:', e?.message || e); return ''; }
+}
+
+/**
+ * PDF de las boletas de honorarios recibidas, mes por mes y con una sola sesión. Las nulas no se bajan y las que ya están
+ * guardadas (`yaEstan`) se saltan. Si se acaba el tiempo, `seguirEn` dice desde qué mes continuar.
+ */
+export async function bajarPdfHonorarios(s: SesionSii, rut: string, nombre: string, anio: number, desde: number, hasta: number, yaEstan: Set<string>,
+  guardar: (id: string, d: any) => Promise<void>, limiteMs = 150000) {
+  const inicio = Date.now(), fallas: string[] = [], anuladas: any[] = [];
+  let bajadas = 0, sinGlosa = 0, vigentes = 0, seguirEn = 0;
+  for (let mes = desde; mes <= hasta && !seguirEn; mes++) {
+    const nulas: { folio: string; rutEmisor: string }[] = [];
+    const docs = await leerHonorariosRecibidos(s, rut, nombre, anio, mes, nulas);
+    nulas.forEach(n => anuladas.push({ ...n, period: `${anio}-${String(mes).padStart(2, '0')}` }));
+    vigentes += docs.length;
+    for (const d of docs) {
+      const id = idBoletaHonorarios(d.rutEmisor, d.folio);
+      if (yaEstan.has(id)) continue;
+      if (Date.now() - inicio > limiteMs) { seguirEn = mes; break; }
+      try {
+        if (!d.codigoBarras) throw new ErrorSii('el informe del SII no trae su código');
+        const bytes = await s.pdf(`https://loa.sii.cl/cgi_IMT/TMBCOT_ConsultaBoletaPdf.cgi?txt_codigobarras=${encodeURIComponent(d.codigoBarras)}&veroriginal=si&origen=RECIBIDOS`);
+        const pdfBase64 = Buffer.from(bytes).toString('base64');
+        if (pdfBase64.length > 900000) throw new ErrorSii('el PDF es demasiado grande para guardarlo');
+        const glosa = await leerGlosaPdf(bytes);
+        await guardar(id, { folio: d.folio, rutEmisor: d.rutEmisor, razonSocialEmisor: d.razonSocialEmisor, fecha: d.fechaEmision, period: d.period, glosa, pdfBase64 });
+        yaEstan.add(id); bajadas++; if (!glosa) sinGlosa++;
+      } catch (e: any) {
+        if (e instanceof ErrorSii && (e.tipo === 'SESION' || e.tipo === 'ESPERA')) throw e;
+        fallas.push(`N° ${d.folio} ${d.razonSocialEmisor}: ${e?.message || e}`);
+      }
+      await new Promise(r => setTimeout(r, 300)); // sin apurar al SII
+    }
+  }
+  return { bajadas, vigentes, sinGlosa, anuladas, fallas, seguirEn: seguirEn || undefined };
 }
 
 const F29_BASE = 'https://www4.sii.cl/propuestaf29ui/services/data/facadeAdapterService';
@@ -1351,7 +1407,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const { accion, studyId, companyId } = b;
   let refEmision: FirebaseFirestore.DocumentReference | null = null;
   try {
-    if (!['datos', 'rcv', 'f29', 'xml', 'factura_preview', 'factura_emitir', 'acuse'].includes(accion)) return responder(400, { success: false, error: 'Acción no reconocida.' });
+    if (!['datos', 'rcv', 'f29', 'xml', 'bhe_pdf', 'factura_preview', 'factura_emitir', 'acuse'].includes(accion)) return responder(400, { success: false, error: 'Acción no reconocida.' });
     accionUso = accion;
     if (!studyId || !companyId) return responder(400, { success: false, error: 'Falta indicar el estudio y la empresa.' });
     if (usuario.role !== 'SUPER_USER' && usuario.studyId !== studyId) return responder(403, { success: false, error: 'No tienes permisos sobre esta empresa.' });
@@ -1447,6 +1503,20 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       if (Object.keys(indice).length) await comp.ref.collection('indices').doc('dteXml').set({ ids: indice }, { merge: true });
       resultado = { cantidad: nuevos, pendientes, cuenta, lado: origen === 'RCP' ? 'RECIBIDO' : 'EMITIDO', period: `${anio}-${String(mes).padStart(2, '0')}` };
       console.log('[sii-portal] xml', JSON.stringify({ origen, cantidad: nuevos, pendientes: pendientes.length }));
+    } else if (accion === 'bhe_pdf') {
+      const anio = Number(b.year), desde = Number(b.month), hasta = Number(b.monthHasta) || desde;
+      if (!anio || !(desde >= 1 && hasta <= 12 && desde <= hasta)) return responder(400, { success: false, error: 'Falta el período.' });
+      const refIndice = comp.ref.collection('indices').doc('bhePdf');
+      const yaEstan = new Set(Object.keys(((await refIndice.get()).data() as any)?.ids || {}));
+      const r = await bajarPdfHonorarios(s, c.rut, nombre, anio, desde, hasta, yaEstan, async (id, d) => {
+        const lote = adminDb.batch();
+        lote.set(comp.ref.collection('bhePdf').doc(id), { ...d, descargadoEn: new Date().toISOString() });
+        // Índice liviano: la grilla del RCV muestra "Ver" y la glosa sin leer los PDF
+        lote.set(refIndice, { ids: { [id]: { p: d.period, g: d.glosa } } }, { merge: true });
+        await lote.commit();
+      });
+      resultado = r;
+      console.log('[sii-portal] bhe_pdf', JSON.stringify({ anio, desde, hasta, bajadas: r.bajadas, vigentes: r.vigentes, sinGlosa: r.sinGlosa, anuladas: r.anuladas.length, fallas: r.fallas.length, seguirEn: r.seguirEn }));
     } else if (accion === 'acuse') {
       // Solo lectura: compras por aceptar o reclamar y estado de las ventas. No acepta ni reclama nada en el SII.
       const anio = Number(b.year), mes = Number(b.month);

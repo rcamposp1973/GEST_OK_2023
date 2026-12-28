@@ -502,6 +502,10 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 ## 1.85.0 — 27/12/2026
 - Documentos: "Ver" en el RCV y los respaldos previsionales se abren dentro del sistema, en una ventana flotante que se mueve, agranda, minimiza y maximiza. No bloquea el módulo, admite varios documentos en pestañas y sigue abierta al cambiar de módulo.
 
+## 1.86.0 — 28/12/2026
+- Boletas de honorarios: baja del SII el PDF de cada boleta recibida, mes por mes, y lo deja en su fila del RCV con el botón "Ver". Las nulas no se bajan; si una nula sigue en el RCV, avisa. El mes se baja solo al sincronizar y el año completo con "Boletas de honorarios (PDF)".
+- Boletas de honorarios: lee la glosa del PDF, la muestra en el RCV y la usa como concepto del comprobante al contabilizar.
+
 ---
 
 ## 1.42.2 — 2026-12-05

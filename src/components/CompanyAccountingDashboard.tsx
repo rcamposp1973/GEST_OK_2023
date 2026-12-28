@@ -115,7 +115,8 @@ import { filasComprobantes, lineasParaCopiar, mismaFechaEnMes } from '../utils/c
 import { useProcess } from '../context/ProcessContext';
 import { validateVoucherLine, isCustomAnalysisRequired, sanitizeVoucherLine, sanitizeVoucherLines } from '../utils/voucherValidation';
 import { getLatestOpenPeriod, getCurrentPeriodStr, checkIsPeriodClosed as checkIsPeriodClosedUtil, getNextOpenPeriodAndDate } from '../utils/periodUtils';
-import { siiRcv, siiXml } from '../servicios/sii';
+import { conceptoDeBoleta, idBoletaHonorarios } from '../utils/boletaHonorariosPdf';
+import { siiBhePdf, siiRcv, siiXml } from '../servicios/sii';
 import { separarCredenciales, guardarSecretosSii } from '../utils/credencialesSii';
 import { formatRut } from '../utils/rutMatcher';
 import DemoFerreteriaManagerModal from './DemoFerreteriaManagerModal';
@@ -3085,7 +3086,10 @@ export default function CompanyAccountingDashboard({
       await fetchData();
 
       // XML de los documentos (para verlos en PDF): se descargan solos en segundo plano y quedan guardados en Gest_OK
-      descargarXmlEnSegundoPlano(fetchedDocs, selectedRcvPeriod);
+      descargarXmlEnSegundoPlano(fetchedDocs, selectedRcvPeriod).finally(() => {
+        const [y, m] = selectedRcvPeriod.split('-').map(Number);
+        if ((fetchedDocs || []).some((d: any) => d.tipoRegistro === 'Honorarios')) descargarBoletasPdf(y, m, m);
+      });
 
       alert(
         `Rescate RCV + Honorarios exitoso\n\n` +
@@ -3290,6 +3294,8 @@ export default function CompanyAccountingDashboard({
     return snap.exists() ? detalleDelXml(String((snap.data() as any).xml || '')) : [];
   };
   const enriquecerConXml = async (docItem: RCVDocument): Promise<RCVDocument> => {
+    // Boleta de honorarios: la glosa escrita por el emisor en su PDF es el concepto del comprobante
+    if (docItem.tipoRegistro === 'Honorarios') { const g = boletaPdfDe(docItem)?.g; return g ? { ...docItem, glosaBoleta: g } as any : docItem; }
     try {
       const d: any = docItem;
       if (docItem.tipoRegistro !== 'Compra' || d.cuentaGastoId || (Number(d.purchaseFxrNeto) || 0) >= (Number(d.montoNeto) || 0) && Number(d.purchaseFxrNeto) > 0) return docItem;
@@ -3905,7 +3911,7 @@ export default function CompanyAccountingDashboard({
     const nombreGlosa = docItem.tipoRegistro === 'Venta'
       ? (docItem.razonSocialReceptor || docItem.razonSocialEmisor || '')
       : (docItem.razonSocialEmisor || docItem.razonSocialReceptor || '');
-    const glosaUnica = glosaComprobante({ concepto: conceptoAuxiliar(aux as any, docItem.tipoRegistro), tipoDoc: docItem.tipoDoc, folio: docItem.folio, nombre: nombreGlosa, tipoRegistro: docItem.tipoRegistro });
+    const glosaUnica = glosaComprobante({ concepto: conceptoDeBoleta((docItem as any).glosaBoleta) || conceptoAuxiliar(aux as any, docItem.tipoRegistro), tipoDoc: docItem.tipoDoc, folio: docItem.folio, nombre: nombreGlosa, tipoRegistro: docItem.tipoRegistro });
     const sanitizedLines = sanitizeVoucherLines(lines.map(l => ({ ...l, gloss: glosaUnica })), accounts);
 
     const totalDebit = sanitizedLines.reduce((acc, l) => acc + (Number(l.debit) || 0), 0);
@@ -4084,6 +4090,54 @@ export default function CompanyAccountingDashboard({
     setTimeout(() => setAvisoXml(''), 15000);
   };
 
+  // PDF de las boletas de honorarios: quedan guardados con su glosa, que se usa al contabilizar
+  const [boletasPdf, setBoletasPdf] = useState<Record<string, { p: string; g?: string }>>({});
+  useEffect(() => {
+    setBoletasPdf({});
+    return onSnapshot(doc(db, 'studies', studyId, 'companies', company.id, 'indices', 'bhePdf'), s => setBoletasPdf((s.data() as any)?.ids || {}), () => {});
+  }, [studyId, company.id]);
+  const [bajandoBoletas, setBajandoBoletas] = useState(false);
+  const boletaPdfDe = (d: any) => (d.tipoRegistro === 'Honorarios' ? boletasPdf[idBoletaHonorarios(d.rutEmisor, d.folio)] : undefined);
+  const descargarBoletasPdf = async (anio: number, desde: number, hasta: number) => {
+    if (bajandoBoletas) return;
+    setBajandoBoletas(true);
+    const nombre = (m: number) => `${String(m).padStart(2, '0')}/${anio}`;
+    let mes = desde, bajadas = 0, vigentes = 0, sinGlosa = 0; const fallas: string[] = [], nulas: any[] = [];
+    try {
+      for (let vuelta = 0; vuelta < 20; vuelta++) {
+        setAvisoXml(`Descargando boletas de honorarios (PDF) ${mes === hasta ? nombre(mes) : `de ${nombre(mes)} a ${nombre(hasta)}`}…${bajadas ? ` Van ${bajadas}.` : ''}`);
+        const r = await siiBhePdf({ studyId, companyId: company.id, year: anio, month: mes, monthHasta: hasta });
+        if (!r?.success) { fallas.push(r?.error || 'el SII no respondió'); break; }
+        bajadas += r.bajadas || 0; vigentes += r.vigentes || 0; sinGlosa += r.sinGlosa || 0;
+        fallas.push(...(r.fallas || [])); nulas.push(...(r.anuladas || []));
+        if (!r.seguirEn) break;
+        mes = r.seguirEn;
+      }
+      const claves = new Set(nulas.map(n => idBoletaHonorarios(n.rutEmisor, n.folio)));
+      const enRcv = rcvDocuments.filter(d => d.tipoRegistro === 'Honorarios' && (d as any).estado !== 'Anulado' && claves.has(idBoletaHonorarios(d.rutEmisor, d.folio)));
+      setAvisoXml([
+        !vigentes && !fallas.length ? 'El SII no informa boletas de honorarios vigentes en el período.' : `Boletas de honorarios: ${bajadas} PDF nuevo(s) guardado(s). Se ven con el botón "Ver".`,
+        claves.size ? `${claves.size} nula(s), no se bajaron.` : '',
+        enRcv.length ? `Revisa: siguen en el RCV y están nulas en el SII: ${enRcv.map(d => `N° ${d.folio}`).join(', ')}.` : '',
+        sinGlosa ? `En ${sinGlosa} no se pudo leer la glosa.` : '',
+        fallas.length ? `No se pudo: ${fallas.slice(0, 3).join(' | ')}${fallas.length > 3 ? ` y ${fallas.length - 3} más` : ''}.` : '',
+      ].filter(Boolean).join(' '));
+      if (!enRcv.length && !fallas.length) setTimeout(() => setAvisoXml(''), 15000);
+    } finally { setBajandoBoletas(false); }
+  };
+  const verBoletaPdf = async (d: any) => {
+    const id = idBoletaHonorarios(d.rutEmisor, d.folio);
+    try {
+      const x: any = (await getDoc(doc(db, 'studies', studyId, 'companies', company.id, 'bhePdf', id))).data();
+      if (!x?.pdfBase64) { alert('El PDF de esta boleta no está guardado. Descárgalo con "Boletas de honorarios (PDF)".'); return; }
+      const bin = atob(x.pdfBase64);
+      abrirDocumento({
+        id: `bhe_${company.id}_${id}`, titulo: `BOLETA DE HONORARIOS N° ${d.folio}`, detalle: d.razonSocialEmisor || x.razonSocialEmisor || '', pestana: `N° ${d.folio} ${d.razonSocialEmisor || ''}`.trim(),
+        nombreArchivo: `BHE_${id}.pdf`, archivo: new Blob([Uint8Array.from(bin, ch => ch.charCodeAt(0))], { type: 'application/pdf' }),
+      });
+    } catch (e: any) { alert('No se pudo abrir la boleta: ' + (e?.message || e)); }
+  };
+
   const idXmlDocumento = (docItem: any, rutEmisor: string) =>
     `${String(rutEmisor || '').replace(/[^0-9kK]/g, '').slice(0, -1)}_${String(docItem.tipoDoc)}_${String(docItem.folio).replace(/[^0-9]/g, '')}`;
   const cargarIndiceXml = async () => {
@@ -4250,8 +4304,8 @@ export default function CompanyAccountingDashboard({
     if (rcvFiltroEstado === 'CONTABILIZADO' && !(d.estadoContabilizado || d.voucherId)) return false;
     if (rcvFiltroEstado === 'PENDIENTE' && (d.estadoContabilizado || d.voucherId)) return false;
     if (rcvFiltroTipoDoc !== 'TODOS' && String(d.tipoDoc) !== rcvFiltroTipoDoc) return false;
-    if (rcvFiltroXml === 'CON' && !tieneXmlFila(d)) return false;
-    if (rcvFiltroXml === 'SIN' && tieneXmlFila(d)) return false;
+    if (rcvFiltroXml === 'CON' && !tieneXmlFila(d) && !boletaPdfDe(d)) return false;
+    if (rcvFiltroXml === 'SIN' && (tieneXmlFila(d) || boletaPdfDe(d))) return false;
     const q = rcvBuscar.trim().toLowerCase();
     if (!q) return true;
     const soloNum = q.replace(/[^0-9k]/g, '');
@@ -7208,6 +7262,17 @@ export default function CompanyAccountingDashboard({
                   Documentos recibidos (XML)
                 </button>
               </div>
+              {!isReadOnly && <div className="pt-3.5">
+                <button type="button" disabled={bajandoBoletas} onClick={() => {
+                  const [y, m] = selectedRcvPeriod.split('-').map(Number), hoy = new Date();
+                  const hasta = y === hoy.getFullYear() ? hoy.getMonth() + 1 : 12;
+                  if (window.confirm(`Se bajarán del SII los PDF de las boletas de honorarios recibidas de enero a ${String(hasta).padStart(2, '0')}/${y}.\n\nLas nulas y las que ya están guardadas no se bajan. Puede tardar unos minutos; puedes seguir trabajando.\n\n(El mes ${String(m).padStart(2, '0')}/${y} se baja solo cada vez que sincronizas con el SII.)`)) descargarBoletasPdf(y, 1, hasta);
+                }}
+                  className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs px-3 py-2 rounded-lg border border-slate-300 whitespace-nowrap disabled:opacity-50"
+                  title="Baja del SII el PDF de cada boleta de honorarios recibida del año, con su glosa. Las nulas no se bajan.">
+                  {bajandoBoletas ? 'Bajando boletas…' : 'Boletas de honorarios (PDF)'}
+                </button>
+              </div>}
               <div className="pt-3.5">
                 <button type="button" onClick={() => setShowAcuse(true)}
                   className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs px-3 py-2 rounded-lg border border-slate-300 whitespace-nowrap"
@@ -7744,7 +7809,12 @@ export default function CompanyAccountingDashboard({
                                 title="Ver el documento (XML descargado del SII) en versión impresa"
                                 className="px-1.5 py-[1px] rounded border border-teal-200 bg-teal-50 text-teal-700 hover:bg-teal-100 font-sans font-semibold text-[10px]">Ver</button>
                             )}
+                            {boletaPdfDe(docItem) && (
+                              <button type="button" onClick={() => verBoletaPdf(docItem)} title="Ver el PDF de la boleta de honorarios"
+                                className="px-1.5 py-[1px] rounded border border-teal-200 bg-teal-50 text-teal-700 hover:bg-teal-100 font-sans font-semibold text-[10px]">Ver</button>
+                            )}
                           </div>
+                          {boletaPdfDe(docItem)?.g && <div className="text-[10px] text-slate-600 max-w-[220px] truncate" title={boletaPdfDe(docItem)!.g}>{boletaPdfDe(docItem)!.g}</div>}
                           {esExportacion(docItem.tipoDoc) && Number((docItem as any).montoMonedaExtranjera) > 0 && (() => {
                             let fx: ReturnType<typeof conversionExportacion> | null = null;
                             try { fx = conversionExportacion(docItem as any); } catch { fx = null; }
@@ -10908,7 +10978,7 @@ export default function CompanyAccountingDashboard({
       {/* TAB: DECLARACIONES JURADAS SII (DDJJ RENTA) */}
       {avisoXml && (
         <div className="fixed bottom-4 right-4 z-[90] max-w-sm bg-white border border-teal-200 shadow-lg rounded-xl px-4 py-3 text-xs text-slate-700 flex items-start gap-2">
-          <span className="text-teal-600 font-bold">XML</span><span className="flex-1">{avisoXml}</span>
+          <span className="text-teal-600 font-bold">SII</span><span className="flex-1">{avisoXml}</span>
           <button onClick={() => setAvisoXml('')} className="text-slate-400 hover:text-slate-700">✕</button>
         </div>
       )}

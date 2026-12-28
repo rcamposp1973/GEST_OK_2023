@@ -32,6 +32,7 @@ export function formatFriendlyDocumentRef(docType?: string, docNumber?: string):
   else if (cleanType === '56' || cleanType.includes('DEBITO') || cleanType.includes('DÉBITO')) prefix = 'Nota Débito';
   else if (cleanType === '61' || cleanType.includes('CREDITO') || cleanType.includes('CRÉDITO')) prefix = 'Nota Crédito';
   else if (cleanType === 'BHE' || cleanType === '70' || cleanType.includes('HONORAR')) prefix = 'BHE';
+  else if (cleanType === '71' || cleanType === 'BTE') prefix = 'BTE';
   else if (cleanType) prefix = cleanType;
 
   if (num.toUpperCase().includes(prefix.toUpperCase()) || num.toUpperCase().includes('FACTURA') || num.toUpperCase().includes('BHE')) {

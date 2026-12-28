@@ -2135,6 +2135,36 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const por = readFileSync('api/sii/portal.ts', 'utf8');
     ok('BHE: las nulas no se bajan', /if \(f\.estado === 'S'\) \{ anuladas\.push[^}]*\}\); continue; \}/.test(por) && /for \(const d of docs\) \{\s*const id = idBoletaHonorarios/.test(por));
   }
+  {
+    // Página de una BTE como la entrega el SII (datos ficticios)
+    const B = await import('../src/utils/boletaHonorariosPdf'), P = await import('../api/sii/portal');
+    const pag = (n: number, rut: string, bruto: string, ret: string, liq: string, extra = '') => `<html><body><table><tr><td><b>EMPRESA DE PRUEBA SPA<br>RUT: 76000000-0</b><br>Giro(s):SERVICIOS</td><td>BOLETA DE PRESTACION DE SERVICIOS DE TERCEROS ELECTRONICA<br>N&deg;${n}</td></tr></table>${extra}
+      <b>Fecha:</b> 05 de Marzo del 2026<table><tr><td><b>Se&ntilde;ores:</b> ANA MU&Ntilde;OZ ROJAS</td><td><b>Rut:</b> ${rut}</td></tr><tr><td><b>Domicilio:</b> CALLE 1, SANTIAGO</td></tr></table>Por atenci&oacute;n profesional:
+      <table><tr><td>Prestaci&oacute;n</td><td>Valor</td></tr><tr><td>SERVICIOS PRESTADOS</td><td>${bruto}</td></tr></table><table><tr><td><b>Total Honorarios:</b></td><td>${bruto}</td></tr><tr><td><b>15.25% Impuesto Retenido:</b></td><td>${ret}</td></tr><tr><td><b>Total:</b></td><td>${liq}</td></tr></table>
+      Fecha / Hora Emisi&oacute;n: 05/03/2026 18:01<br><img src="x">7600000001939${n}123<br>Res. Ex. N&deg;112 de 22/12/2004<input type="button" value="Anular"></body></html>`;
+    const b = B.leerBoletaTerceros(pag(1939, '11111111-1', '102.000', '15.555', '86.445'), '76.000.000-0')!;
+    ok('BTE: lee folio, fecha, prestador, montos y glosa desde la página del SII', b.folio === '1939' && b.fecha === '2026-03-05' && b.rut === '11111111-1' && b.nombre === 'ANA MUÑOZ ROJAS' && b.bruto === 102000 && b.retencion === 15555 && b.liquido === 86445 && b.servicios === 'SERVICIOS PRESTADOS' && b.tasa === '15.25' && !b.nula);
+    ok('BTE: si los montos no cuadran no se lee', B.leerBoletaTerceros(pag(1, '11111111-1', '102.000', '15.555', '80.000'), '76000000-0') === null);
+    // Informe mensual con la estructura real del SII
+    const cel = (x: string) => `<td><div align="left"><font class="reporte">${x}\n</font></div></td>`;
+    const inf = (fs: [string, string, string, string, string, string, string, string][], v: number, n: number, tot: string[]) => `<b>INFORME BTE's EMITIDAS</b><table><tr><td><font class="texto">Total Boletas : ${v + n}\n</font></td><td>Boletas Vigentes : ${v}\n</td><td>Boletas Anuladas : ${n}\n</td><td>P\u00e1gina 1 de 1</td></tr></table><table>
+      ${fs.map(f => `<tr>\n<td><div align="center"><a href="/cvc_cgi/bte/bte_indiv_cons3?${f[0]}">\n<img src="html.gif" alt="Ver boleta en formato html"></a></div></td>${cel(f[1])}<td><font class="reporte"><a href="javascript:void(0);" onmouseover="return overlib('x',CAPTION,'Estado',WRAP)">${f[2]}</a></font></td>${cel('05-03-2026')}${cel('76000000-0')}${cel('EMPRESA')}${cel('05-03-2026')}${cel(f[3])}${cel(f[4])}${cel(f[5])}${cel(f[6])}${cel(f[7])}</tr>`).join('\n')}
+      <tr><td colspan="9"><b>(*)Totales</b></td>${tot.map(cel).join('')}</tr></table>(*) Los valores totales no consideran los montos de las boletas anuladas.`;
+    const c1 = 'C76000000019391111111', c2 = 'C76000000019401E88846', c3 = 'C76000000019413333333';
+    const filas: any = [[c1, '1939', 'VIG', '11111111-1', 'ANA MUÑOZ', '102.000', '15.555', '86.445'], [c2, '1940', 'VIG', '22222222-2', 'LUIS SOTO', '87.750', '13.382', '74.368'], [c3, '1941', 'NUL', '11111111-1', 'ANA MUÑOZ', '50.000', '7.625', '42.375']];
+    const abiertas: string[] = [];
+    const sesion = (mensual: string) => { const s = new P.SesionSii(); (s as any).html = async (u: string) => { if (u.includes('cons2')) return mensual; const c = u.split('?')[1]; abiertas.push(c); return c === c1 ? pag(1939, '11111111-1', '102.000', '15.555', '86.445') : pag(1940, '22222222-2', '87.750', '13.382', '74.368'); }; return s; };
+    const nulas: any[] = [], bueno = inf(filas, 2, 1, ['189.750', '28.937', '160.813']);
+    const r = await P.leerBteEmitidas(sesion(bueno), '76000000-0', 'EMPRESA', 2026, 3, nulas);
+    ok('BTE: entran como honorarios con el prestador como emisor; las nulas no', r.length === 2 && r[0].doc.tipoRegistro === 'Honorarios' && r[0].doc.tipoDoc === '71' && r[0].doc.rutEmisor === '11111111-1' && r[0].doc.fechaEmision === '2026-03-05' && r[0].doc.montoRetencion === 15555 && nulas.length === 1 && nulas[0].folio === '1941');
+    ok('BTE: abre cada boleta por su código, aunque lleve letras, y trae su glosa', abiertas.join() === `${c1},${c2}` && r.every(x => x.bte?.servicios === 'SERVICIOS PRESTADOS'));
+    ok('BTE: una ya guardada no se vuelve a abrir, pero sigue en el RCV', await P.leerBteEmitidas(sesion(bueno), '76000000-0', 'E', 2026, 3, [], new Set([B.idBoletaHonorarios('11111111-1', '1939', '71')])).then(x => x.length === 2 && !x[0].bte && !!x[1].bte));
+    ok('BTE: si no cuadra con el informe del SII, no se registra ninguna', await P.leerBteEmitidas(sesion(inf(filas, 2, 1, ['289.750', '28.937', '160.813'])), '76000000-0', 'E', 2026, 3).then(() => false, (e: any) => /no cuadran/.test(e.message)));
+    ok('BTE: un mes sin movimientos queda vacío y una página extraña avisa', (await P.leerBteEmitidas(sesion('NO REGISTRA MOVIMIENTOS PARA LA FECHA SE&Ntilde;ALADA'), '76000000-0', 'E', 2026, 2)).length === 0 && await P.leerBteEmitidas(sesion('<html>Error</html>'), '76000000-0', 'E', 2026, 2).then(() => false, () => true));
+    ok('BTE: no se confunde con una boleta recibida del mismo RUT y folio', B.idBoletaHonorarios('11111111-1', 5, '71') !== B.idBoletaHonorarios('11111111-1', 5, 'BH'));
+    const d79 = (await import('../src/utils/ddjjRenta')).calcularDj1879(r.map(x => x.doc) as any, 2026, new Array(12).fill(1) as any);
+    ok('BTE: suman a la DJ 1879', d79.filas.length === 2 && d79.filas.reduce((t, f) => t + f.retencionActualizada, 0) === 28937);
+  }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

@@ -506,6 +506,10 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Boletas de honorarios: baja del SII el PDF de cada boleta recibida, mes por mes, y lo deja en su fila del RCV con el botón "Ver". Las nulas no se bajan; si una nula sigue en el RCV, avisa. El mes se baja solo al sincronizar y el año completo con "Boletas de honorarios (PDF)".
 - Boletas de honorarios: lee la glosa del PDF, la muestra en el RCV y la usa como concepto del comprobante al contabilizar.
 
+## 1.87.0 — 28/12/2026
+- Honorarios: se incorporan las boletas de prestación de servicios de terceros (BTE) que emite la empresa. Entran al RCV al sincronizar, con su glosa y versión en PDF, y suman a las retenciones del F29 y a la DJ 1879. Las nulas no entran. Cada mes debe cuadrar con el informe del SII; si no, no se registra ninguna y se avisa.
+- RCV: el resumen de la sincronización informa si alguna parte no se pudo traer.
+
 ---
 
 ## 1.42.2 — 2026-12-05

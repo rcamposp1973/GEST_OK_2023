@@ -15,7 +15,7 @@ import crypto from 'crypto';
 import { getApps, initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
-import { glosaDeBoleta, idBoletaHonorarios, lineasDePdf } from '../../src/utils/boletaHonorariosPdf.js';
+import { BoletaTerceros, FilaBte, TIPO_BTE, glosaDeBoleta, idBoletaHonorarios, leerBoletaTerceros, leerInformeBte, lineasDeHtml, lineasDePdf } from '../../src/utils/boletaHonorariosPdf.js';
 
 // ─────────────────────────── Firebase (igual que rescatar-rcv) ───────────────────────────
 const firebaseConfig = {
@@ -209,6 +209,8 @@ function decodificar(buf: ArrayBuffer, tipo: string): string {
     const cabeza = new TextDecoder('latin1').decode(bytes.slice(0, 2048));
     charset = /<meta[^>]+charset=["']?([\w-]+)/i.exec(cabeza)?.[1] || /<\?xml[^>]+encoding=["']([\w-]+)/i.exec(cabeza)?.[1] || 'utf-8';
   }
+  // Páginas antiguas del SII sin declarar su codificación: si no es UTF-8 válido, son windows-1252 (tildes y ñ)
+  if (charset.toLowerCase() === 'utf-8') { try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return new TextDecoder('windows-1252').decode(bytes); } }
   try { return new TextDecoder(charset.toLowerCase()).decode(bytes); } catch { return new TextDecoder('utf-8').decode(bytes); }
 }
 
@@ -678,6 +680,69 @@ export async function leerHonorariosRecibidos(s: SesionSii, rutEmpresa: string, 
   return docs;
 }
 
+const BTE = 'https://zeus.sii.cl/cvc_cgi/bte';
+const pesosCL = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+
+/**
+ * Boletas de prestación de servicios de terceros (BTE) que la empresa EMITIÓ en el mes; ella misma retiene.
+ * Se registran como honorarios: el prestador va como emisor. Las nulas se informan aparte.
+ * Solo se devuelven si cantidad y montos cuadran con los totales del informe del SII. `bte` trae la boleta completa
+ * (glosa, domicilio) y falta si ya estaba guardada (`yaEstan`) o si su página no se pudo leer.
+ */
+export async function leerBteEmitidas(s: SesionSii, rutEmpresa: string, nombreEmpresa: string, anio: number, mes: number, anuladas: any[] = [], yaEstan: Set<string> = new Set()): Promise<{ doc: any; bte?: BoletaTerceros }[]> {
+  const mm = String(mes).padStart(2, '0'), per = `${mm}/${anio}`, period = `${anio}-${mm}`;
+  const filas = new Map<string, FilaBte>(); let inf: ReturnType<typeof leerInformeBte> = null, paginas = 1;
+  for (let pagina = 1; pagina <= Math.min(paginas, 60); pagina++) {
+    const html = await s.html(`${BTE}/bte_indiv_cons2?DIA=1&MESM=${mm}&ANOM=${anio}&TIPO=mensual&AUTEN=RUTCLAVE&CNTR=1&PAGINA=${pagina}`);
+    const x = leerInformeBte(html);
+    if (!x) {
+      const t = lineasDeHtml(html).join(' ');
+      if (pagina === 1 && /NO\s+(SE\s+)?(REGISTRA|EXISTE|HAY|ENCONTR)|INFORME BTE/i.test(t)) return [];
+      console.warn('[sii-portal] bte sin informe', JSON.stringify({ anio, mes, pagina, largo: html.length }));
+      throw new ErrorSii(`el SII no entregó el informe de boletas de terceros de ${per}; no se registró ninguna.`);
+    }
+    inf = x; paginas = x.paginas; x.filas.forEach(f => filas.set(f.codigo, f));
+  }
+  const todas = [...filas.values()], vig = todas.filter(f => !f.nula);
+  const suma = (k: 'bruto' | 'retencion' | 'liquido') => vig.reduce((t, f) => t + f[k], 0);
+  if (vig.length !== inf!.vigentes || todas.length - vig.length !== inf!.anuladas || suma('bruto') !== inf!.bruto || suma('retencion') !== inf!.retencion || suma('liquido') !== inf!.liquido)
+    throw new ErrorSii(`las boletas de terceros de ${per} no cuadran con el informe del SII (leídas: ${vig.length} por $${pesosCL(suma('bruto'))}, retención $${pesosCL(suma('retencion'))}; informe: ${inf!.vigentes} por $${pesosCL(inf!.bruto)}, retención $${pesosCL(inf!.retencion)}); no se registró ninguna.`);
+  todas.filter(f => f.nula).forEach(f => anuladas.push({ folio: f.folio, rutEmisor: f.rut, tipoDoc: TIPO_BTE, period }));
+  const p = partirRut(rutEmpresa), out: { doc: any; bte?: BoletaTerceros }[] = [];
+  for (const f of vig) {
+    let bte: BoletaTerceros | undefined;
+    if (!yaEstan.has(idBoletaHonorarios(f.rut, f.folio, TIPO_BTE))) {
+      try {
+        const html = await s.html(`${BTE}/bte_indiv_cons3?${f.codigo}`), b = leerBoletaTerceros(html, rutEmpresa);
+        if (b && b.folio === f.folio && b.bruto === f.bruto && b.retencion === f.retencion) bte = { ...b, codigo: f.codigo.replace(/^C/i, '') };
+        else console.warn('[sii-portal] bte ilegible', JSON.stringify({ largo: html.length, leida: !!b, rotulos: ['Se', 'Rut:', 'Total Honorarios', 'Impuesto Retenido', 'Fecha:'].map(x => html.includes(x)) }));
+      } catch (e: any) { if (e instanceof ErrorSii && (e.tipo === 'SESION' || e.tipo === 'ESPERA')) throw e; console.warn('[sii-portal] bte no abierta:', e?.message || e); }
+      await new Promise(x => setTimeout(x, 200));
+    }
+    out.push({ bte, doc: {
+      tipoRegistro: 'Honorarios', tipoDocumento: TIPO_BTE, tipoDoc: TIPO_BTE, nombreTipoDoc: 'Boleta de Prestación de Servicios de Terceros Electrónica',
+      folio: f.folio, rutEmisor: f.rut, razonSocialEmisor: f.nombre, rutReceptor: p.conGuion, razonSocialReceptor: nombreEmpresa, fechaEmision: f.fecha,
+      montoNeto: f.bruto, montoIva: f.retencion, montoExento: 0, montoTotal: f.liquido, montoBruto: f.bruto, montoRetencion: f.retencion, montoLiquido: f.liquido,
+      period, origenDocumento: 'BTE_SII_PROPIO',
+    } });
+  }
+  return out;
+}
+
+/** Guarda las BTE leídas (para verlas en PDF) y su glosa en el índice que usa la grilla del RCV. */
+async function guardarBte(empresa: FirebaseFirestore.DocumentReference, leidas: { doc: any; bte?: BoletaTerceros }[]) {
+  const xs = leidas.filter((x): x is { doc: any; bte: BoletaTerceros } => !!x.bte);
+  if (!xs.length) return 0;
+  const lote = adminDb.batch(), ids: Record<string, any> = {};
+  xs.forEach(({ doc, bte }) => {
+    const id = idBoletaHonorarios(bte.rut, bte.folio, TIPO_BTE);
+    ids[id] = { p: doc.period, g: bte.servicios };
+    lote.set(empresa.collection('bhePdf').doc(id), { tipoDoc: TIPO_BTE, folio: bte.folio, rutEmisor: bte.rut, razonSocialEmisor: bte.nombre, fecha: bte.fecha, period: doc.period, glosa: bte.servicios, bte, descargadoEn: new Date().toISOString() });
+  });
+  lote.set(empresa.collection('indices').doc('bhePdf'), { ids }, { merge: true });
+  await lote.commit();
+  return xs.length;
+}
 /** Glosa escrita en el PDF de la boleta; '' si no se puede leer (el PDF se guarda igual). */
 async function leerGlosaPdf(bytes: Uint8Array): Promise<string> {
   try {
@@ -1460,15 +1525,19 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       if (fy?.months?.[mes] !== 'Abierto' && !b.ignorarCierre) {
         return responder(200, { success: false, periodoCerrado: true, error: `El período ${anio}-${String(mes).padStart(2, '0')} está cerrado. Para actualizarlo, ábrelo en Configuraciones > Períodos Contables.` });
       }
+      const guardadas = new Set(Object.keys(((await comp.ref.collection('indices').doc('bhePdf').get()).data() as any)?.ids || {}));
       const errores: string[] = [];
       const intento = async (nombreParte: string, f: () => Promise<any[]>) => { try { return await f(); } catch (e: any) { errores.push(`${nombreParte}: ${e?.message || e}`); return []; } };
-      const [ventas, compras, honorarios] = await Promise.all([
+      const [ventas, compras, recibidas, terceros] = await Promise.all([
         intento('Ventas', () => leerRcv(s, c.rut, nombre, anio, mes, 'VENTA')),
         intento('Compras', () => leerRcv(s, c.rut, nombre, anio, mes, 'COMPRA')),
         intento('Honorarios', () => leerHonorariosRecibidos(s, c.rut, nombre, anio, mes)),
+        intento('Boletas de terceros (BTE)', () => leerBteEmitidas(s, c.rut, nombre, anio, mes, [], guardadas)),
       ]);
+      await guardarBte(comp.ref, terceros);
+      const honorarios = [...recibidas, ...terceros.map((x: any) => x.doc)];
       const documents = [...ventas, ...compras, ...honorarios];
-      if (!documents.length && errores.length === 3) return responder(200, await respaldoSimpleApi(req, token, b, `El SII no respondió: ${errores.join(' | ')}`));
+      if (!documents.length && errores.length >= 3) return responder(200, await respaldoSimpleApi(req, token, b, `El SII no respondió: ${errores.join(' | ')}`));
       resultado = { documents, count: documents.length, source: 'SII_DIRECTO', period: `${anio}-${String(mes).padStart(2, '0')}`,
         resumen: { ventas: ventas.length, compras: compras.length, honorarios: honorarios.length }, apiErrors: errores.length ? errores : undefined };
     } else if (accion === 'xml') {
@@ -1508,6 +1577,15 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       if (!anio || !(desde >= 1 && hasta <= 12 && desde <= hasta)) return responder(400, { success: false, error: 'Falta el período.' });
       const refIndice = comp.ref.collection('indices').doc('bhePdf');
       const yaEstan = new Set(Object.keys(((await refIndice.get()).data() as any)?.ids || {}));
+      // Boletas de terceros (BTE) emitidas por la empresa
+      const nulasBte: any[] = [], fallasBte: string[] = []; let bajadasBte = 0, vigentesBte = 0;
+      for (let mes = desde; mes <= hasta; mes++) {
+        try {
+          const x = await leerBteEmitidas(s, c.rut, nombre, anio, mes, nulasBte, yaEstan);
+          vigentesBte += x.length; bajadasBte += await guardarBte(comp.ref, x);
+          x.forEach(({ doc, bte }) => { const id = idBoletaHonorarios(doc.rutEmisor, doc.folio, TIPO_BTE); if (!bte && !yaEstan.has(id)) fallasBte.push(`Terceros N° ${doc.folio}: no se pudo abrir su detalle`); });
+        } catch (e: any) { fallasBte.push(`Terceros: ${e?.message || e}`); if (e instanceof ErrorSii && (e.tipo === 'SESION' || e.tipo === 'ESPERA')) break; }
+      }
       const r = await bajarPdfHonorarios(s, c.rut, nombre, anio, desde, hasta, yaEstan, async (id, d) => {
         const lote = adminDb.batch();
         lote.set(comp.ref.collection('bhePdf').doc(id), { ...d, descargadoEn: new Date().toISOString() });
@@ -1515,6 +1593,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         lote.set(refIndice, { ids: { [id]: { p: d.period, g: d.glosa } } }, { merge: true });
         await lote.commit();
       });
+      r.bajadas += bajadasBte; r.vigentes += vigentesBte; r.anuladas.push(...nulasBte); r.fallas.push(...fallasBte);
       resultado = r;
       console.log('[sii-portal] bhe_pdf', JSON.stringify({ anio, desde, hasta, bajadas: r.bajadas, vigentes: r.vigentes, sinGlosa: r.sinGlosa, anuladas: r.anuladas.length, fallas: r.fallas.length, seguirEn: r.seguirEn }));
     } else if (accion === 'acuse') {

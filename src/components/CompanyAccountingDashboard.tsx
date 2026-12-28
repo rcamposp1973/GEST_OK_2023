@@ -115,6 +115,7 @@ import { filasComprobantes, lineasParaCopiar, mismaFechaEnMes } from '../utils/c
 import { useProcess } from '../context/ProcessContext';
 import { validateVoucherLine, isCustomAnalysisRequired, sanitizeVoucherLine, sanitizeVoucherLines } from '../utils/voucherValidation';
 import { getLatestOpenPeriod, getCurrentPeriodStr, checkIsPeriodClosed as checkIsPeriodClosedUtil, getNextOpenPeriodAndDate } from '../utils/periodUtils';
+import { pdfBoletaTerceros } from '../utils/btePdf';
 import { conceptoDeBoleta, idBoletaHonorarios } from '../utils/boletaHonorariosPdf';
 import { siiBhePdf, siiRcv, siiXml } from '../servicios/sii';
 import { separarCredenciales, guardarSecretosSii } from '../utils/credencialesSii';
@@ -1789,6 +1790,7 @@ export default function CompanyAccountingDashboard({
       case '32': return '32 (Factura Exenta Papel)';
       case '35': return '35 (Boleta Papel)';
       case '48': return '48 (Comprobante Pago Electrónico)';
+      case '71': return 'BTE (Boleta de Servicios de Terceros emitida)';
       case '110': return '110 (Factura de Exportación)';
       case '111': return '111 (Nota Débito Exportación)';
       case '112': return '112 (Nota Crédito Exportación)';
@@ -3103,6 +3105,7 @@ export default function CompanyAccountingDashboard({
         `• Duplicados ya existentes omitidos: ${duplicateCount}\n` +
         (impuestosCompletadosApi > 0 ? `• Documentos ya cargados a los que se agregó el detalle de otros impuestos: ${impuestosCompletadosApi}\n` : '') +
         (data.message ? `\nDetalle: ${data.message}\n` : '') +
+        (data.apiErrors?.length ? `\nATENCIÓN, esto no se pudo traer:\n${data.apiErrors.map((x: string) => `• ${x}`).join('\n')}\n` : '') +
         `\n• Conexión: ${data.respaldo ? `${data.respaldo} (respaldo: ${data.motivoRespaldo || 'el SII no respondió'})` : 'SII directo (Gest_OK)'}`
       );
 
@@ -4097,7 +4100,7 @@ export default function CompanyAccountingDashboard({
     return onSnapshot(doc(db, 'studies', studyId, 'companies', company.id, 'indices', 'bhePdf'), s => setBoletasPdf((s.data() as any)?.ids || {}), () => {});
   }, [studyId, company.id]);
   const [bajandoBoletas, setBajandoBoletas] = useState(false);
-  const boletaPdfDe = (d: any) => (d.tipoRegistro === 'Honorarios' ? boletasPdf[idBoletaHonorarios(d.rutEmisor, d.folio)] : undefined);
+  const boletaPdfDe = (d: any) => (d.tipoRegistro === 'Honorarios' ? boletasPdf[idBoletaHonorarios(d.rutEmisor, d.folio, d.tipoDoc)] : undefined);
   const descargarBoletasPdf = async (anio: number, desde: number, hasta: number) => {
     if (bajandoBoletas) return;
     setBajandoBoletas(true);
@@ -4113,8 +4116,8 @@ export default function CompanyAccountingDashboard({
         if (!r.seguirEn) break;
         mes = r.seguirEn;
       }
-      const claves = new Set(nulas.map(n => idBoletaHonorarios(n.rutEmisor, n.folio)));
-      const enRcv = rcvDocuments.filter(d => d.tipoRegistro === 'Honorarios' && (d as any).estado !== 'Anulado' && claves.has(idBoletaHonorarios(d.rutEmisor, d.folio)));
+      const claves = new Set(nulas.map(n => idBoletaHonorarios(n.rutEmisor, n.folio, n.tipoDoc)));
+      const enRcv = rcvDocuments.filter(d => d.tipoRegistro === 'Honorarios' && (d as any).estado !== 'Anulado' && claves.has(idBoletaHonorarios(d.rutEmisor, d.folio, d.tipoDoc)));
       setAvisoXml([
         !vigentes && !fallas.length ? 'El SII no informa boletas de honorarios vigentes en el período.' : `Boletas de honorarios: ${bajadas} PDF nuevo(s) guardado(s). Se ven con el botón "Ver".`,
         claves.size ? `${claves.size} nula(s), no se bajaron.` : '',
@@ -4126,9 +4129,13 @@ export default function CompanyAccountingDashboard({
     } finally { setBajandoBoletas(false); }
   };
   const verBoletaPdf = async (d: any) => {
-    const id = idBoletaHonorarios(d.rutEmisor, d.folio);
+    const id = idBoletaHonorarios(d.rutEmisor, d.folio, d.tipoDoc);
     try {
       const x: any = (await getDoc(doc(db, 'studies', studyId, 'companies', company.id, 'bhePdf', id))).data();
+      if (x?.bte) {
+        abrirDocumento({ id: `bhe_${company.id}_${id}`, titulo: `BOLETA DE SERVICIOS DE TERCEROS N° ${d.folio}`, detalle: d.razonSocialEmisor || '', pestana: `N° ${d.folio} ${d.razonSocialEmisor || ''}`.trim(), nombreArchivo: `BTE_${d.folio}.pdf`, archivo: pdfBoletaTerceros(x.bte) });
+        return;
+      }
       if (!x?.pdfBase64) { alert('El PDF de esta boleta no está guardado. Descárgalo con "Boletas de honorarios (PDF)".'); return; }
       const bin = atob(x.pdfBase64);
       abrirDocumento({
@@ -7266,7 +7273,7 @@ export default function CompanyAccountingDashboard({
                 <button type="button" disabled={bajandoBoletas} onClick={() => {
                   const [y, m] = selectedRcvPeriod.split('-').map(Number), hoy = new Date();
                   const hasta = y === hoy.getFullYear() ? hoy.getMonth() + 1 : 12;
-                  if (window.confirm(`Se bajarán del SII los PDF de las boletas de honorarios recibidas de enero a ${String(hasta).padStart(2, '0')}/${y}.\n\nLas nulas y las que ya están guardadas no se bajan. Puede tardar unos minutos; puedes seguir trabajando.\n\n(El mes ${String(m).padStart(2, '0')}/${y} se baja solo cada vez que sincronizas con el SII.)`)) descargarBoletasPdf(y, 1, hasta);
+                  if (window.confirm(`Se bajarán del SII los PDF de las boletas de honorarios recibidas y de las boletas de terceros (BTE) emitidas de enero a ${String(hasta).padStart(2, '0')}/${y}.\n\nLas nulas y las que ya están guardadas no se bajan. Puede tardar unos minutos; puedes seguir trabajando.\n\n(El mes ${String(m).padStart(2, '0')}/${y} se baja solo cada vez que sincronizas con el SII.)`)) descargarBoletasPdf(y, 1, hasta);
                 }}
                   className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs px-3 py-2 rounded-lg border border-slate-300 whitespace-nowrap disabled:opacity-50"
                   title="Baja del SII el PDF de cada boleta de honorarios recibida del año, con su glosa. Las nulas no se bajan.">

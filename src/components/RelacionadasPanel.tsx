@@ -158,7 +158,7 @@ export default function RelacionadasPanel({ studyId, companyId, companyRut, comp
             </tr></thead>
             <tbody>
               {relacionadas.map(a => {
-                const inf = informePorRut(vouchers, accounts, a.rut, hasta);
+                const inf = informePorRut(vouchers, accounts, a.rut, hasta, '', { soloSaldos: true });
                 const tr = transaccionesConRelacionada(rcv, a.rut, desde, hasta);
                 const enEstudio = empresas.find(e => e.id !== companyId && limpiar(e.rut) === limpiar(a.rut));
                 const cu = cuadros[a.id];

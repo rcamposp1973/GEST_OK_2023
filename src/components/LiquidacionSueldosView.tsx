@@ -7,7 +7,7 @@ import { generarLRE, aAnsi, REGIONES_LRE } from '../utils/lre';
 import PreviredLibroView from './payroll/PreviredLibroView';
 import { InputNumeroEvento } from './ui/NumeroCL';
 import { db } from '../lib/firebase';
-import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc, onSnapshot } from 'firebase/firestore';
 import { auth } from '../lib/firebase';
 import { 
   FileSpreadsheet, Calculator, Download, CheckCircle2, AlertCircle, 
@@ -943,7 +943,8 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
       // a sus documentos con saldo, primero los que vencen antes. Lo que no tiene documento se abona sin documento.
       if (totals.totalAnticipos + totalPrestamosEmpresa > 0) {
         const hoy = new Date().toISOString().slice(0, 10);
-        const cuentaPersonal = cuentaCorrientePersonal(vouchers, accAnticiposPersonal.id, hoy, anteriores.map(v => v.id));
+        const calces = (await getDocs(collection(db, 'studies', studyId, 'companies', companyId, 'accountMatches'))).docs.map(x => ({ ...(x.data() as any), id: x.id })).filter(m => m.status !== 'DESCALZADO');
+        const cuentaPersonal = cuentaCorrientePersonal(vouchers, accAnticiposPersonal.id, hoy, anteriores.map(v => v.id), calces);
         const limpio = (r: string) => String(r || '').replace(/[^0-9kK]/g, '').toUpperCase();
         for (const slip of slipsForPeriod) {
           const descuento = Math.round((slip.anticipos || 0) + (slip.prestamosEmpresa || 0));

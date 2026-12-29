@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { ChartOfAccount, Employee, Voucher } from '../types';
+import { useCalces } from '../hooks/useCalces';
 import { cuentaCorrientePersonal, TIPOS_DOC_PERSONAL, armarCuotas, sumarMeses, type TipoDocPersonal } from '../utils/cuentaPersonal';
 import { otorgarDocumentoPersonal } from '../servicios/personal';
 
@@ -19,7 +20,8 @@ export default function CuentaPersonalView({ studyId, companyId, vouchers, accou
   const movibles = useMemo(() => accounts.filter(a => (a as any).isImputable !== false && (a as any).allowsMovement !== false && !(a as any).isGroup)
     .sort((a, b) => String(a.code).localeCompare(String(b.code))), [accounts]);
   const control = accounts.find(a => a.id === cuentaControlId);
-  const cuenta = useMemo(() => (control ? cuentaCorrientePersonal(vouchers, control.id, hoy) : []), [vouchers, control, hoy]);
+  const { calces, error: errorCalces } = useCalces(studyId, companyId, vouchers);
+  const cuenta = useMemo(() => (control && calces ? cuentaCorrientePersonal(vouchers, control.id, hoy, [], calces) : []), [vouchers, control, hoy, calces]);
   const [abierto, setAbierto] = useState<string>('');
   const [form, setForm] = useState<null | { rut: string; tipo: TipoDocPersonal; monto: string; fecha: string; cuotas: string; primerVencimiento: string; cuentaPagoId: string; glosa: string }>(null);
   const [trabajando, setTrabajando] = useState(false);
@@ -84,6 +86,7 @@ export default function CuentaPersonalView({ studyId, companyId, vouchers, accou
           </div>
         </div>
         {!control && <p className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3 py-2">Elige la cuenta de control (por ejemplo, "Deudores del personal" o "Anticipos al personal"). Es la misma que usa la centralización de remuneraciones para los descuentos.</p>}
+        {control && !calces && <p className="text-xs text-slate-600">{errorCalces ? `No se pudieron leer las compensaciones (${errorCalces}). Actualiza la página.` : 'Leyendo las compensaciones…'}</p>}
         {msg && <p className={`text-xs rounded-lg px-3 py-2 border ${msg.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`} style={{ whiteSpace: 'pre-line' }}>{msg.texto}</p>}
 
         {form && (

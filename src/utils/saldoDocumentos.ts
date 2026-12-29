@@ -1,17 +1,9 @@
 /**
  * Tesorería: saldo pendiente de cada documento (factura, boleta, nota) según los libros.
- *
- * Une cobros y pagos con ventas y compras sin heurísticas de glosa:
- * - Por cobrar: cuentas de clientes (activo). Por pagar: cuentas de proveedores (pasivo).
- * - Cada línea aporta lo que sigue ABIERTO (monto menos lo pareado en el análisis de cuentas), sumado por
- *   RUT + número de documento. Un pago con referencia al documento lo rebaja aunque no esté pareado; un pago
- *   sin referencia lo rebaja cuando está pareado contra él.
- * - Desde la última apertura vigente (lo anterior viene en ella). Los abonos parciales dejan el resto pendiente.
+ * No calcula nada propio: suma por RUT + número lo que entrega el auxiliar único (documentosDeCuenta).
  */
-import { calcesVigentes } from './calcesVigentes';
 import type { AccountMatch, ChartOfAccount, Voucher } from '../types';
-import { comprobantesVigentes, claveDocumentoLinea } from './analisisCuenta';
-import { pareadoPorLinea } from './pareoParcial';
+import { claseAuxiliar, documentosDeCuenta, esCuentaAuxiliar } from './auxiliarUnico';
 import { normRut, numeroDoc } from './compensacionGlobal';
 
 export type LadoDoc = 'COBRAR' | 'PAGAR';
@@ -48,38 +40,28 @@ export function saldosDocumentos(d: {
   /** Cuentas exactas a usar (p. ej. remuneraciones por pagar); si no se indican, se reconocen por el lado */
   cuentaIds?: string[];
 }): Map<string, SaldoDocumento> {
-  const cuentas = new Set<string>();
-  d.accounts.forEach(a => {
-    const usar = d.cuentaIds ? d.cuentaIds.includes(a.id) : (a.isImputable !== false && esCuentaDelLado(a, d.lado));
-    if (usar) { cuentas.add(a.id); cuentas.add('code:' + a.code); }
-  });
-  // Pareos con un comprobante eliminado o anulado (factura descontabilizada) no cuentan
-  const pareado = pareadoPorLinea(d.matches ? calcesVigentes(d.matches, d.vouchers) : []);
+  const cuentas = d.cuentaIds ? d.accounts.filter(a => d.cuentaIds!.includes(a.id)) : cuentasDelLado(d.accounts, d.lado);
   const signo = d.lado === 'COBRAR' ? 1 : -1;
   const out = new Map<string, SaldoDocumento>();
-  for (const v of comprobantesVigentes(d.vouchers, d.corte)) {
-    (v.lines || []).forEach((l, i) => {
-      if (!cuentas.has(l.accountId) && !cuentas.has('code:' + l.accountCode)) return;
-      const k = claveDocumentoLinea(l);
-      if (!k) return;
-      const [rut, num, tipoNota] = k.split('|');
-      const p = pareado.get(`${v.id}_${i}`);
-      const deb = Math.max(0, (Number(l.debit) || 0) - (p?.debit || 0));
-      const cre = Math.max(0, (Number(l.credit) || 0) - (p?.credit || 0));
-      const s = out.get(k) || { rut, numero: tipoNota ? `${tipoNota} ${num}` : num, documentado: 0, aplicado: 0, saldo: 0, vencimiento: '' };
-      // Lado "documento": cargo en clientes / abono en proveedores
-      const aumento = signo > 0 ? (Number(l.debit) || 0) : (Number(l.credit) || 0);
-      const rebaja = signo > 0 ? (Number(l.credit) || 0) : (Number(l.debit) || 0);
-      s.documentado += aumento;
-      s.aplicado += rebaja;
-      s.saldo += signo * (deb - cre);
-      if (l.dueDate && String(l.dueDate) > s.vencimiento) s.vencimiento = String(l.dueDate).slice(0, 10);
-      out.set(k, s);
-    });
-  }
-  out.forEach(s => { s.documentado = Math.round(s.documentado); s.aplicado = Math.round(s.aplicado); s.saldo = Math.round(s.saldo); });
+  cuentas.forEach(cuenta => documentosDeCuenta({ vouchers: d.vouchers, matches: d.matches || [], cuenta, corte: d.corte, porDocumento: true }).forEach(x => {
+    if (!x.clave) return;
+    const [rut, num, nota] = x.clave.split('|');
+    const s = out.get(x.clave) || { rut, numero: nota ? `${nota} ${num}` : num, documentado: 0, aplicado: 0, saldo: 0, vencimiento: '' };
+    s.documentado += signo > 0 ? x.cargos : x.abonos;
+    s.aplicado += signo > 0 ? x.abonos : x.cargos;
+    s.saldo += signo * x.neto;
+    if (x.vence > s.vencimiento) s.vencimiento = x.vence;
+    out.set(x.clave, s);
+  }));
   return out;
 }
+
+/** Cuentas de clientes (por cobrar) o de proveedores y honorarios (por pagar): las mismas para todas las pantallas. */
+export const cuentasDelLado = (accounts: ChartOfAccount[], lado: LadoDoc): ChartOfAccount[] => accounts.filter(a => {
+  if (a.isImputable === false || !(esCuentaAuxiliar(a) || esCuentaDelLado(a, lado))) return false;
+  const clase = claseAuxiliar(a);
+  return lado === 'COBRAR' ? a.type === 'Activo' && clase === 'CLIENTES' : a.type === 'Pasivo' && (clase === 'PROVEEDORES' || clase === 'HONORARIOS');
+});
 
 /** Estado de un documento del RCV frente a los libros. */
 export function estadoEnLibros(saldos: Map<string, SaldoDocumento>, rut: unknown, folio: unknown, montoDocumento: number):

@@ -287,7 +287,7 @@ export const AgingDeudasView: React.FC<AgingDeudasViewProps> = ({
       Fecha_Emision: r.fechaEmision,
       Fecha_Vencimiento: r.fechaVencimiento,
       Dias_Mora: r.diasMora,
-      Tramo_Aging: r.bucket,
+      Tramo: r.bucket,
       Monto_Pendiente: r.montoPendiente
     }));
 
@@ -300,7 +300,7 @@ export const AgingDeudasView: React.FC<AgingDeudasViewProps> = ({
       Fecha_Emision: p.fechaEmision,
       Fecha_Vencimiento: p.fechaVencimiento,
       Dias_Mora: p.diasMora,
-      Tramo_Aging: p.bucket,
+      Tramo: p.bucket,
       Monto_Pendiente: p.montoPendiente
     }));
 
@@ -309,18 +309,18 @@ export const AgingDeudasView: React.FC<AgingDeudasViewProps> = ({
     const wsRec = XLSX.utils.json_to_sheet(detailRecRows);
     const wsPay = XLSX.utils.json_to_sheet(detailPayRows);
 
-    XLSX.utils.book_append_sheet(wb, wsSummary, 'Resumen_Aging');
+    XLSX.utils.book_append_sheet(wb, wsSummary, 'Resumen');
     XLSX.utils.book_append_sheet(wb, wsRec, 'Cobranzas_Clientes');
     XLSX.utils.book_append_sheet(wb, wsPay, 'Pagos_Proveedores');
 
-    XLSX.writeFile(wb, `Informe_Gerencial_Aging_${company.name.replace(/\s+/g, '_')}_${periodStr}.xlsx`);
+    XLSX.writeFile(wb, `Antiguedad_de_deudas_${company.name.replace(/\s+/g, '_')}_${periodStr}.xlsx`);
   };
 
   return (
     <div className="space-y-6 animate-fadeIn">
       {/* HEADER ESTANDARIZADO DE MÓDULO */}
       <StandardModuleHeader
-        title="Aging de Deudas & Antigüedad de Cartera"
+        title="Antigüedad de deudas"
         subtitle={`Empresa: ${company.name} — Matriz de vencimientos de Cuentas por Cobrar (Clientes) y Cuentas por Pagar (Proveedores) con proyección de liquidez neta.`}
         icon={Clock}
         iconBgColor="bg-indigo-600"
@@ -365,7 +365,7 @@ export const AgingDeudasView: React.FC<AgingDeudasViewProps> = ({
             <button
               onClick={handleExportExcel}
               className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 px-3 py-1.5 rounded-xl text-xs font-semibold shadow-2xs transition-all cursor-pointer"
-              title="Exportar Aging a Excel"
+              title="Exportar a Excel"
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
               <span>Exportar Excel</span>
@@ -390,7 +390,7 @@ export const AgingDeudasView: React.FC<AgingDeudasViewProps> = ({
           }`}
         >
           <Layers className="w-4 h-4" />
-          <span>Matriz de Aging Cruzada</span>
+          <span>Por cobrar y por pagar</span>
         </button>
 
         <button

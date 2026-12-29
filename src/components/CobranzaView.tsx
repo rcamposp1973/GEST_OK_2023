@@ -9,10 +9,17 @@ import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, setDoc } from '
 import { Company, ChartOfAccount, Auxiliary, RCVDocument, Voucher, CollectionRecord, CollectionItem, FiscalPeriodYear, AccountMatch, MatchedLineRef } from '../types';
 import { checkIsPeriodClosed } from '../utils/periodUtils';
 import { logAuditEvent } from '../utils/auditLogger';
-import { saldosDocumentos, estadoEnLibros } from '../utils/saldoDocumentos';
+import { carteraDesdeLibros, esNotaCredito as isNotaCredito } from '../utils/cartera';
+import { cuentasDelLado } from '../utils/saldoDocumentos';
+import { hoyISO } from '../utils/observerReports';
+import { fechaCL } from '../utils/fechasChile';
+import { useCalces } from '../hooks/useCalces';
+import { normRut } from '../utils/compensacionGlobal';
 import { sanitizeVoucherLines } from '../utils/voucherValidation';
 import { getOrganizedPaymentAccounts, isDefaultBankAccount, isFondoFijoOrCaja } from '../utils/paymentAccountUtils';
 import PaymentAccountsConfigModal from './PaymentAccountsConfigModal';
+
+const pesos = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(n).toLocaleString('es-CL')}`;
 
 interface CobranzaViewProps {
   studyId: string;
@@ -23,12 +30,18 @@ interface CobranzaViewProps {
   vouchers: Voucher[];
   fiscalYears: FiscalPeriodYear[];
   onVouchersUpdated?: () => void;
+  /** Parámetros RCV: cuenta de clientes por defecto */
+  rcvParams?: { defaultCustomerAccountId?: string } | null;
 }
 
 
-const isNotaCredito = (tipoDoc: string | number) => {
-  const str = String(tipoDoc).toLowerCase();
-  return str === '61' || str.includes('61') || str.includes('crédito') || str.includes('credito');
+const TRAMOS: Record<string, { nombre: string; color: string }> = {
+  AL_DIA: { nombre: 'Al día', color: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+  '1_30': { nombre: '1 a 30 días', color: 'bg-sky-100 text-sky-800 border-sky-200' },
+  '31_60': { nombre: '31 a 60 días', color: 'bg-blue-100 text-blue-800 border-blue-200' },
+  '61_90': { nombre: '61 a 90 días', color: 'bg-amber-100 text-amber-800 border-amber-200' },
+  MAS_90: { nombre: 'Más de 90 días', color: 'bg-rose-100 text-rose-800 border-rose-200 font-bold' },
+  SIN_CONTABILIZAR: { nombre: 'Sin contabilizar', color: 'bg-slate-100 text-slate-700 border-slate-300' },
 };
 
 export default function CobranzaView({
@@ -39,7 +52,8 @@ export default function CobranzaView({
   rcvDocuments,
   vouchers,
   fiscalYears,
-  onVouchersUpdated
+  onVouchersUpdated,
+  rcvParams
 }: CobranzaViewProps) {
   const [collectionRecords, setCollectionRecords] = useState<CollectionRecord[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -98,16 +112,8 @@ export default function CobranzaView({
   }, [availableForSelection, selectedDepositAccountId, accounts]);
 
   // Fetch Collections
-  // Pareos del análisis de cuentas: unen pagos sin referencia con su documento
-  const [pareosCuenta, setPareosCuenta] = useState<AccountMatch[]>([]);
-  const cargarPareos = async () => {
-    try {
-      const snap = await getDocs(collection(companyRef, 'accountMatches'));
-      setPareosCuenta(snap.docs.map(d => ({ id: d.id, ...d.data() } as AccountMatch)).filter(m => m.status !== 'DESCALZADO'));
-    } catch (err) {
-      console.error('Error cargando pareos:', err);
-    }
-  };
+  // Compensaciones: sin ellas no se listan documentos, porque uno ya cerrado se vería pendiente
+  const { calces, error: errorCalces, recargar } = useCalces(studyId, company.id, vouchers);
 
   const fetchCollections = async () => {
     setLoading(true);
@@ -125,129 +131,28 @@ export default function CobranzaView({
 
   useEffect(() => {
     fetchCollections();
-    cargarPareos();
   }, [company.id]);
 
-  // Invoices & Credit Notes from RCV (Ventas) pending collection
-  const invoicesWithAging = useMemo(() => {
-    const collectedDocIds = new Set<string>();
-    collectionRecords.forEach(rec => {
-      if (rec.status !== 'Anulado' && rec.items) {
-        rec.items.forEach(it => {
-          if (it.rcvDocId) collectedDocIds.add(it.rcvDocId);
-        });
-      }
-    });
+  // Lo pendiente sale de los libros (auxiliar único), igual que en Auxiliares y Antigüedad de deudas
+  const cartera = useMemo(() => (calces && !loading ? carteraDesdeLibros({
+    vouchers, matches: calces, accounts, rcv: rcvDocuments, lado: 'COBRAR', hoy: hoyISO(), rutEmpresa: company.rut,
+    operaciones: collectionRecords.map(r => ({ nombre: `la recaudación N° ${r.recordNumber}`, anulada: r.status === 'Anulado', voucherId: r.voucherId, items: r.items })),
+  }) : { documentos: [], otros: [], sinContabilizar: [], total: 0 }), [calces, loading, vouchers, accounts, rcvDocuments, collectionRecords, company.rut]);
+  const invoicesWithAging = useMemo(() => [...cartera.documentos, ...cartera.sinContabilizar].map(d => {
+    const agingCategory = d.contabilizado ? d.tramo : 'SIN_CONTABILIZAR';
+    return { ...d, customerRut: d.rut, customerName: d.nombre, diffDays: d.dias, agingCategory, agingLabel: d.esNota && d.contabilizado ? 'Rebaja' : TRAMOS[agingCategory].nombre,
+      badgeColor: d.esNota && d.contabilizado ? 'bg-rose-100 text-rose-800 border-rose-300 font-bold' : TRAMOS[agingCategory].color };
+  }), [cartera]);
 
-    // Saldo de cada documento en los libros (cobros, abonos parciales, notas de crédito y pareos)
-    const saldos = saldosDocumentos({ vouchers, accounts, matches: pareosCuenta, lado: 'COBRAR' });
-
-    const today = new Date();
-
-    return rcvDocuments
-      .filter(doc => {
-        if (doc.tipoRegistro !== 'Venta') return false;
-        if (collectedDocIds.has(doc.id)) return false;
-
-        const customerRut = (doc.rutReceptor || doc.rutEmisor || '').toUpperCase().replace(/\./g, '').trim();
-        const folio = String(doc.folio || '').trim();
-        const isNC = isNotaCredito(doc.tipoDoc);
-
-        // Factura ya cobrada en los libros: no se lista
-        if (!isNC && estadoEnLibros(saldos, customerRut, folio, doc.montoTotal).pagado) {
-          return false;
-        }
-
-        return true;
-      })
-      .map(doc => {
-        const isNC = isNotaCredito(doc.tipoDoc);
-        // Abonos parciales: se cobra solo lo pendiente según los libros
-        const estado = isNC ? null : estadoEnLibros(saldos, (doc.rutReceptor || doc.rutEmisor || ''), doc.folio, doc.montoTotal);
-        if (estado?.enLibros && estado.pendiente < doc.montoTotal) {
-          doc = { ...doc, montoOriginal: doc.montoTotal, montoTotal: estado.pendiente } as any;
-        }
-        const customerRut = (doc.rutReceptor || doc.rutEmisor || '').toUpperCase().replace(/\./g, '').trim();
-        const customerName = doc.razonSocialReceptor || doc.razonSocialEmisor || 'Cliente sin razón social';
-        const issueDate = new Date(doc.fechaEmision);
-        const diffTime = Math.abs(today.getTime() - issueDate.getTime());
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-
-        let agingCategory = '0-30';
-        let agingLabel = '0-30 días (Vigente)';
-        let badgeColor = 'bg-emerald-100 text-emerald-800 border-emerald-200';
-
-        if (isNC) {
-          agingCategory = 'NC';
-          agingLabel = 'Nota de Crédito (Rebaja)';
-          badgeColor = 'bg-rose-100 text-rose-800 border-rose-300 font-bold';
-        } else if (diffDays > 90) {
-          agingCategory = '+90';
-          agingLabel = '+90 días (Vencido)';
-          badgeColor = 'bg-rose-100 text-rose-800 border-rose-200 font-bold';
-        } else if (diffDays > 60) {
-          agingCategory = '61-90';
-          agingLabel = '61-90 días (Crítico)';
-          badgeColor = 'bg-amber-100 text-amber-800 border-amber-200';
-        } else if (diffDays > 30) {
-          agingCategory = '31-60';
-          agingLabel = '31-60 días';
-          badgeColor = 'bg-blue-100 text-blue-800 border-blue-200';
-        }
-
-        return {
-          ...doc,
-          customerRut,
-          customerName,
-          diffDays,
-          agingCategory,
-          agingLabel,
-          badgeColor
-        };
-      });
-  }, [rcvDocuments, collectionRecords, vouchers, accounts, pareosCuenta]);
-
-  // Aging Summary Metrics
+  // Por tramo: documentos, menos notas de crédito, más pagos sin documento y saldos a favor. La suma es el saldo del mayor.
   const agingStats = useMemo(() => {
-    let totalPending = 0;
-    let count0_30 = 0;
-    let sum0_30 = 0;
-    let count31_60 = 0;
-    let sum31_60 = 0;
-    let count61_90 = 0;
-    let sum61_90 = 0;
-    let countOver90 = 0;
-    let sumOver90 = 0;
-
-    invoicesWithAging.forEach(inv => {
-      const isNC = isNotaCredito(inv.tipoDoc);
-      const effAmount = isNC ? -inv.montoTotal : inv.montoTotal;
-      totalPending += effAmount;
-
-      if (inv.agingCategory === '0-30') {
-        count0_30++;
-        sum0_30 += effAmount;
-      } else if (inv.agingCategory === '31-60') {
-        count31_60++;
-        sum31_60 += effAmount;
-      } else if (inv.agingCategory === '61-90') {
-        count61_90++;
-        sum61_90 += effAmount;
-      } else if (inv.agingCategory === '+90') {
-        countOver90++;
-        sumOver90 += effAmount;
-      }
-    });
-
-    return {
-      totalPending,
-      totalCount: invoicesWithAging.length,
-      sum0_30, count0_30,
-      sum31_60, count31_60,
-      sum61_90, count61_90,
-      sumOver90, countOver90
-    };
-  }, [invoicesWithAging]);
+    const tramos: Record<string, { suma: number; docs: number }> = {};
+    ['AL_DIA', '1_30', '31_60', '61_90', 'MAS_90'].forEach(k => { tramos[k] = { suma: 0, docs: 0 }; });
+    cartera.documentos.forEach(d => { tramos[d.tramo].suma += d.esNota ? -d.montoTotal : d.montoTotal; tramos[d.tramo].docs++; });
+    cartera.otros.forEach(o => { tramos[o.tramo].suma += o.saldo; tramos[o.tramo].docs++; });
+    return { totalPending: cartera.total, totalCount: cartera.documentos.length, tramos,
+      otros: cartera.otros.reduce((t, o) => t + o.saldo, 0), sinContabilizar: cartera.sinContabilizar.reduce((t, d) => t + (d.esNota ? -d.montoTotal : d.montoTotal), 0) };
+  }, [cartera]);
 
   // Filtered Pending Invoices
   const filteredPending = useMemo(() => {
@@ -255,13 +160,13 @@ export default function CobranzaView({
       if (agingFilter !== 'Todos' && inv.agingCategory !== agingFilter) return false;
       if (customerSearch.trim()) {
         const q = customerSearch.toLowerCase();
-        const rutMatch = (inv.customerRut || inv.rutEmisor || '').toLowerCase().includes(q);
-        const nameMatch = (inv.customerName || inv.razonSocialEmisor || '').toLowerCase().includes(q);
+        const rutMatch = inv.rut.toLowerCase().includes(q);
+        const nameMatch = inv.nombre.toLowerCase().includes(q);
         const folioMatch = String(inv.folio || '').toLowerCase().includes(q);
         if (!rutMatch && !nameMatch && !folioMatch) return false;
       }
       // Column search filters
-      if (colFilterDate.trim() && !inv.fechaEmision.toLowerCase().includes(colFilterDate.toLowerCase().trim())) {
+      if (colFilterDate.trim() && !`${fechaCL(inv.fechaEmision)} ${inv.fechaEmision}`.includes(colFilterDate.toLowerCase().trim())) {
         return false;
       }
       if (colFilterType !== 'Todos') {
@@ -271,10 +176,10 @@ export default function CobranzaView({
       if (colFilterFolio.trim() && !String(inv.folio).toLowerCase().includes(colFilterFolio.toLowerCase().trim())) {
         return false;
       }
-      if (colFilterRut.trim() && !(inv.customerRut || inv.rutEmisor || '').toLowerCase().includes(colFilterRut.toLowerCase().trim())) {
+      if (colFilterRut.trim() && !inv.rut.toLowerCase().includes(colFilterRut.toLowerCase().trim())) {
         return false;
       }
-      if (colFilterRazon.trim() && !(inv.customerName || inv.razonSocialEmisor || '').toLowerCase().includes(colFilterRazon.toLowerCase().trim())) {
+      if (colFilterRazon.trim() && !inv.nombre.toLowerCase().includes(colFilterRazon.toLowerCase().trim())) {
         return false;
       }
       if (colFilterDays.trim() && !String(inv.diffDays).includes(colFilterDays.trim())) {
@@ -309,9 +214,10 @@ export default function CobranzaView({
     invoicesWithAging.forEach(inv => {
       if (selectedInvoiceIds[inv.id] !== undefined) {
         items.push({
-          rcvDocId: inv.id,
-          rut: inv.customerRut || inv.rutReceptor || inv.rutEmisor,
-          razonSocial: inv.customerName || inv.razonSocialReceptor || inv.razonSocialEmisor,
+          ...(inv.rcvDocId ? { rcvDocId: inv.rcvDocId } : {}),
+          ...(inv.cuentaId ? { cuentaId: inv.cuentaId } : {}),
+          rut: inv.rut,
+          razonSocial: inv.nombre,
           tipoDoc: inv.tipoDoc,
           folio: inv.folio,
           montoTotal: inv.montoTotal,
@@ -405,36 +311,30 @@ export default function CobranzaView({
       const nextRecordNumber = (collectionRecords.length > 0 ? Math.max(...collectionRecords.map(r => r.recordNumber || 0)) : 0) + 1;
       const nextVoucherNumber = await getNextVoucherNumber(studyId, company.id, 0, vouchers.reduce((m, v) => Math.max(m, v.voucherNumber || 0), 0));
 
-      // Buscar cuenta de Clientes por Cobrar
-      const customerReceivableAcc = accounts.find(a => 
-        a.code.startsWith('1-1-02') || a.code.startsWith('1.1.02') || 
-        a.code.startsWith('1102') || a.code.startsWith('1104') || 
-        a.code.startsWith('1.1.04') ||
-        a.name.toLowerCase().includes('cliente')
-      ) || faltaCuenta('Clientes por Cobrar');
+      // Cada documento se rebaja en la cuenta donde está registrado. Si aún no está contabilizado: la de Parámetros RCV o la única de clientes.
+      const deClientes = cuentasDelLado(accounts, 'COBRAR');
+      const porDefecto = accounts.find(a => a.id === rcvParams?.defaultCustomerAccountId) || (deClientes.length === 1 ? deClientes[0] : undefined);
+      const cuentasItems = selectedItemsToCollect.items.map(it => accounts.find(a => a.id === it.cuentaId) || porDefecto || faltaCuenta('Clientes por Cobrar (Parámetros RCV)'));
+      const customerReceivableAcc = cuentasItems.every(c => c.id === cuentasItems[0].id) ? cuentasItems[0] : null;
+      // Compensación pura con montos distintos: el lado mayor se usa solo hasta lo compensable
+      const tope = !isBankUsed && isComp && !isExact ? selectedItemsToCollect.compensatedAmount : Infinity;
+      const queda = { nota: tope, factura: tope };
 
       // 1. Líneas contables de Clientes por Cobrar por cada documento
       const customerLines = selectedItemsToCollect.items.map((it, idx) => {
         const isNC = isNotaCredito(it.tipoDoc);
-        let amount = Math.abs(it.montoCobrado);
-
-        // Si es compensación pura sin banco y los montos difieren, topar al monto compensable
-        if (!isBankUsed && isComp && !isExact) {
-          const compCap = selectedItemsToCollect.compensatedAmount;
-          if (isNC && selectedItemsToCollect.totalNC > compCap) {
-            amount = compCap;
-          } else if (!isNC && selectedItemsToCollect.totalFacturas > compCap) {
-            amount = compCap;
-          }
-        }
+        const lado = isNC ? 'nota' : 'factura';
+        const amount = Math.min(Math.abs(it.montoCobrado), queda[lado]);
+        queda[lado] -= amount;
+        const cuentaDoc = cuentasItems[idx];
 
         const docRefStr = `${it.tipoDoc} N° ${it.folio}`;
 
         return {
           id: `line_cust_${idx + 1}`,
-          accountId: customerReceivableAcc.id,
-          accountCode: customerReceivableAcc.code,
-          accountName: customerReceivableAcc.name,
+          accountId: cuentaDoc.id,
+          accountCode: cuentaDoc.code,
+          accountName: cuentaDoc.name,
           auxiliaryRut: it.rut,
           auxiliaryName: it.razonSocial,
           debit: isNC ? amount : 0,
@@ -444,7 +344,7 @@ export default function CobranzaView({
             ? `${isNC ? 'APLICACIÓN NC' : 'COMPENSACIÓN FACTURA'} ${docRefStr} (${it.razonSocial})`
             : `COBRO ${isNC ? 'NC' : 'FACTURA'} ${docRefStr} (${it.razonSocial})`
         };
-      });
+      }).filter(l => l.debit || l.credit);
 
       // 2. Línea de Banco: SOLO SI EL BANCO REALMENTE SE UTILIZA
       const rawVoucherLines: any[] = [...customerLines];
@@ -545,7 +445,7 @@ export default function CobranzaView({
       await addDoc(collection(companyRef, 'collections'), newRecordData);
 
       // 6. Si es una compensación o aplicación de Nota de Crédito, registrar automáticamente el calce en accountMatches
-      if (isComp || !isBankUsed) {
+      if (customerReceivableAcc && (isComp || !isBankUsed)) {
         try {
           const matchId = `match_col_${vRef.id}`;
           const matchedLinesRef: MatchedLineRef[] = voucherLines
@@ -597,6 +497,7 @@ export default function CobranzaView({
       setShowCollectModal(false);
       setSelectedInvoiceIds({});
       fetchCollections();
+      recargar();
       if (onVouchersUpdated) onVouchersUpdated();
     } catch (err: any) {
       console.error('Error processing collection:', err);
@@ -667,27 +568,32 @@ export default function CobranzaView({
   // Unique customers for Current Account statement
   const customersList = useMemo(() => {
     const map = new Map<string, { rut: string; razonSocial: string; totalPending: number }>();
-    invoicesWithAging.forEach(inv => {
-      const cleanRut = inv.rutEmisor.trim().toUpperCase();
-      const current = map.get(cleanRut) || { rut: cleanRut, razonSocial: inv.razonSocialEmisor, totalPending: 0 };
-      current.totalPending += inv.montoTotal;
-      map.set(cleanRut, current);
-    });
+    const suma = (rut: string, nombre: string, monto: number) => {
+      const k = normRut(rut), c = map.get(k) || { rut: k, razonSocial: nombre, totalPending: 0 };
+      c.totalPending += monto; map.set(k, c);
+    };
+    cartera.documentos.forEach(d => suma(d.rut, d.nombre, d.esNota ? -d.montoTotal : d.montoTotal));
+    cartera.otros.forEach(o => suma(o.rut, o.nombre, o.saldo));
     return Array.from(map.values()).sort((a, b) => b.totalPending - a.totalPending);
-  }, [invoicesWithAging]);
+  }, [cartera]);
+  // Documentos y otros movimientos del cliente elegido: suman su saldo en el mayor
+  const detalleCliente = useMemo(() => [
+    ...invoicesWithAging.filter(d => d.contabilizado && normRut(d.rut) === selectedCustomerRut).map(d => ({ ...d, monto: d.esNota ? -d.montoTotal : d.montoTotal })),
+    ...cartera.otros.filter(o => normRut(o.rut) === selectedCustomerRut).map(o => ({ id: o.id, fechaEmision: o.fecha, tipoDoc: o.etiqueta, folio: '', diffDays: 0, badgeColor: TRAMOS[o.tramo].color, agingLabel: TRAMOS[o.tramo].nombre, monto: o.saldo })),
+  ], [invoicesWithAging, cartera, selectedCustomerRut]);
 
   // Export aging report to CSV
   const handleExportAgingCSV = () => {
     const headers = ['RUT Cliente', 'Razon Social', 'Tipo Doc', 'Folio', 'Fecha Emision', 'Dias Transcurridos', 'Tramo Antiguedad', 'Monto Pendiente'];
     const rows = invoicesWithAging.map(inv => [
-      `"${formatearRut(inv.rutEmisor)}"`,
-      `"${inv.razonSocialEmisor}"`,
+      `"${formatearRut(inv.rut)}"`,
+      `"${inv.nombre}"`,
       inv.tipoDoc,
       inv.folio,
-      inv.fechaEmision,
+      fechaCL(inv.fechaEmision),
       inv.diffDays.toString(),
       `"${inv.agingLabel}"`,
-      inv.montoTotal.toString()
+      String(inv.esNota ? -inv.montoTotal : inv.montoTotal)
     ].join(';'));
 
     const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
@@ -704,9 +610,9 @@ export default function CobranzaView({
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="flex items-center justify-between px-3 py-2 bg-slate-50 border-b border-slate-200">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-black text-slate-800">Antigüedad de Saldos (Aging)</span>
+            <span className="text-xs font-black text-slate-800">Antigüedad de saldos</span>
             <span className="text-[11px] font-mono font-bold text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200">
-              Total Cartera: ${agingStats.totalPending.toLocaleString('es-CL')} ({agingStats.totalCount} docs)
+              Total Cartera: {pesos(agingStats.totalPending)} ({agingStats.totalCount} docs)
             </span>
           </div>
 
@@ -721,68 +627,31 @@ export default function CobranzaView({
         </div>
 
         {!isAgingCollapsed && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 p-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 p-3">
             <div className="bg-slate-900 text-white p-2.5 rounded-lg shadow-2xs">
               <span className="text-[9px] text-slate-400 font-bold block">Cartera Total</span>
               <span className="text-base font-black font-mono text-emerald-400 block mt-0.5">
-                ${agingStats.totalPending.toLocaleString('es-CL')}
+                {pesos(agingStats.totalPending)}
               </span>
               <span className="text-[9px] text-slate-400">{agingStats.totalCount} pendientes</span>
             </div>
 
-            <div
-              onClick={() => setAgingFilter('0-30')}
-              className={`p-2.5 rounded-lg border cursor-pointer transition-all ${
-                agingFilter === '0-30' ? 'bg-emerald-100 border-emerald-500 ring-2 ring-emerald-400' : 'bg-emerald-50/70 border-emerald-200 hover:bg-emerald-100/60'
-              }`}
-            >
-              <span className="text-[9px] text-emerald-900 font-bold block">0 - 30 Días (Vigente)</span>
-              <span className="text-sm font-black font-mono text-emerald-900 block mt-0.5">
-                ${agingStats.sum0_30.toLocaleString('es-CL')}
-              </span>
-              <span className="text-[9px] text-emerald-700 font-semibold">{agingStats.count0_30} docs</span>
-            </div>
-
-            <div
-              onClick={() => setAgingFilter('31-60')}
-              className={`p-2.5 rounded-lg border cursor-pointer transition-all ${
-                agingFilter === '31-60' ? 'bg-blue-100 border-blue-500 ring-2 ring-blue-400' : 'bg-blue-50/70 border-blue-200 hover:bg-blue-100/60'
-              }`}
-            >
-              <span className="text-[9px] text-blue-900 font-bold block">31 - 60 Días</span>
-              <span className="text-sm font-black font-mono text-blue-900 block mt-0.5">
-                ${agingStats.sum31_60.toLocaleString('es-CL')}
-              </span>
-              <span className="text-[9px] text-blue-700 font-semibold">{agingStats.count31_60} docs</span>
-            </div>
-
-            <div
-              onClick={() => setAgingFilter('61-90')}
-              className={`p-2.5 rounded-lg border cursor-pointer transition-all ${
-                agingFilter === '61-90' ? 'bg-amber-100 border-amber-500 ring-2 ring-amber-400' : 'bg-amber-50/70 border-amber-200 hover:bg-amber-100/60'
-              }`}
-            >
-              <span className="text-[9px] text-amber-900 font-bold block">61 - 90 Días</span>
-              <span className="text-sm font-black font-mono text-amber-900 block mt-0.5">
-                ${agingStats.sum61_90.toLocaleString('es-CL')}
-              </span>
-              <span className="text-[9px] text-amber-700 font-semibold">{agingStats.count61_90} docs</span>
-            </div>
-
-            <div
-              onClick={() => setAgingFilter('+90')}
-              className={`p-2.5 rounded-lg border cursor-pointer transition-all ${
-                agingFilter === '+90' ? 'bg-rose-100 border-rose-500 ring-2 ring-rose-400' : 'bg-rose-50/70 border-rose-200 hover:bg-rose-100/60'
-              }`}
-            >
-              <span className="text-[9px] text-rose-900 font-bold block">+90 Días (Vencido)</span>
-              <span className="text-sm font-black font-mono text-rose-900 block mt-0.5">
-                ${agingStats.sumOver90.toLocaleString('es-CL')}
-              </span>
-              <span className="text-[9px] text-rose-700 font-semibold">{agingStats.countOver90} docs</span>
-            </div>
+            {Object.entries(agingStats.tramos).map(([k, t]) => (
+              <button type="button" key={k} data-tramo={k} onClick={() => setAgingFilter(f => (f === k ? 'Todos' : k))}
+                className={`text-left p-2.5 rounded-lg border cursor-pointer ${TRAMOS[k].color} ${agingFilter === k ? 'ring-2 ring-indigo-400' : ''}`}>
+                <span className="text-[10px] font-bold block">{TRAMOS[k].nombre}</span>
+                <span className="text-sm font-black font-mono block mt-0.5">{pesos(t.suma)}</span>
+                <span className="text-[10px]">{t.docs} doc.</span>
+              </button>
+            ))}
           </div>
         )}
+        <p className="px-3 pb-2 text-xs text-slate-600" data-nota-cartera>
+          {!calces ? (errorCalces ? <span className="text-rose-700">No se pudieron leer las compensaciones ({errorCalces}). Actualiza la página: sin ellas no se muestran documentos.</span> : 'Leyendo las compensaciones…')
+            : <>El total es el saldo de las cuentas de clientes en el mayor. Los días cuentan desde el vencimiento o, si no lo trae, desde la emisión.
+              {cartera.otros.length > 0 && ` Incluye ${cartera.otros.length} partida(s) sin documento o a favor del cliente por ${pesos(agingStats.otros)}: se compensan en Auxiliares.`}
+              {cartera.sinContabilizar.length > 0 && ` Hay ${cartera.sinContabilizar.length} documento(s) del RCV sin contabilizar por ${pesos(agingStats.sinContabilizar)}: aparecen en la lista y no suman.`}</>}
+        </p>
       </div>
 
       {/* Tabs */}
@@ -835,16 +704,18 @@ export default function CobranzaView({
                 className="bg-white border border-slate-200 rounded px-2 py-1 text-xs font-medium focus:ring-1 focus:ring-indigo-500 cursor-pointer"
               >
                 <option value="Todos">Todos los Tramos</option>
-                <option value="0-30">0 a 30 días</option>
-                <option value="31-60">31 a 60 días</option>
-                <option value="61-90">61 a 90 días</option>
-                <option value="+90">+90 días (Vencido)</option>
+                <option value="AL_DIA">Al día</option>
+                <option value="1_30">1 a 30 días</option>
+                <option value="31_60">31 a 60 días</option>
+                <option value="61_90">61 a 90 días</option>
+                <option value="MAS_90">Más de 90 días</option>
+                <option value="SIN_CONTABILIZAR">Sin contabilizar</option>
               </select>
 
               <button
                 onClick={() => {
                   const next: { [id: string]: number } = {};
-                  filteredPending.forEach(inv => { next[inv.id] = inv.montoTotal; });
+                  filteredPending.forEach(inv => { if (inv.contabilizado && !inv.bloqueo) next[inv.id] = inv.montoTotal; });
                   setSelectedInvoiceIds(next);
                 }}
                 className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-[#533AFD] text-xs font-bold rounded border border-indigo-200 cursor-pointer"
@@ -912,9 +783,9 @@ export default function CobranzaView({
                   <th className="py-2.5 px-2.5 bg-slate-100">Folio</th>
                   <th className="py-2.5 px-3 bg-slate-100">RUT Cliente</th>
                   <th className="py-2.5 px-3 bg-slate-100">Razón Social</th>
-                  <th className="py-2.5 px-2.5 text-center bg-slate-100">Días</th>
+                  <th className="py-2.5 px-2.5 text-center bg-slate-100" title="Desde el vencimiento o, si no lo trae, desde la emisión">Días de atraso</th>
                   <th className="py-2.5 px-3 bg-slate-100">Antigüedad</th>
-                  <th className="py-2.5 px-3 text-right bg-slate-100">Monto Total ($)</th>
+                  <th className="py-2.5 px-3 text-right bg-slate-100">Pendiente ($)</th>
                 </tr>
                 {/* Column Filter Row */}
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs normal-case sticky top-[38px] z-10 shadow-2xs font-normal">
@@ -1002,10 +873,12 @@ export default function CobranzaView({
                       className="w-full border border-slate-300 rounded p-1 bg-white text-[11px]"
                     >
                       <option value="Todos">Todos</option>
-                      <option value="0-30">0-30 d</option>
-                      <option value="31-60">31-60 d</option>
-                      <option value="61-90">61-90 d</option>
-                      <option value="+90">+90 d</option>
+                <option value="AL_DIA">Al día</option>
+                <option value="1_30">1 a 30 días</option>
+                <option value="31_60">31 a 60 días</option>
+                <option value="61_90">61 a 90 días</option>
+                <option value="MAS_90">Más de 90 días</option>
+                <option value="SIN_CONTABILIZAR">Sin contabilizar</option>
                     </select>
                   </th>
                   <th className="p-1">
@@ -1030,8 +903,8 @@ export default function CobranzaView({
                   filteredPending.map(inv => {
                     const isSelected = selectedInvoiceIds[inv.id] !== undefined;
                     const isNC = isNotaCredito(inv.tipoDoc);
-                    const custRut = inv.customerRut || inv.rutReceptor || inv.rutEmisor;
-                    const custName = inv.customerName || inv.razonSocialReceptor || inv.razonSocialEmisor;
+                    const custRut = inv.rut;
+                    const custName = inv.nombre;
 
                     return (
                       <tr
@@ -1050,11 +923,13 @@ export default function CobranzaView({
                           <input
                             type="checkbox"
                             checked={isSelected}
+                            disabled={!!inv.bloqueo}
+                            title={inv.bloqueo || undefined}
                             onChange={() => toggleSelectInvoice(inv.id, inv.montoTotal)}
                             className="rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer"
                           />
                         </td>
-                        <td className="py-2 px-2.5 text-slate-700">{inv.fechaEmision}</td>
+                        <td className="py-2 px-2.5 text-slate-700">{fechaCL(inv.fechaEmision)}</td>
                         <td className="py-2 px-2.5 font-sans font-semibold">
                           {isNC ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold border border-rose-300 text-[10px]">
@@ -1076,10 +951,11 @@ export default function CobranzaView({
                           <span className={`px-2 py-0.5 rounded-full text-[10px] border ${inv.badgeColor}`}>
                             {inv.agingLabel}
                           </span>
+                          {inv.bloqueo && <span className="block font-sans text-[10px] text-rose-700 max-w-xs mt-0.5">{inv.bloqueo}</span>}
                         </td>
                         <td className={`py-2 px-3 text-right font-black ${isNC ? 'text-rose-700 font-bold' : 'text-slate-900'}`}>
                           {isNC ? '-' : ''}${inv.montoTotal.toLocaleString('es-CL')}
-                              {(inv as any).montoOriginal ? <span className="block text-[10px] font-normal text-slate-500" title="Pendiente según los libros (abonos, notas de crédito o retención)">de ${Number((inv as any).montoOriginal).toLocaleString('es-CL')}</span> : null}
+                              {inv.montoOriginal ? <span className="block text-[10px] font-normal text-slate-500" title="Pendiente según los libros (abonos, notas de crédito o retención)">de ${Number(inv.montoOriginal).toLocaleString('es-CL')}</span> : null}
                         </td>
                       </tr>
                     );
@@ -1120,7 +996,7 @@ export default function CobranzaView({
                   collectionRecords.map(rec => (
                     <tr key={rec.id} className="hover:bg-slate-50">
                       <td className="py-2 px-3 font-bold text-emerald-700">REC-N° {rec.recordNumber}</td>
-                      <td className="py-2 px-3 text-slate-700">{rec.date}</td>
+                      <td className="py-2 px-3 text-slate-700">{fechaCL(rec.date)}</td>
                       <td className="py-2 px-3 font-sans font-bold text-slate-800">
                         {rec.paymentMethod === 'Compensación / Nota de Crédito' || rec.paymentMethod === 'Compensación' ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold">
@@ -1212,11 +1088,7 @@ export default function CobranzaView({
                   Detalle de Documentos Pendientes del Cliente {selectedCustomerRut}
                 </span>
                 <span className="text-amber-400 font-mono font-black text-sm">
-                  Deuda Total: $
-                  {invoicesWithAging
-                    .filter(i => i.rutEmisor.trim().toUpperCase() === selectedCustomerRut)
-                    .reduce((s, i) => s + i.montoTotal, 0)
-                    .toLocaleString('es-CL')}
+                  Saldo: {pesos(detalleCliente.reduce((t, x) => t + x.monto, 0))}
                 </span>
               </div>
 
@@ -1226,17 +1098,15 @@ export default function CobranzaView({
                     <th className="py-2 px-3">Fecha Emisión</th>
                     <th className="py-2 px-3">Tipo Doc</th>
                     <th className="py-2 px-3">Folio</th>
-                    <th className="py-2 px-3">Días Vencidos</th>
+                    <th className="py-2 px-3">Días de atraso</th>
                     <th className="py-2 px-3">Tramo</th>
                     <th className="py-2 px-3 text-right">Monto Documento ($)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 font-mono text-[11px]">
-                  {invoicesWithAging
-                    .filter(i => i.rutEmisor.trim().toUpperCase() === selectedCustomerRut)
-                    .map(inv => (
+                  {detalleCliente.map(inv => (
                       <tr key={inv.id} className="hover:bg-slate-50">
-                        <td className="py-2 px-3">{inv.fechaEmision}</td>
+                        <td className="py-2 px-3">{fechaCL(inv.fechaEmision)}</td>
                         <td className="py-2 px-3 font-sans font-semibold">{inv.tipoDoc}</td>
                         <td className="py-2 px-3 font-bold text-indigo-700">{inv.folio}</td>
                         <td className="py-2 px-3 font-bold text-slate-700">{inv.diffDays} días</td>
@@ -1246,7 +1116,7 @@ export default function CobranzaView({
                           </span>
                         </td>
                         <td className="py-2 px-3 text-right font-black text-slate-900">
-                          ${inv.montoTotal.toLocaleString('es-CL')}
+                          {pesos(inv.monto)}
                         </td>
                       </tr>
                     ))}

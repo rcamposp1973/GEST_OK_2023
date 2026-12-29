@@ -3,11 +3,10 @@
 // Cada otorgamiento es un DOCUMENTO: tipo, número correlativo, fecha y vencimiento (uno por cuota). Cada descuento
 // (liquidación, finiquito o pago) abona al documento que rebaja. Así se obtiene el saldo por trabajador, por documento
 // y su antigüedad. Todo sale de las líneas de los comprobantes: la contabilidad manda.
-import type { Voucher } from '../types';
-import { comprobantesVigentes } from './analisisCuenta';
-
-export type TipoDocPersonal = 'PRE' | 'ANT' | 'SOB' | 'OTR';
-export const TIPOS_DOC_PERSONAL: Record<TipoDocPersonal, string> = { PRE: 'Préstamo', ANT: 'Anticipo', SOB: 'Sobregiro', OTR: 'Otro pago' };
+import type { AccountMatch, ChartOfAccount, Voucher } from '../types';
+import { documentosDeCuenta } from './auxiliarUnico';
+import { TIPOS_DOC_PERSONAL, type TipoDocPersonal } from './tiposDocPersonal';
+export { TIPOS_DOC_PERSONAL, type TipoDocPersonal };
 export const esTipoDocPersonal = (t: any): t is TipoDocPersonal => typeof t === 'string' && t in TIPOS_DOC_PERSONAL;
 /** Referencia del documento en las líneas del comprobante: "PRE-12". */
 export const refDocPersonal = (tipo: TipoDocPersonal, numero: number) => `${tipo}-${numero}`;
@@ -43,54 +42,31 @@ export interface DocumentoPersonal {
 export interface TrabajadorCuenta { rut: string; nombre: string; saldo: number; vencido: number; documentos: DocumentoPersonal[]; sinDocumento: number }
 
 /**
- * Cuenta corriente del personal desde los comprobantes válidos: por trabajador y por documento.
- * Los movimientos de la cuenta que no indican documento (de antes de esta regla) quedan como "sin documento".
+ * Cuenta corriente del personal: el auxiliar único de la cuenta de control, por trabajador y documento.
+ * Lo que no indica documento queda como "sin documento". `matches`: compensaciones hechas a mano entre documentos.
  * `excluir`: ids de comprobantes que no se consideran (p. ej. la centralización que se está reemplazando).
  */
-export function cuentaCorrientePersonal(vouchers: Voucher[], cuentaId: string, hoy: string, excluir: string[] = []): TrabajadorCuenta[] {
+export function cuentaCorrientePersonal(vouchers: Voucher[], cuentaId: string, hoy: string, excluir: string[] = [], matches: AccountMatch[] = []): TrabajadorCuenta[] {
   const fuera = new Set(excluir);
-  const docs = new Map<string, DocumentoPersonal & { cuotas: { vencimiento: string; monto: number }[] }>();
+  const cuenta = { id: cuentaId, code: `id:${cuentaId}`, name: 'Cuenta del personal', type: 'Activo' } as ChartOfAccount;
   const trab = new Map<string, TrabajadorCuenta>();
-  const trabajador = (rut: string, nombre: string) => {
-    const k = limpiarRut(rut);
+  for (const x of documentosDeCuenta({ vouchers: vouchers.filter(v => !fuera.has(v.id)), matches, cuenta, porDocumento: true })) {
+    const k = limpiarRut(x.rut);
     let t = trab.get(k);
-    if (!t) { t = { rut, nombre, saldo: 0, vencido: 0, documentos: [], sinDocumento: 0 }; trab.set(k, t); }
-    if (!t.nombre && nombre) t.nombre = nombre;
-    return t;
-  };
-  // Desde la última apertura: lo anterior ya viene arrastrado en ella
-  for (const v of comprobantesVigentes(vouchers)) {
-    if (v.status === 'Anulado' || fuera.has(v.id)) continue;
-    for (const l of v.lines || []) {
-      if (l.accountId !== cuentaId) continue;
-      const cargo = Number(l.debit) || 0, abono = Number(l.credit) || 0;
-      if (!cargo && !abono) continue;
-      const rut = String(l.auxiliaryRut || ''), nombre = String(l.auxiliaryName || '');
-      const t = trabajador(rut, nombre);
-      const ref = String(l.documentRef || '');
-      const tipo = ref.split('-')[0];
-      if (!esTipoDocPersonal(l.documentType) || !esTipoDocPersonal(tipo)) { t.sinDocumento += cargo - abono; continue; }
-      const k = `${limpiarRut(rut)}|${ref}`;
-      let d = docs.get(k);
-      if (!d) { d = { rut, nombre, tipo, ref, fecha: v.date, cargos: 0, abonos: 0, saldo: 0, vencimiento: '', diasVencido: 0, movimientos: [], cuotas: [] }; docs.set(k, d); }
-      if (v.date < d.fecha) d.fecha = v.date;
-      d.cargos += cargo; d.abonos += abono;
-      if (cargo) d.cuotas.push({ vencimiento: String(l.dueDate || v.date).slice(0, 10), monto: cargo });
-      d.movimientos.push({ voucherId: v.id, voucherNumber: v.voucherNumber, fecha: v.date, glosa: String(l.gloss || v.gloss || ''), cargo, abono, vencimiento: l.dueDate });
-    }
-  }
-  for (const [k, d] of docs) {
-    d.saldo = d.cargos - d.abonos;
-    // Abonos a las cuotas en orden de vencimiento: la primera cuota con saldo da el próximo vencimiento
-    let pagado = d.abonos;
-    const cuotas = d.cuotas.sort((a, b) => a.vencimiento.localeCompare(b.vencimiento));
+    if (!t) { t = { rut: x.rutTexto || x.rut, nombre: x.nombre, saldo: 0, vencido: 0, documentos: [], sinDocumento: 0 }; trab.set(k, t); }
+    if (!t.nombre && x.nombre) t.nombre = x.nombre;
+    const tipo = x.clave.split('|')[2];
+    if (!esTipoDocPersonal(tipo)) { t.sinDocumento += x.neto; continue; }
+    // Lo rebajado paga las cuotas en orden de vencimiento: la primera con saldo da el próximo vencimiento
+    let pagado = x.cargos - x.neto;
+    const cuotas = x.movimientos.filter(m => m.debe).map(m => ({ vencimiento: (m.vence || m.fecha).slice(0, 10), monto: m.debe })).sort((a, b) => a.vencimiento.localeCompare(b.vencimiento));
     const pendiente = cuotas.find(c => { if (pagado >= c.monto) { pagado -= c.monto; return false; } return true; });
-    d.vencimiento = d.saldo > 0 ? (pendiente?.vencimiento || cuotas[cuotas.length - 1]?.vencimiento || d.fecha) : '';
-    d.diasVencido = d.vencimiento && d.vencimiento < hoy ? diasEntre(d.vencimiento, hoy) : 0;
-    d.movimientos.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.voucherNumber - b.voucherNumber);
-    const t = trab.get(k.split('|')[0])!;
-    const { cuotas: _c, ...doc } = d;
-    t.documentos.push(doc);
+    const vencimiento = x.neto > 0 ? (pendiente?.vencimiento || cuotas[cuotas.length - 1]?.vencimiento || x.fecha) : '';
+    t.documentos.push({
+      rut: x.rutTexto || x.rut, nombre: x.nombre, tipo, ref: refDocPersonal(tipo, Number(x.numero)), fecha: x.fecha, cargos: x.cargos, abonos: x.cargos - x.neto, saldo: x.neto,
+      vencimiento, diasVencido: vencimiento && vencimiento < hoy ? diasEntre(vencimiento, hoy) : 0,
+      movimientos: x.movimientos.map(m => ({ voucherId: m.voucherId, voucherNumber: m.numero, fecha: m.fecha, glosa: m.glosa, cargo: m.debe, abono: m.haber, vencimiento: m.vence || undefined })),
+    });
   }
   for (const t of trab.values()) {
     t.documentos.sort((a, b) => (a.vencimiento || '9999').localeCompare(b.vencimiento || '9999') || a.ref.localeCompare(b.ref));

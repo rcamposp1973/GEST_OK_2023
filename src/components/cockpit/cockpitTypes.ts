@@ -264,8 +264,8 @@ const CATALOGO_COMPLETO: CockpitModuleItem[] = [
   },
   {
     id: 'agingDeudas',
-    label: 'Aging de Deudas & Cartera',
-    shortLabel: 'Aging Deudas',
+    label: 'Antigüedad de deudas',
+    shortLabel: 'Antigüedad',
     category: 'TESORERIA',
     icon: Clock,
     colorScheme: 'cyan',

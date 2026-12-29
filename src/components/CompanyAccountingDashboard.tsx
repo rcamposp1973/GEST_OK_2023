@@ -173,7 +173,7 @@ const QUICK_ACCESS_TODOS = [
   { id: 'stockKardex', label: 'Control de Stock & Kardex', group: 'OPERACIONES', icon: Package, tab: 'stockKardex' },
   { id: 'warehouses', label: 'Bodegas y Almacenes', group: 'OPERACIONES', icon: WarehouseIcon, tab: 'warehouses' },
   { id: 'productsServices', label: 'Catálogo Productos / Servicios', group: 'OPERACIONES', icon: Boxes, tab: 'productsServices' },
-  { id: 'agingDeudas', label: 'Aging de Deudas & Cartera', group: 'TESORERIA', icon: Clock, tab: 'agingDeudas' },
+  { id: 'agingDeudas', label: 'Antigüedad de deudas', group: 'TESORERIA', icon: Clock, tab: 'agingDeudas' },
   { id: 'conciliacionBancaria', label: 'Conciliación Bancaria', group: 'TESORERIA', icon: CreditCard, tab: 'conciliacionBancaria' },
   { id: 'libroBancoColaborativo', label: 'Libro Banco - Cartola', group: 'TESORERIA', icon: Landmark, tab: 'libroBancoColaborativo' },
   { id: 'nominasPago', label: 'Nóminas de Pago', group: 'TESORERIA', icon: Landmark, tab: 'nominasPago' },
@@ -6550,7 +6550,7 @@ export default function CompanyAccountingDashboard({
       {pestanaViva('auxiliaries') && <PestanaViva visible={activeTab === 'auxiliaries'}>{(
         <div className="space-y-4">
           <MaestroRutPanel studyId={studyId} companyId={company.id} companyRut={company.rut} auxiliares={auxiliaries} empleados={employees} rcv={rcvDocuments} onActualizado={() => fetchData()} />
-          <EstadoCuentaRutPanel vouchers={vouchers} accounts={accounts} auxiliares={auxiliaries} />
+          <EstadoCuentaRutPanel studyId={studyId} companyId={company.id} vouchers={vouchers} accounts={accounts} auxiliares={auxiliaries} />
           <RelacionadasPanel studyId={studyId} companyId={company.id} companyRut={company.rut} companyName={company.name} auxiliares={auxiliaries} vouchers={vouchers} accounts={accounts} rcv={rcvDocuments} onActualizado={() => fetchData()} />
           <AuxiliariesGrid
             studyId={studyId}
@@ -10568,6 +10568,7 @@ export default function CompanyAccountingDashboard({
           rcvDocuments={rcvDocuments}
           vouchers={vouchers}
           fiscalYears={fiscalYears}
+          rcvParams={rcvParams as any}
           onVouchersUpdated={fetchData}
         />
       )}</PestanaViva>}

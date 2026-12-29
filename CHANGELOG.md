@@ -559,6 +559,18 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.93.0 — 29/12/2026 · Etapa 2: un solo cálculo de saldos
+
+- Cobranza, Nóminas de pago, Pago de remuneraciones, Cuenta del personal, Estado de cuenta por RUT y Antigüedad de deudas usan el auxiliar único. Una factura muestra el mismo saldo en todas, y el total es el del mayor.
+- Cobranza y Nóminas: lo pendiente sale de los libros, no del RCV. Los documentos sin contabilizar se ven aparte y no suman. Las notas de crédito rebajan solo su saldo.
+- Protección contra pagos o cobros repetidos: se bloquea el documento que ya está en una nómina o recaudación que no lo rebajó, o que tiene un abono en otra cuenta. No se puede pagar más que lo pendiente.
+- Cobranza rebaja la cuenta donde está cada factura; antes tomaba la primera cuenta de clientes que encontraba.
+- Los días de atraso cuentan desde el vencimiento o, si no lo trae, desde la emisión.
+- Estado de cuenta por RUT: el pago escrito de otra forma cierra su factura, y las cuentas de resultado ya no aparecen "por cobrar" ni "por pagar".
+- "Aging de Deudas" ahora se llama "Antigüedad de deudas".
+
+---
+
 ## 1.42.2 — 2026-12-05
 - Balance de 8 columnas › detalle de cuenta › Documentos abiertos: ahora incluye las partidas sin documento (pagos, abonos o ajustes sin referencia) en su propio grupo por auxiliar. Antes se dejaban fuera, y los documentos abiertos mostraban solo los cargos (por ejemplo, Clientes con 482.596.225 abiertos cuando el saldo era 73.892.806). Se agrega el total abierto y un aviso de si cuadra con el saldo de la cuenta.
 

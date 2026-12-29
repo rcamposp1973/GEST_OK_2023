@@ -727,6 +727,8 @@ export interface PaymentItem {
   folio: string;
   montoTotal: number;
   montoPagar: number;
+  /** Cuenta por pagar donde está el documento */
+  cuentaId?: string;
   bancoDestino?: string;
   tipoCuentaDestino?: string;
   numeroCuentaDestino?: string;
@@ -758,6 +760,8 @@ export interface CollectionItem {
   folio: string;
   montoTotal: number;
   montoCobrado: number;
+  /** Cuenta de clientes donde está el documento */
+  cuentaId?: string;
 }
 
 export interface CollectionRecord {

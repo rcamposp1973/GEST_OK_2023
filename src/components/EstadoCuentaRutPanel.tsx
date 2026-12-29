@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { Auxiliary, ChartOfAccount, Voucher } from '../types';
+import { useCalces } from '../hooks/useCalces';
 import { informePorRut, rutsConDosLados } from '../utils/informeRut';
 
 // BASE COMÚN · Estado de cuenta por RUT: todas las cuentas de un RUT juntas (por cobrar y por pagar por separado).
@@ -8,7 +9,8 @@ const pesos = (n: number) => (n < 0 ? '−$ ' : '$ ') + Math.abs(Math.round(n ||
 const fecha = (f: string) => (/^\d{4}-\d{2}-\d{2}/.test(f || '') ? `${f.slice(8, 10)}-${f.slice(5, 7)}-${f.slice(0, 4)}` : '—');
 const limpiar = (r: any) => String(r ?? '').replace(/[^0-9kK]/g, '').toUpperCase();
 
-export default function EstadoCuentaRutPanel({ vouchers, accounts, auxiliares }: { vouchers: Voucher[]; accounts: ChartOfAccount[]; auxiliares: Auxiliary[] }) {
+export default function EstadoCuentaRutPanel({ studyId, companyId, vouchers, accounts, auxiliares }: { studyId: string; companyId: string; vouchers: Voucher[]; accounts: ChartOfAccount[]; auxiliares: Auxiliary[] }) {
+  const { calces, error } = useCalces(studyId, companyId, vouchers);
   const [q, setQ] = useState('');
   const [rut, setRut] = useState('');
   const [hasta, setHasta] = useState('');
@@ -20,7 +22,7 @@ export default function EstadoCuentaRutPanel({ vouchers, accounts, auxiliares }:
     return auxiliares.filter(a => String(a.name || '').toLowerCase().includes(t) || (k.length >= 3 && limpiar(a.rut).includes(k))).slice(0, 8);
   }, [q, auxiliares]);
   const ficha = auxiliares.find(a => limpiar(a.rut) === limpiar(rut));
-  const inf = useMemo(() => (rut ? informePorRut(vouchers, accounts, rut, hasta || '9999-12-31', ficha?.name || '') : null), [vouchers, accounts, rut, hasta, ficha]);
+  const inf = useMemo(() => (rut && calces ? informePorRut(vouchers, accounts, rut, hasta || '9999-12-31', ficha?.name || '', { matches: calces }) : null), [calces, vouchers, accounts, rut, hasta, ficha]);
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
@@ -63,6 +65,7 @@ export default function EstadoCuentaRutPanel({ vouchers, accounts, auxiliares }:
         </div>
       )}
 
+      {rut && !calces && <p className="text-xs text-slate-600">{error ? `No se pudieron leer las compensaciones (${error}). Actualiza la página.` : 'Leyendo las compensaciones…'}</p>}
       {inf && (
         <div className="space-y-2 text-xs">
           <div className="flex flex-wrap items-center gap-2">
@@ -84,13 +87,13 @@ export default function EstadoCuentaRutPanel({ vouchers, accounts, auxiliares }:
               <tbody>
                 {inf.cuentas.map(c => (
                   <tr key={c.accountId} className="border-b border-slate-100 align-top">
-                    <td className="p-1.5"><span className="font-mono">{c.code}</span> {c.name}<span className="block text-[10px] text-slate-500">{c.lado === 'POR_COBRAR' ? 'por cobrar' : c.lado === 'POR_PAGAR' ? 'por pagar' : 'saldada'}</span></td>
+                    <td className="p-1.5"><span className="font-mono">{c.code}</span> {c.name}<span className="block text-[10px] text-slate-500">{c.lado === 'POR_COBRAR' ? 'por cobrar' : c.lado === 'POR_PAGAR' ? 'por pagar' : c.type === 'Ingreso' || c.type === 'Gasto' ? 'resultado' : 'saldada'}</span></td>
                     <td className="p-1.5 text-right font-mono">{pesos(c.cargos)}</td>
                     <td className="p-1.5 text-right font-mono">{pesos(c.abonos)}</td>
                     <td className={`p-1.5 text-right font-mono font-semibold ${c.lado === 'POR_COBRAR' ? 'text-emerald-800' : c.lado === 'POR_PAGAR' ? 'text-rose-800' : ''}`}>{pesos(c.saldo)}</td>
                     <td className="p-1.5">
                       {c.documentos.length === 0 ? <span className="text-slate-400">—</span> : c.documentos.slice(0, 12).map(d => (
-                        <span key={`${d.tipo}|${d.ref}`} className="block font-mono text-[11px]">{d.tipo ? `${d.tipo} ` : ''}{d.ref} · {fecha(d.fecha)}{d.vencimiento ? ` · vence ${fecha(d.vencimiento)}` : ''} · {pesos(d.saldo)}</span>
+                        <span key={`${d.tipo}|${d.ref}|${d.fecha}`} className="block font-mono text-[11px]">{d.tipo ? `${d.tipo} ` : ''}{d.ref} · {fecha(d.fecha)}{d.vencimiento ? ` · vence ${fecha(d.vencimiento)}` : ''} · {pesos(d.saldo)}</span>
                       ))}
                       {c.documentos.length > 12 && <span className="text-slate-500">y {c.documentos.length - 12} más</span>}
                     </td>

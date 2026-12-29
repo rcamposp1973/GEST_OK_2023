@@ -11,10 +11,16 @@ import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, setDoc } from '
 import { Company, ChartOfAccount, Auxiliary, RCVDocument, Voucher, PaymentBatch, PaymentItem, FiscalPeriodYear, AccountMatch, MatchedLineRef } from '../types';
 import { checkIsPeriodClosed } from '../utils/periodUtils';
 import { logAuditEvent } from '../utils/auditLogger';
-import { saldosDocumentos, estadoEnLibros } from '../utils/saldoDocumentos';
+import { carteraDesdeLibros, esNotaCredito as isNotaCredito } from '../utils/cartera';
+import { normRut } from '../utils/compensacionGlobal';
+import { hoyISO } from '../utils/observerReports';
+import { fechaCL } from '../utils/fechasChile';
+import { useCalces } from '../hooks/useCalces';
 import { sanitizeVoucherLines } from '../utils/voucherValidation';
 import { getOrganizedPaymentAccounts, isDefaultBankAccount, isFondoFijoOrCaja } from '../utils/paymentAccountUtils';
 import PaymentAccountsConfigModal from './PaymentAccountsConfigModal';
+
+const pesos = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(n).toLocaleString('es-CL')}`;
 
 interface NominasPagoViewProps {
   studyId: string;
@@ -30,10 +36,6 @@ interface NominasPagoViewProps {
 }
 
 
-const isNotaCredito = (tipoDoc: string | number) => {
-  const str = String(tipoDoc).toLowerCase();
-  return str === '61' || str.includes('61') || str.includes('crédito') || str.includes('credito');
-};
 
 export default function NominasPagoView({
   studyId,
@@ -118,17 +120,11 @@ export default function NominasPagoView({
     return map;
   }, [auxiliaries]);
 
+  const auxPorRut = useMemo(() => new Map(auxiliaries.filter(a => a.rut).map(a => [normRut(a.rut), a] as const)), [auxiliaries]);
+
   // Fetch Payment Batches
-  // Pareos del análisis de cuentas: unen pagos sin referencia con su documento
-  const [pareosCuenta, setPareosCuenta] = useState<AccountMatch[]>([]);
-  const cargarPareos = async () => {
-    try {
-      const snap = await getDocs(collection(companyRef, 'accountMatches'));
-      setPareosCuenta(snap.docs.map(d => ({ id: d.id, ...d.data() } as AccountMatch)).filter(m => m.status !== 'DESCALZADO'));
-    } catch (err) {
-      console.error('Error cargando pareos:', err);
-    }
-  };
+  // Compensaciones: sin ellas no se listan documentos, porque uno ya pagado se vería pendiente
+  const { calces, error: errorCalces, recargar } = useCalces(studyId, company.id, vouchers);
 
   const fetchBatches = async () => {
     setLoading(true);
@@ -146,59 +142,21 @@ export default function NominasPagoView({
 
   useEffect(() => {
     fetchBatches();
-    cargarPareos();
   }, [company.id]);
 
-  // Invoices from RCV (Compras / Honorarios) pending payment
-  const pendingInvoices = useMemo(() => {
-    // Collect all paid RCV doc IDs from active batches
-    const paidRcvDocIds = new Set<string>();
-    paymentBatches.forEach(b => {
-      if (b.status !== 'Anulado' && b.items) {
-        b.items.forEach(it => {
-          if (it.rcvDocId) paidRcvDocIds.add(it.rcvDocId);
-        });
-      }
-    });
-
-    // Saldo de cada documento en los libros (pagos, abonos parciales, notas de crédito y pareos)
-    const saldos = saldosDocumentos({ vouchers, accounts, matches: pareosCuenta, lado: 'PAGAR' });
-
-    return rcvDocuments
-      .filter(doc => {
-        if (doc.tipoRegistro !== 'Compra' && doc.tipoRegistro !== 'Honorarios') return false;
-        if (paidRcvDocIds.has(doc.id)) return false;
-
-        const cleanRut = (doc.rutEmisor || '').toUpperCase().replace(/\./g, '').trim();
-        const folio = String(doc.folio || '').trim();
-        const isNC = isNotaCredito(doc.tipoDoc);
-
-        // Documento ya pagado en los libros: no se lista
-        if (!isNC && estadoEnLibros(saldos, cleanRut, folio, doc.montoTotal).pagado) {
-          return false;
-        }
-
-        return true;
-      })
-      .map(doc => {
-        const cleanRut = (doc.rutEmisor || '').toUpperCase().replace(/\./g, '').trim();
-        // Abonos parciales (y honorarios líquidos): se paga lo pendiente según los libros
-        const estado = isNotaCredito(doc.tipoDoc) ? null : estadoEnLibros(saldos, cleanRut, doc.folio, doc.montoTotal);
-        if (estado?.enLibros && estado.pendiente < doc.montoTotal) {
-          doc = { ...doc, montoOriginal: doc.montoTotal, montoTotal: estado.pendiente } as any;
-        }
-        const aux = auxMap.get(cleanRut);
-        return {
-          ...doc,
-          auxiliaryData: aux
-        };
-      });
-  }, [rcvDocuments, paymentBatches, vouchers, auxMap, accounts, pareosCuenta]);
+  // Lo pendiente sale de los libros (auxiliar único), igual que en Auxiliares y Antigüedad de deudas
+  const cartera = useMemo(() => (calces && !loading ? carteraDesdeLibros({
+    vouchers, matches: calces, accounts, rcv: rcvDocuments, lado: 'PAGAR', hoy: hoyISO(), rutEmpresa: company.rut,
+    operaciones: paymentBatches.map(b => ({ nombre: `la nómina N° ${b.batchNumber}`, anulada: b.status === 'Anulado', voucherId: b.voucherId, items: b.items })),
+  }) : { documentos: [], otros: [], sinContabilizar: [], total: 0 }), [calces, loading, vouchers, accounts, rcvDocuments, paymentBatches, company.rut]);
+  const pendingInvoices = useMemo(() => [...cartera.documentos, ...cartera.sinContabilizar].map(d => ({
+    ...d, rutEmisor: d.rut, razonSocialEmisor: d.nombre, auxiliaryData: auxMap.get((d.rut || '').toUpperCase().replace(/\./g, '').trim()) || auxPorRut.get(normRut(d.rut)),
+  })), [cartera, auxMap, auxPorRut]);
 
   // Filtered Pending Invoices based on column headers
   const filteredPendingInvoices = useMemo(() => {
     return pendingInvoices.filter(inv => {
-      if (colFilterEmision.trim() && !inv.fechaEmision.toLowerCase().includes(colFilterEmision.toLowerCase().trim())) {
+      if (colFilterEmision.trim() && !`${fechaCL(inv.fechaEmision)} ${inv.fechaEmision}`.includes(colFilterEmision.toLowerCase().trim())) {
         return false;
       }
       if (colFilterTipo !== 'Todos') {
@@ -274,7 +232,8 @@ export default function NominasPagoView({
         const payAmount = selectedPendingIds[inv.id];
         const aux = inv.auxiliaryData;
         items.push({
-          rcvDocId: inv.id,
+          ...(inv.rcvDocId ? { rcvDocId: inv.rcvDocId } : {}),
+          ...(inv.cuentaId ? { cuentaId: inv.cuentaId } : {}),
           rut: inv.rutEmisor,
           razonSocial: inv.razonSocialEmisor,
           tipoDoc: inv.tipoDoc,
@@ -316,6 +275,12 @@ export default function NominasPagoView({
       return;
     }
 
+    const excedidos = pendingInvoices.filter(d => selectedPendingIds[d.id] !== undefined && Math.round(selectedPendingIds[d.id]) > d.montoTotal);
+    if (excedidos.length) {
+      alert(`El monto a pagar supera lo pendiente:\n\n${excedidos.slice(0, 8).map(d => `• ${d.tipoDoc} N° ${d.folio} (${d.nombre}): pendiente $${d.montoTotal.toLocaleString('es-CL')}`).join('\n')}`);
+      return;
+    }
+
     const isBankUsed = Math.abs(totalBatchAmount) > 0;
     let selectedBankAcc: ChartOfAccount | undefined;
 
@@ -342,6 +307,8 @@ export default function NominasPagoView({
       // Si no hay cuenta definida, no se contabiliza: el sistema no adivina ni inventa cuentas.
       const sinCuenta: string[] = [];
       const cuentasItems = combinedItems.map(it => {
+        const enLibros = it.cuentaId && accounts.find(a => a.id === it.cuentaId);
+        if (enLibros) return enLibros;
         const doc = it.rcvDocId ? rcvDocuments.find(d => d.id === it.rcvDocId) : undefined;
         const aux = auxMap.get((it.rut || '').toUpperCase().replace(/\./g, '').trim());
         const r = cuentaPorPagarDocumento(
@@ -502,6 +469,7 @@ export default function NominasPagoView({
       setSelectedPendingIds({});
       setCustomPayItems([]);
       fetchBatches();
+      recargar();
       if (onVouchersUpdated) onVouchersUpdated();
     } catch (err: any) {
       console.error('Error creating payment batch:', err);
@@ -756,21 +724,26 @@ export default function NominasPagoView({
             <div className="p-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center flex-wrap gap-2">
               <div>
                 <h4 className="text-xs font-bold text-slate-800">
-                  Facturas y Honorarios Pendientes de Pago ({pendingInvoices.length} disponibles)
+                  Facturas y Honorarios Pendientes de Pago ({cartera.documentos.length})
                 </h4>
-                <p className="text-[11px] text-slate-500">Marque las casillas para incluir los documentos en la nómina de transferencias.</p>
+                <p className="text-xs text-slate-600" data-nota-cartera>
+                  {!calces ? (errorCalces ? <span className="text-rose-700">No se pudieron leer las compensaciones ({errorCalces}). Actualiza la página: sin ellas no se muestran documentos.</span> : 'Leyendo las compensaciones…')
+                    : <>Saldo de proveedores y honorarios en el mayor: {pesos(cartera.total)}. Marca los documentos que vas a pagar.
+                      {cartera.otros.length > 0 && ` Hay ${cartera.otros.length} partida(s) sin documento o a favor de la empresa por ${pesos(cartera.otros.reduce((t, o) => t + o.saldo, 0))}: se compensan en Auxiliares.`}
+                      {cartera.sinContabilizar.length > 0 && ` ${cartera.sinContabilizar.length} documento(s) del RCV están sin contabilizar: aparecen en la lista y no suman.`}</>}
+                </p>
               </div>
 
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => {
                     const next: { [id: string]: number } = {};
-                    pendingInvoices.forEach(inv => { next[inv.id] = inv.montoTotal; });
+                    filteredPendingInvoices.forEach(inv => { if (inv.contabilizado && !inv.bloqueo) next[inv.id] = inv.montoTotal; });
                     setSelectedPendingIds(next);
                   }}
                   className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold rounded border border-indigo-200"
                 >
-                  Seleccionar Todos
+                  Seleccionar visibles
                 </button>
                 <button
                   onClick={() => setSelectedPendingIds({})}
@@ -981,11 +954,13 @@ export default function NominasPagoView({
                               <input
                                 type="checkbox"
                                 checked={isSelected}
+                                disabled={!!inv.bloqueo}
+                                title={inv.bloqueo || undefined}
                                 onChange={() => toggleSelectInvoice(inv.id, inv.montoTotal)}
                                 className="rounded text-indigo-600 focus:ring-indigo-500"
                               />
                             </td>
-                            <td className="py-2 px-2.5 text-slate-700">{inv.fechaEmision}</td>
+                            <td className="py-2 px-2.5 text-slate-700">{fechaCL(inv.fechaEmision)}</td>
                             <td className="py-2 px-2.5 font-sans font-semibold">
                               {isNC ? (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold border border-amber-300 text-[10px]">
@@ -1001,10 +976,12 @@ export default function NominasPagoView({
                             <td className="py-2 px-3 font-semibold text-slate-800">{formatearRut(inv.rutEmisor)}</td>
                             <td className="py-2 px-3 font-sans truncate max-w-xs text-slate-900 font-medium">
                               {inv.razonSocialEmisor}
+                              {!inv.contabilizado && <span className="ml-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px]">Sin contabilizar</span>}
+                              {inv.bloqueo && <span className="block whitespace-normal text-[10px] text-rose-700">{inv.bloqueo}</span>}
                             </td>
                             <td className={`py-2 px-3 text-right font-bold ${isNC ? 'text-amber-700' : 'text-slate-900'}`}>
                               {isNC ? '-' : ''}${inv.montoTotal.toLocaleString('es-CL')}
-                              {(inv as any).montoOriginal ? <span className="block text-[10px] font-normal text-slate-500" title="Pendiente según los libros (abonos, notas de crédito o retención)">de ${Number((inv as any).montoOriginal).toLocaleString('es-CL')}</span> : null}
+                              {inv.montoOriginal ? <span className="block text-[10px] font-normal text-slate-500" title="Pendiente según los libros (abonos, notas de crédito o retención)">de ${Number(inv.montoOriginal).toLocaleString('es-CL')}</span> : null}
                             </td>
                             <td className="py-2 px-3 text-right">
                               {isSelected ? (
@@ -1162,7 +1139,7 @@ export default function NominasPagoView({
                     filteredBatches.map(b => (
                       <tr key={b.id} className="hover:bg-slate-50">
                         <td className="py-2 px-3 font-bold text-indigo-700">N° {b.batchNumber}</td>
-                        <td className="py-2 px-3 text-slate-700">{b.date}</td>
+                        <td className="py-2 px-3 text-slate-700">{fechaCL(b.date)}</td>
                         <td className="py-2 px-3 font-semibold text-slate-800">{b.period}</td>
                         <td className="py-2 px-3 font-sans text-slate-900">
                           <span className="font-mono font-bold text-slate-800 mr-1">{b.bankAccountCode}</span>

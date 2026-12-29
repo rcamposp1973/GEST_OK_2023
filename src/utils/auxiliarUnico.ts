@@ -9,7 +9,7 @@ import type { AccountMatch, ChartOfAccount, Voucher, VoucherLine } from '../type
 import { claveDocumentoLinea, componerCuenta, compensadasDespues, fechaDePareo, comprobantesVigentes, PREFIJO_AUTO, type LineaAnalisis } from './analisisCuenta';
 import { calcesVigentes, crucesEntreDocumentos } from './calcesVigentes';
 import { normRut } from './compensacionGlobal';
-import { TIPOS_DOC_PERSONAL } from './cuentaPersonal';
+import { TIPOS_DOC_PERSONAL } from './tiposDocPersonal';
 import { formatAuxDocType, getAccountAuxiliaryCategory, parseDocRef } from './documentoAuxiliar';
 
 export type ClaseAuxiliar = 'CLIENTES' | 'PROVEEDORES' | 'HONORARIOS' | 'PERSONAL' | 'OTROS';
@@ -47,11 +47,15 @@ export function claseAuxiliar(a: ChartOfAccount): ClaseAuxiliar {
 
 export interface MovimientoAux {
   voucherId: string; lineIndex: number; numero: number; fecha: string; glosa: string; debe: number; haber: number;
+  /** Vencimiento escrito en la línea */
+  vence: string;
   /** Compensaciones que toca la línea (las automáticas empiezan con "auto:") */
   calces: { id: string; fecha: string; con: string; automatica: boolean }[];
 }
 export interface DocumentoAux {
   id: string;
+  /** RUT|número (|NC, |ND, |PRE…): el mismo documento en cualquier cuenta. '' si la línea no lo indica */
+  clave: string;
   cuentaId: string; cuenta: string; cuentaNombre: string; activo: boolean;
   rut: string; rutTexto: string; nombre: string;
   tipo: string; numero: string; etiqueta: string;
@@ -79,8 +83,10 @@ const r0 = (n: number) => Math.round(n) || 0;
 export function documentosDeCuenta(d: {
   vouchers: Voucher[]; matches: AccountMatch[]; cuenta: ChartOfAccount; corte?: string;
   tipoSegunRcv?: (rut: string, folio: string) => string | undefined;
+  /** Cobrar, pagar o ver un RUT necesita el documento: se usa el que traen las líneas aunque el plan no lo exija. El saldo es el mismo. */
+  porDocumento?: boolean;
 }): DocumentoAux[] {
-  const { cuenta: a, corte } = d;
+  const { cuenta: a, corte, porDocumento } = d;
   const base = { vouchers: d.vouchers, matches: d.matches, accountId: a.id, accountCode: a.code, accountName: a.name, corte };
   const comp = componerCuenta(base);
   const despues = compensadasDespues(base, comp);
@@ -100,8 +106,8 @@ export function documentosDeCuenta(d: {
       if (l.accountId !== a.id && l.accountCode !== a.code) return;
       const debe = Number(l.debit) || 0, haber = Number(l.credit) || 0;
       if (!debe && !haber) return;
-      const lk = `${v.id}_${i}`, rut = a.requiereAuxiliarRUT === false ? '' : normRut(l.auxiliaryRut);
-      const clave = a.requiereDocumento ? claveDocumentoLinea(l) : '';
+      const lk = `${v.id}_${i}`, rut = a.requiereAuxiliarRUT === false && !porDocumento ? '' : normRut(l.auxiliaryRut);
+      const clave = a.requiereDocumento || porDocumento ? claveDocumentoLinea(l) : '';
       const id = `${a.id}|${clave || `${rut}|${lk}`}`;
       let doc = docs.get(id);
       if (!doc) {
@@ -112,17 +118,17 @@ export function documentosDeCuenta(d: {
           const escrito = String(l.documentType || '').trim(); // p. ej. CHEQUE, REMUNERACIONES, ANT
           tipo = p.docType === 'SIN_TIPO' ? d.tipoSegunRcv?.(rut, numero) || (/[a-z]/i.test(escrito) && !/^(otro|doc|interno)/i.test(escrito) ? NOMBRES_TIPO[escrito.toUpperCase()] || escrito.charAt(0).toUpperCase() + escrito.slice(1).toLowerCase() : '') : p.docType;
           etiqueta = `${tipo ? formatAuxDocType(tipo).replace(/\s*\(.*\)$/, '') : 'Documento'} ${numero}`;
-        } else if (!a.requiereDocumento) etiqueta = `Comprobante ${v.voucherNumber}`;
-        doc = { id, cuentaId: a.id, cuenta: a.code, cuentaNombre: a.name, activo, rut, rutTexto: l.auxiliaryRut || '', nombre: l.auxiliaryName || '',
+        } else if (!a.requiereDocumento && !porDocumento) etiqueta = `Comprobante ${v.voucherNumber}`;
+        doc = { id, clave, cuentaId: a.id, cuenta: a.code, cuentaNombre: a.name, activo, rut, rutTexto: l.auxiliaryRut || '', nombre: l.auxiliaryName || '',
           tipo, numero, etiqueta, fecha: v.date || '', vence: '', cargos: 0, abonos: 0, cruce: 0, neto: 0, saldo: 0, abiertas: [], movimientos: [], cerrado: '', automatica: true };
         docs.set(id, doc);
       }
       if (!doc.nombre && l.auxiliaryName) doc.nombre = l.auxiliaryName;
       if ((v.date || '') < doc.fecha) doc.fecha = v.date || '';
-      if (a.requiereVencimiento && l.dueDate && (!doc.vence || (activo ? debe : haber) > 0)) doc.vence = String(l.dueDate).slice(0, 10);
+      if ((a.requiereVencimiento || porDocumento) && l.dueDate && (!doc.vence || (activo ? debe : haber) > 0)) doc.vence = String(l.dueDate).slice(0, 10);
       doc.cargos += debe; doc.abonos += haber;
       doc.abiertas.push(...(abiertas.get(lk) || []));
-      doc.movimientos.push({ voucherId: v.id, lineIndex: i, numero: Number(v.voucherNumber || 0), fecha: v.date || '', glosa: l.gloss || v.gloss || '', debe, haber,
+      doc.movimientos.push({ voucherId: v.id, lineIndex: i, numero: Number(v.voucherNumber || 0), fecha: v.date || '', glosa: l.gloss || v.gloss || '', debe, haber, vence: String(l.dueDate || '').slice(0, 10),
         calces: (calcesDe.get(lk) || []).map(m => ({ id: m.id, fecha: fechaDePareo(m), automatica: m.creationMode === 'AUTOMATICO',
           con: Array.from(new Set(m.matchedLines.filter(r => r.voucherId !== v.id).map(r => r.voucherNumber))).join(', ') })) });
       docDe.set(lk, id); neto.set(id, (neto.get(id) || 0) + debe - haber);

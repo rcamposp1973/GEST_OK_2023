@@ -3,8 +3,9 @@
 // (proveedor), anticipos, préstamos, cuentas con relacionadas… Este informe los lista JUNTOS y por separado:
 // cada cuenta con su saldo y sus documentos pendientes. NIC 32 (párr. 42) no permite compensar lo por cobrar con lo
 // por pagar sin derecho legal e intención de liquidar por el neto, así que el neto se muestra sólo como dato.
-import type { ChartOfAccount, Voucher } from '../types';
+import type { AccountMatch, ChartOfAccount, Voucher } from '../types';
 import { comprobantesVigentes } from './analisisCuenta';
+import { documentosDeCuenta } from './auxiliarUnico';
 
 const limpiar = (r: any) => String(r ?? '').replace(/[^0-9kK]/g, '').toUpperCase();
 
@@ -22,6 +23,7 @@ export interface InformeRut {
 
 /** Lado del saldo: deudor en una cuenta de activo = por cobrar; acreedor en una de pasivo = por pagar. */
 function lado(type: string, saldo: number): CuentaRut['lado'] {
+  if (type === 'Ingreso' || type === 'Gasto') return 'OTRO'; // una cuenta de resultado no se cobra ni se paga
   if (saldo > 0 && type === 'Activo') return 'POR_COBRAR';
   if (saldo < 0 && type === 'Pasivo') return 'POR_PAGAR';
   if (saldo > 0) return 'POR_COBRAR';
@@ -29,49 +31,47 @@ function lado(type: string, saldo: number): CuentaRut['lado'] {
   return 'OTRO';
 }
 
-/** Estado de cuenta de un RUT hasta una fecha (incluida), con los comprobantes no anulados. */
-export function informePorRut(vouchers: Voucher[], accounts: ChartOfAccount[], rut: string, hasta = '9999-12-31', nombre = ''): InformeRut {
+/**
+ * Estado de cuenta de un RUT hasta una fecha (incluida). El saldo de cada cuenta es el del mayor; sus documentos pendientes
+ * salen del auxiliar único, con las compensaciones de `matches`. `soloSaldos`: sin el detalle de documentos.
+ */
+export function informePorRut(vouchers: Voucher[], accounts: ChartOfAccount[], rut: string, hasta = '9999-12-31', nombre = '', op: { matches?: AccountMatch[]; soloSaldos?: boolean } = {}): InformeRut {
   const k = limpiar(rut);
-  const cuentas = new Map<string, CuentaRut & { docs: Map<string, DocumentoRut> }>();
+  const cuentas = new Map<string, CuentaRut>();
   const porId = new Map(accounts.map(a => [a.id, a]));
   let nom = nombre;
   // Desde la última apertura: lo anterior ya viene arrastrado en ella (si no, el saldo se duplica)
   for (const v of comprobantesVigentes(vouchers, hasta)) {
-    if (v.status === 'Anulado' || String(v.date) > hasta) continue;
     for (const l of v.lines || []) {
-      if (limpiar(l.auxiliaryRut) !== k || !k) continue;
+      if (!k || limpiar(l.auxiliaryRut) !== k) continue;
       const d = Number(l.debit) || 0, c = Number(l.credit) || 0;
       if (!d && !c) continue;
       if (!nom && l.auxiliaryName) nom = String(l.auxiliaryName);
       const a = porId.get(l.accountId);
       let cu = cuentas.get(l.accountId);
-      if (!cu) {
-        cu = { accountId: l.accountId, code: a?.code || l.accountCode, name: a?.name || l.accountName, type: a?.type || '', cargos: 0, abonos: 0, saldo: 0, lado: 'OTRO', documentos: [], movimientos: 0, docs: new Map() };
-        cuentas.set(l.accountId, cu);
-      }
+      if (!cu) { cu = { accountId: l.accountId, code: a?.code || l.accountCode, name: a?.name || l.accountName, type: a?.type || '', cargos: 0, abonos: 0, saldo: 0, lado: 'OTRO', documentos: [], movimientos: 0 }; cuentas.set(l.accountId, cu); }
       cu.cargos += d; cu.abonos += c; cu.movimientos++;
-      const ref = String(l.documentRef || '').trim() || '(sin documento)';
-      const tipo = String(l.documentType || '');
-      const clave = `${tipo}|${ref}`;
-      let doc = cu.docs.get(clave);
-      if (!doc) { doc = { ref, tipo, fecha: v.date, vencimiento: '', cargos: 0, abonos: 0, saldo: 0 }; cu.docs.set(clave, doc); }
-      if (v.date < doc.fecha) doc.fecha = v.date;
-      if (l.dueDate && (!doc.vencimiento || String(l.dueDate) > doc.vencimiento)) doc.vencimiento = String(l.dueDate).slice(0, 10);
-      doc.cargos += d; doc.abonos += c;
     }
   }
-  const lista: CuentaRut[] = [];
-  for (const cu of cuentas.values()) {
-    cu.saldo = cu.cargos - cu.abonos;
+  const lista = [...cuentas.values()];
+  for (const cu of lista) {
+    cu.saldo = Math.round(cu.cargos - cu.abonos);
     cu.lado = lado(cu.type, cu.saldo);
-    cu.documentos = [...cu.docs.values()].map(x => ({ ...x, saldo: x.cargos - x.abonos })).filter(x => x.saldo !== 0)
-      .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.ref.localeCompare(b.ref));
-    const { docs: _d, ...resto } = cu;
-    lista.push(resto);
+    const cuenta = porId.get(cu.accountId);
+    if (op.soloSaldos || !cuenta || cu.type === 'Ingreso' || cu.type === 'Gasto') continue;
+    const sinDoc: DocumentoRut = { ref: '(sin documento)', tipo: '', fecha: '', vencimiento: '', cargos: 0, abonos: 0, saldo: 0 };
+    for (const x of documentosDeCuenta({ vouchers, matches: op.matches || [], cuenta, corte: hasta === '9999-12-31' ? undefined : hasta, porDocumento: true })) {
+      if (x.rut !== k.replace(/^0+/, '')) continue;
+      if (x.clave) { if (x.neto) cu.documentos.push({ ref: x.numero, tipo: x.etiqueta.slice(0, -x.numero.length).trim(), fecha: x.fecha, vencimiento: x.vence, cargos: x.cargos, abonos: x.abonos, saldo: x.neto }); continue; }
+      sinDoc.cargos += x.cargos; sinDoc.abonos += x.abonos; sinDoc.saldo += x.neto;
+      if (!sinDoc.fecha || x.fecha < sinDoc.fecha) sinDoc.fecha = x.fecha;
+    }
+    if (sinDoc.saldo) cu.documentos.push(sinDoc);
+    cu.documentos.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.ref.localeCompare(b.ref));
   }
   lista.sort((a, b) => String(a.code).localeCompare(String(b.code)));
   const porCobrar = lista.filter(c => c.lado === 'POR_COBRAR').reduce((s, c) => s + c.saldo, 0);
-  const porPagar = -lista.filter(c => c.lado === 'POR_PAGAR').reduce((s, c) => s + c.saldo, 0);
+  const porPagar = -lista.filter(c => c.lado === 'POR_PAGAR').reduce((s, c) => s + c.saldo, 0) || 0;
   return { rut, nombre: nom, cuentas: lista, porCobrar, porPagar, netoInformativo: porCobrar - porPagar };
 }
 

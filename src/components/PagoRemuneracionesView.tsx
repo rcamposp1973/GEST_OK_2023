@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { ChartOfAccount, Company, Voucher, VoucherLine } from '../types';
+import { useCalces } from '../hooks/useCalces';
 import { saldosDocumentos } from '../utils/saldoDocumentos';
 import { getOrganizedPaymentAccounts } from '../utils/paymentAccountUtils';
 import { registrarAsiento } from '../servicios/finanzas';
@@ -29,13 +30,14 @@ export default function PagoRemuneracionesView({ studyId, company, vouchers, acc
   const [grabando, setGrabando] = useState(false);
   const [ultimo, setUltimo] = useState<{ id: string; numero: number } | null>(null);
 
+  const { calces, error: errorCalces } = useCalces(studyId, company.id, vouchers);
   const pendientes: Pendiente[] = useMemo(() => {
-    if (!cuenta) return [];
+    if (!cuenta || !calces) return [];
     const nombres = new Map<string, string>();
     vouchers.forEach(v => v.lines?.forEach(l => { if (l.accountId === cuenta.id && l.auxiliaryRut && l.auxiliaryName) nombres.set(String(l.auxiliaryRut).replace(/[^0-9kK]/g, '').toUpperCase().replace(/^0+/, ''), l.auxiliaryName); }));
     const refs = new Map<string, string>();
     vouchers.forEach(v => v.lines?.forEach(l => { if (l.accountId === cuenta.id && l.documentRef) refs.set(String(l.documentRef).replace(/\D/g, ''), String(l.documentRef)); }));
-    const saldos = saldosDocumentos({ vouchers, accounts, lado: 'PAGAR', cuentaIds: [cuenta.id] });
+    const saldos = saldosDocumentos({ vouchers, accounts, matches: calces, lado: 'PAGAR', cuentaIds: [cuenta.id] });
     return [...saldos.values()]
       .filter(s => s.saldo > 0)
       .map(s => {
@@ -44,7 +46,7 @@ export default function PagoRemuneracionesView({ studyId, company, vouchers, acc
         return { clave: `${s.rut}|${s.numero}`, rut: s.rut, nombre: nombres.get(s.rut) || '', ref, periodo, saldo: s.saldo };
       })
       .sort((a, b) => a.ref.localeCompare(b.ref) || a.nombre.localeCompare(b.nombre));
-  }, [vouchers, accounts, cuenta]);
+  }, [vouchers, accounts, cuenta, calces]);
 
   const elegidos = pendientes.filter(p => sel[p.clave]);
   const total = elegidos.reduce((t, p) => t + p.saldo, 0);
@@ -102,7 +104,9 @@ export default function PagoRemuneracionesView({ studyId, company, vouchers, acc
         </div>
       )}
 
-      {pendientes.length === 0 ? (
+      {cuenta && !calces ? (
+        <p className="text-xs text-slate-600">{errorCalces ? `No se pudieron leer las compensaciones (${errorCalces}). Actualiza la página.` : 'Leyendo las compensaciones…'}</p>
+      ) : pendientes.length === 0 ? (
         <p className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">No hay remuneraciones pendientes de pago por trabajador. Las nóminas centralizadas antes de este cambio quedaron en una sola línea y se pagan como siempre.</p>
       ) : (
         <>

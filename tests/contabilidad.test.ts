@@ -962,7 +962,7 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
   const pag = S.saldosDocumentos({ vouchers: [{ id: 'fc', date: '2026-05-02', status: 'Valido', lines: [{ accountId: 'pro', debit: 0, credit: 900, auxiliaryRut: R, documentRef: '8' }, { accountId: 'bco', debit: 900, credit: 0 }] }, { id: 'pg', date: '2026-05-30', status: 'Valido', lines: [{ accountId: 'pro', debit: 900, credit: 0, auxiliaryRut: R, documentRef: '8' }, { accountId: 'bco', debit: 0, credit: 900 }] }] as any, accounts: acc, lado: 'PAGAR' });
   ok('Tesorería: por pagar, el pago con referencia salda la factura del proveedor', S.estadoEnLibros(pag, R, 8, 900).pagado);
   const cob = readFileSync('src/components/CobranzaView.tsx', 'utf8'), nom = readFileSync('src/components/NominasPagoView.tsx', 'utf8');
-  ok('Tesorería: cobranza y nóminas usan el saldo en libros, no la glosa', /saldosDocumentos\(/.test(cob) && /saldosDocumentos\(/.test(nom) && !/canceledOrCollectedDocKeys/.test(cob) && !/canceledOrPaidDocKeys/.test(nom));
+  ok('Tesorería: cobranza y nóminas usan la misma cartera de los libros y las compensaciones, no la glosa', [cob, nom].every(x => /carteraDesdeLibros\(\{/.test(x) && /useCalces\(/.test(x) && !/canceledOr/.test(x)));
 }
 { // Tesorería: remuneraciones por pagar por trabajador
   const S = await import('../src/utils/saldoDocumentos');
@@ -2281,6 +2281,79 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Facturador: solo vale con folio y XML', (await F.emitirDocumento(bien, b, true)).folio === 5 && /no entregó folio y XML/.test(await falla(F.emitirDocumento(f({ folio: 0, xml: '' }), b, true))));
     const v = readFileSync('src/components/EmisionDteView.tsx', 'utf8');
     ok('Facturación: ya no hay emisión simulada ni aceptaciones inventadas', !/Aceptado_SII'|SANDBOX-\$|transmitido oficialmente|EMISION_DEMO/.test(v));
+  }
+  { // Etapa 2: un solo cálculo. Una factura muestra el mismo saldo en todas las pantallas
+    const C = await import('../src/utils/cartera'), AU = await import('../src/utils/auxiliarUnico'), AG = await import('../src/utils/aging'), SD = await import('../src/utils/saldoDocumentos'), IR = await import('../src/utils/informeRut');
+    const accs: any[] = [
+      { id: 'cli', code: '1104001', name: 'Clientes', type: 'Activo', requiereAuxiliarRUT: true, requiereDocumento: true, requiereVencimiento: true },
+      { id: 'cli2', code: '1104002', name: 'Clientes relacionados', type: 'Activo' }, // el plan no exige documento
+      { id: 'pro', code: '2101001', name: 'Proveedores', type: 'Pasivo', requiereAuxiliarRUT: true, requiereDocumento: true },
+      { id: 'hon', code: '2103001', name: 'Honorarios por pagar', type: 'Pasivo', requiereAuxiliarRUT: true, requiereDocumento: true },
+      { id: 'bco', code: '1101001', name: 'Banco', type: 'Activo' }, { id: 'vta', code: '4101', name: 'Ventas', type: 'Ingreso' }, { id: 'gas', code: '5101', name: 'Gastos', type: 'Gasto' }];
+    const A = '76.111.111-6', B = '77.222.222-2', P = '78.333.333-3';
+    let n = 0; const vs: any[] = [];
+    const asiento = (date: string, ...ls: [string, number, number, string?, string?, string?][]) => { const id = `v${++n}`; vs.push({ id, voucherNumber: n, date, status: 'Valido', lines: ls.map(([accountId, debit, credit, auxiliaryRut, documentRef, dueDate]) => ({ accountId, accountCode: accs.find(a => a.id === accountId).code, debit, credit, auxiliaryRut, documentRef, dueDate })) }); return id; };
+    asiento('2026-01-05', ['cli', 1000, 0, A, '33 N° 10', '2026-02-05'], ['vta', 0, 1000]);
+    asiento('2026-01-06', ['cli', 500, 0, A, '33 N° 11'], ['vta', 0, 500]);
+    asiento('2026-01-07', ['cli', 0, 200, A, '61 N° 11'], ['vta', 200, 0]);
+    const parcial = asiento('2026-02-01', ['bco', 400, 0], ['cli', 0, 400, A, '33 N° 10']);
+    asiento('2026-02-02', ['bco', 50, 0], ['cli', 0, 50, B]); // pago sin documento
+    asiento('2026-02-03', ['cli2', 700, 0, B, '33 N° 20'], ['vta', 0, 700]); asiento('2026-02-04', ['bco', 700, 0], ['cli2', 0, 700, B, '33 N° 20']);
+    asiento('2026-02-05', ['cli2', 300, 0, B, '33 N° 21'], ['vta', 0, 300]);
+    asiento('2026-01-10', ['gas', 900, 0, P], ['pro', 0, 900, P, '33 N° 5']); asiento('2026-01-11', ['gas', 100, 0], ['hon', 0, 100, P, 'BHE 7']);
+    const mal = asiento('2026-02-10', ['pro', 900, 0, P], ['bco', 0, 900]); // la nómina pagó, pero la línea no trae el documento
+    const rcv: any[] = [['a', 'Venta', A, '33', '10', 1000, true], ['b', 'Venta', B, '33', '21', 300, true], ['c', 'Venta', B, '33', '22', 60, false], ['x', 'Venta', B, '33', '19', 80, true], ['p', 'Compra', P, '33', '5', 900, true], ['h', 'Honorarios', P, 'BHE', '7', 100, true]]
+      .map(([id, tipoRegistro, rut, tipoDoc, folio, montoTotal, estadoContabilizado]: any) => ({ id, tipoRegistro, tipoDoc, folio, montoTotal, estadoContabilizado, fechaEmision: '2026-01-05', ...(tipoRegistro === 'Venta' ? { rutReceptor: rut, rutEmisor: '76.999.999-9' } : { rutEmisor: rut }) }));
+    const base = { vouchers: vs, matches: [] as any[], accounts: accs, rcv, hoy: '2026-03-07', rutEmpresa: '76.999.999-9' };
+    const mayor = (...ids: string[]) => vs.flatMap(v => v.lines).filter((l: any) => ids.includes(l.accountId)).reduce((t: number, l: any) => t + l.debit - l.credit, 0);
+    const c = C.carteraDesdeLibros({ ...base, lado: 'COBRAR', operaciones: [{ nombre: 'la recaudación N° 1', anulada: false, voucherId: parcial, items: [{ rcvDocId: 'a' }] }] });
+    const doc = (f: string, nota = false) => c.documentos.find(d => d.folio === f && d.esNota === nota)!;
+    ok('Cobranza: el total es el saldo del mayor (documentos − notas + sin documento)', c.total === mayor('cli', 'cli2') && c.documentos.reduce((t, d) => t + (d.esNota ? -d.montoTotal : d.montoTotal), 0) + c.otros.reduce((t, o) => t + o.saldo, 0) === c.total);
+    ok('Cobranza: un cobro parcial deja el resto por cobrar, en la cuenta de la factura y desde su vencimiento', doc('10').montoTotal === 600 && doc('10').montoOriginal === 1000 && !doc('10').bloqueo && doc('10').cuentaId === 'cli' && doc('10').dias === 30 && doc('10').rcvDocId === 'a');
+    ok('Cobranza: una factura pagada no aparece aunque la cuenta no exija documento, ni una contabilizada que ya no está en los libros', !doc('20') && !doc('19') && doc('21').montoTotal === 300);
+    ok('Cobranza: la nota de crédito rebaja solo su saldo; el documento sin contabilizar va aparte', doc('11', true).montoTotal === 200 && doc('11').montoTotal === 500 && c.sinContabilizar.length === 1 && c.sinContabilizar[0].montoTotal === 60);
+    const pag = C.carteraDesdeLibros({ ...base, lado: 'PAGAR', operaciones: [{ nombre: 'la nómina N° 3', anulada: false, voucherId: mal, items: [{ rcvDocId: 'p' }] }] });
+    ok('Nóminas: si la nómina no rebajó la factura, no deja pagarla dos veces', /nómina N° 3/.test(pag.documentos.find(d => d.folio === '5')!.bloqueo) && !pag.documentos.find(d => d.folio === '7')!.bloqueo && pag.total === 100);
+    ok('Nóminas: al anular la nómina, la factura vuelve a quedar disponible', !C.carteraDesdeLibros({ ...base, vouchers: vs.map(v => (v.id === mal ? { ...v, status: 'Anulado' } : v)), lado: 'PAGAR', operaciones: [{ nombre: 'x', anulada: true, voucherId: mal, items: [{ rcvDocId: 'p' }] }] }).documentos.find(d => d.folio === '5')!.bloqueo);
+    const cruzada = [...vs, { id: 'cz', voucherNumber: 90, date: '2026-02-20', status: 'Valido', lines: [{ accountId: 'cli', accountCode: '1104001', debit: 0, credit: 300, auxiliaryRut: B, documentRef: '33 N° 21' }, { accountId: 'bco', accountCode: '1101001', debit: 300, credit: 0 }] }];
+    ok('Cobranza: un abono en otra cuenta de clientes avisa y no deja cobrar de nuevo', /otra cuenta \(1104001\)/.test(C.carteraDesdeLibros({ ...base, vouchers: cruzada as any, lado: 'COBRAR' }).documentos.find(d => d.folio === '21')!.bloqueo));
+    // Mismo saldo en todas
+    const ref = (v: any, i: number, d: number, h: number) => ({ voucherId: v.id, voucherNumber: v.voucherNumber, voucherDate: v.date, lineIndex: i, accountId: 'cli', accountCode: '1104001', debit: d, credit: h, auxiliaryRut: A });
+    const calce: any[] = [{ id: 'm', accountId: 'cli', accountCode: '1104001', status: 'CALZADO', matchedLines: [ref(vs[1], 0, 200, 0), ref(vs[2], 0, 0, 200)] }]; // NC 11 contra factura 11
+    const con = { ...base, matches: calce };
+    const ca = C.carteraDesdeLibros({ ...con, lado: 'COBRAR' }).documentos.find(d => d.folio === '11')!.montoTotal;
+    const au = AU.documentosDeCuenta({ vouchers: vs, matches: calce, cuenta: accs[0] }).find(d => d.numero === '11' && !d.clave.endsWith('NC'))!.saldo;
+    const an = AG.agingDesdeLibros({ ...con, corte: base.hoy }).cobrar.find(d => d.folio === '11' && d.montoPendiente > 0)!.montoPendiente;
+    const te = SD.saldosDocumentos({ vouchers: vs, accounts: accs, matches: calce, lado: 'COBRAR' }).get(SD.claveDoc(A, 11))!.saldo;
+    const ru = IR.informePorRut(vs, accs, A, undefined, '', { matches: calce }).cuentas[0].documentos.find(d => d.ref === '11')!.saldo;
+    ok('Una factura compensada muestra el mismo saldo en Cobranza, Auxiliares, Antigüedad, Tesorería y Estado por RUT', [ca, au, an, te, ru].every(x => x === 300));
+    ok('Estado por RUT: el pago escrito distinto cierra su factura, y una cuenta de gasto no es "por cobrar"', IR.informePorRut(vs, accs, P).porCobrar === 0 && IR.informePorRut(vs, accs, B).cuentas.find(x => x.accountId === 'cli2')!.documentos.map(x => x.ref).join() === '21');
+    // Lo que graba Cobranza al compensar NC con factura cierra ambos por igual
+    const comp = { id: 'co', voucherNumber: 91, date: '2026-03-01', status: 'Valido', lines: [{ accountId: 'cli', accountCode: '1104001', debit: 0, credit: 200, auxiliaryRut: A, documentRef: '33 N° 11' }, { accountId: 'cli', accountCode: '1104001', debit: 200, credit: 0, auxiliaryRut: A, documentRef: '61 N° 11' }] };
+    const cz: any[] = [{ id: 'mc', accountId: 'cli', accountCode: '1104001', status: 'CALZADO', matchedLines: [ref(comp, 0, 0, 200), ref(comp, 1, 200, 0)] }];
+    const tras = C.carteraDesdeLibros({ ...base, vouchers: [...vs, comp] as any, matches: cz, lado: 'COBRAR' });
+    ok('Cobranza: compensar la nota de crédito cierra la nota y deja la diferencia de la factura', !tras.documentos.some(d => d.esNota) && tras.documentos.find(d => d.folio === '11')!.montoTotal === 300 && tras.total === c.total);
+    // Contabilidad al azar: los totales siempre son los del mayor
+    let semilla = 7; const az = (k: number) => (semilla = (semilla * 16807) % 2147483647) % k;
+    let bien = true;
+    for (let v = 0; v < 40; v++) {
+      const xs: any[] = Array.from({ length: 40 }, (_, i) => { const m = 1 + az(900), cta = ['cli', 'cli2', 'pro', 'hon'][az(4)], deb = az(2) === 0; return { id: `z${i}`, voucherNumber: i, date: `2026-0${1 + az(6)}-1${az(9)}`, status: az(9) ? 'Valido' : 'Anulado', lines: [{ accountId: cta, accountCode: accs.find(a => a.id === cta).code, debit: deb ? m : 0, credit: deb ? 0 : m, auxiliaryRut: [A, B, P][az(3)], documentRef: az(5) ? `${['33', '61', '56'][az(3)]} N° ${1 + az(5)}` : '' }, { accountId: 'bco', accountCode: '1101001', debit: deb ? 0 : m, credit: deb ? m : 0 }] }; });
+      const sal = (ids: string[]) => xs.filter(x => x.status !== 'Anulado').flatMap(x => x.lines).filter((l: any) => ids.includes(l.accountId)).reduce((t: number, l: any) => t + l.debit - l.credit, 0);
+      for (const [lado, ids, sg] of [['COBRAR', ['cli', 'cli2'], 1], ['PAGAR', ['pro', 'hon'], -1]] as any) {
+        const r = C.carteraDesdeLibros({ ...base, vouchers: xs, rcv: [], lado });
+        const suma = r.documentos.reduce((t, d) => t + (d.esNota ? -d.montoTotal : d.montoTotal), 0) + r.otros.reduce((t, o) => t + o.saldo, 0);
+        const ag = AG.agingDesdeLibros({ vouchers: xs, matches: [], accounts: accs, corte: '2026-12-31' });
+        const sa = (lado === 'COBRAR' ? ag.cobrar : ag.pagar).reduce((t, d) => t + d.montoPendiente, 0);
+        if (suma !== r.total || r.total !== sg * sal(ids) || sa !== r.total) bien = false;
+      }
+    }
+    ok('Un solo cálculo: en 40 contabilidades al azar, Cobranza, Nóminas y Antigüedad suman lo mismo que el mayor', bien);
+    // Personal
+    const PE = await import('../src/utils/cuentaPersonal');
+    const L = (debit: number, credit: number, documentRef: string) => ({ accountId: 'cp', accountCode: '1105', debit, credit, auxiliaryRut: '11.111.111-1', documentRef, documentType: documentRef.slice(0, 3), dueDate: '2026-01-31' });
+    const pv: any[] = [{ id: 'q1', voucherNumber: 1, date: '2026-01-02', status: 'Valido', lines: [L(100, 0, 'PRE-1')] }, { id: 'q2', voucherNumber: 2, date: '2026-01-03', status: 'Valido', lines: [L(0, 100, 'OTR-2')] }];
+    const pm: any[] = [{ id: 'pm', accountId: 'cp', accountCode: '1105', status: 'CALZADO', matchedLines: pv.map((v, i) => ({ voucherId: v.id, voucherNumber: i + 1, voucherDate: v.date, lineIndex: 0, accountId: 'cp', debit: v.lines[0].debit, credit: v.lines[0].credit })) }];
+    ok('Cuenta del personal: un préstamo compensado en Auxiliares ya no figura vencido ni se descuenta otra vez', PE.cuentaCorrientePersonal(pv, 'cp', '2026-03-01', [], pm).length === 0 && PE.cuentaCorrientePersonal(pv, 'cp', '2026-03-01')[0].vencido === 100);
   }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');

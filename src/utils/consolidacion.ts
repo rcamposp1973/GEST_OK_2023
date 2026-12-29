@@ -62,7 +62,7 @@ export function consolidar(grupo: EmpresaGrupo[], desde: string, hasta: string):
     for (const b of grupo) {
       if (a.id === b.id) continue;
       // Saldos: lo que A tiene con B (por cobrar en su activo, por pagar en su pasivo)
-      const inf = informePorRut(a.vouchers, a.accounts, b.rut, hasta);
+      const inf = informePorRut(a.vouchers, a.accounts, b.rut, hasta, '', { soloSaldos: true });
       if (inf.porCobrar) eliminaciones.push({ de: a.nombre, con: b.nombre, concepto: `Por cobrar a ${b.nombre}`, rubro: 'Activo', monto: inf.porCobrar });
       if (inf.porPagar) eliminaciones.push({ de: a.nombre, con: b.nombre, concepto: `Por pagar a ${b.nombre}`, rubro: 'Pasivo', monto: inf.porPagar });
       // Ventas de A a B en el período (neto; notas de crédito restan): ingreso de A y gasto de B
@@ -78,7 +78,7 @@ export function consolidar(grupo: EmpresaGrupo[], desde: string, hasta: string):
         eliminaciones.push({ de: b.nombre, con: a.nombre, concepto: `Compras a ${a.nombre}`, rubro: 'Gasto', monto: ventas });
       }
       if (a.id < b.id) {
-        const infB = informePorRut(b.vouchers, b.accounts, a.rut, hasta);
+        const infB = informePorRut(b.vouchers, b.accounts, a.rut, hasta, '', { soloSaldos: true });
         if (inf.porCobrar !== infB.porPagar) diferencias.push({ entre: `${a.nombre} / ${b.nombre}`, concepto: `${a.nombre} tiene por cobrar $${inf.porCobrar.toLocaleString('es-CL')} y ${b.nombre} por pagar $${infB.porPagar.toLocaleString('es-CL')}`, monto: inf.porCobrar - infB.porPagar });
         if (inf.porPagar !== infB.porCobrar) diferencias.push({ entre: `${a.nombre} / ${b.nombre}`, concepto: `${a.nombre} tiene por pagar $${inf.porPagar.toLocaleString('es-CL')} y ${b.nombre} por cobrar $${infB.porCobrar.toLocaleString('es-CL')}`, monto: inf.porPagar - infB.porCobrar });
         const tA = transaccionesConRelacionada(a.rcv, b.rut, desde, hasta), tB = transaccionesConRelacionada(b.rcv, a.rut, desde, hasta);

@@ -11,7 +11,8 @@
 import { ChartOfAccount, Voucher, RCVDocument, Auxiliary } from '../types';
 import { KPI_CATALOGO, KpiDef, KpiFigures, KpiUnit, calcularFiguras, semaforo, Semaforo, formatKpi, KpiInputs } from './kpiEngine';
 import { getNaturaleza, getRubroER, getRubroESF, RubroERId, RUBROS_ER } from './ifrsClassification';
-import { saldosPorContraparte, vencimientos } from './observerReports';
+import { saldosPorContraparte } from './observerReports';
+import { agingDesdeLibros, type TramoAging } from './aging';
 import { REGIONES_LRE } from './lre';
 
 export type AreaVitrina = 'Ingresos' | 'Costos' | 'Gastos' | 'Márgenes' | 'Rentabilidad' | 'Liquidez y ratios' | 'Caja y flujos'
@@ -180,20 +181,12 @@ function ranking(docs: { rut: string; nombre: string; neto: number }[], top: num
   };
 }
 
+/** Mismo cálculo que Antigüedad de deudas: el total es el saldo de esas cuentas en el mayor. */
 function aging(c: ContextoCalculo, tipo: 'cobrar' | 'pagar'): ResultadoVitrina {
-  const v = vencimientos(c.vouchers, c.accounts, c.hasta).grupos.find(g => g.tipo === tipo)!;
-  const docsVencidos = v.vencidas;
-  const tramos = [
-    { nombre: 'Por vencer', monto: v.totalSemana + v.totalMes },
-    { nombre: '1 a 30 días', monto: 0 }, { nombre: '31 a 60 días', monto: 0 }, { nombre: '61 a 90 días', monto: 0 }, { nombre: 'Más de 90 días', monto: 0 },
-  ];
-  const dias = (a: string, b: string) => Math.round((new Date(a + 'T00:00:00').getTime() - new Date(b + 'T00:00:00').getTime()) / 86400000);
-  docsVencidos.forEach(d => {
-    const n = dias(c.hasta, d.vence!);
-    tramos[n <= 30 ? 1 : n <= 60 ? 2 : n <= 90 ? 3 : 4].monto += d.saldo;
-  });
-  if (tramos.every(t => r0(t.monto) === 0)) return { tipo: 'sinDatos', motivo: `Sin documentos ${tipo === 'cobrar' ? 'por cobrar' : 'por pagar'} abiertos al corte.` };
-  return { tipo: 'serie', estilo: 'barras', etiquetas: tramos.map(t => t.nombre), series: [{ nombre: tipo === 'cobrar' ? 'Por cobrar' : 'Por pagar', valores: tramos.map(t => r0(t.monto)) }] };
+  const tramos: [TramoAging, string][] = [['AL_DIA', 'Al día'], ['1_30', '1 a 30 días'], ['31_60', '31 a 60 días'], ['61_90', '61 a 90 días'], ['MAS_90', 'Más de 90 días']];
+  const docs = agingDesdeLibros({ vouchers: c.vouchers, matches: [], accounts: c.accounts, corte: c.hasta })[tipo];
+  if (docs.length === 0) return { tipo: 'sinDatos', motivo: `Sin documentos ${tipo === 'cobrar' ? 'por cobrar' : 'por pagar'} abiertos al corte.` };
+  return { tipo: 'serie', estilo: 'barras', etiquetas: tramos.map(t => t[1]), series: [{ nombre: tipo === 'cobrar' ? 'Por cobrar' : 'Por pagar', valores: tramos.map(([k]) => docs.filter(d => d.bucket === k).reduce((t, d) => t + d.montoPendiente, 0)) }] };
 }
 
 function saldosTabla(c: ContextoCalculo, tipo: 'cobrar' | 'pagar'): ResultadoVitrina {

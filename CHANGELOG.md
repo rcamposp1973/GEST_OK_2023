@@ -559,6 +559,15 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.93.1 — 29/12/2026 · Portal del cliente con el mismo cálculo
+
+- Portal del cliente (balance, saldos por cobrar y pagar, cuenta corriente, vencimientos y vitrina): después de una apertura de año los saldos se sumaban dos veces. Ahora parten desde la apertura.
+- El resultado de un año ya cerrado se sigue mostrando: antes, el asiento de cierre lo dejaba en cero.
+- Antigüedad por cobrar y por pagar de la vitrina: mismo cálculo que Antigüedad de deudas; incluye lo que vence a más de 30 días.
+- Un documento sin vencimiento ya no recibe un plazo supuesto de 30 días: se cuenta desde su fecha.
+
+---
+
 ## 1.93.0 — 29/12/2026 · Etapa 2: un solo cálculo de saldos
 
 - Cobranza, Nóminas de pago, Pago de remuneraciones, Cuenta del personal, Estado de cuenta por RUT y Antigüedad de deudas usan el auxiliar único. Una factura muestra el mismo saldo en todas, y el total es el del mayor.

@@ -1,21 +1,19 @@
 // Informes recurrentes del panel del observador. Todo se calcula con los comprobantes y el RCV de la empresa:
 // no usa inteligencia artificial, así que cada consulta es gratis, instantánea y con las mismas cifras del sistema.
-import type { Voucher, ChartOfAccount, RCVDocument } from '../types';
+import type { AccountMatch, Voucher, ChartOfAccount, RCVDocument } from '../types';
 import { normRut, normDoc } from './compensacionGlobal';
 import { ivaCreditoCoherente } from './rcvIva';
+import { comprobantesVigentes } from './analisisCuenta';
+import { documentosDeCuenta } from './auxiliarUnico';
 
 const GENERIC_RUTS = ['99K', '666666666', '555555555', '111111111'];
 export const sinTildes = (s: string) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const voucherDate = (v: Voucher) => v.date || (v.period ? `${v.period}-01` : '');
 const vigentes = (vs: Voucher[]) => vs.filter(v => v.status !== 'Anulado' && voucherDate(v));
-const r0 = (n: number) => Math.round(n);
+// El asiento de cierre deja las cuentas de resultado en cero: para informar el resultado del año no se considera
+const sinCierre = (vs: Voucher[]) => vs.filter(v => v.origin !== 'CIERRE_ANIO');
+const r0 = (n: number) => Math.round(n) || 0;
 
-function addDays(iso: string, days: number): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  const dt = new Date(y, (m || 1) - 1, d || 1);
-  dt.setDate(dt.getDate() + days);
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-}
 function diffDays(a: string, b: string): number {
   const pa = a.split('-').map(Number), pb = b.split('-').map(Number);
   return Math.round((new Date(pa[0], pa[1] - 1, pa[2]).getTime() - new Date(pb[0], pb[1] - 1, pb[2]).getTime()) / 86400000);
@@ -49,7 +47,8 @@ export function balanceALaFecha(vouchers: Voucher[], accounts: ChartOfAccount[],
   const inicioAnio = `${anio}-01-01`;
   const bs = new Map<string, { acc: ChartOfAccount; d: number; c: number }>();
   let resActual = 0, resAnterior = 0;
-  for (const v of vigentes(vouchers)) {
+  // Desde la última apertura: ella ya trae los saldos anteriores (si no, se duplican)
+  for (const v of comprobantesVigentes(sinCierre(vouchers), fecha)) {
     const dt = voucherDate(v);
     if (dt > fecha) continue;
     for (const l of v.lines || []) {
@@ -83,7 +82,7 @@ export function resultadosAFecha(vouchers: Voucher[], accounts: ChartOfAccount[]
   const find = accountIndex(accounts);
   const desde = `${hasta.slice(0, 4)}-01-01`;
   const m = new Map<string, { acc: ChartOfAccount; d: number; c: number }>();
-  for (const v of vigentes(vouchers)) {
+  for (const v of vigentes(sinCierre(vouchers))) {
     const dt = voucherDate(v);
     if (dt < desde || dt > hasta) continue;
     for (const l of v.lines || []) {
@@ -139,33 +138,22 @@ export interface DocAbierto {
   rut: string; nombre: string;
 }
 
-export function documentosAbiertos(vouchers: Voucher[], accounts: ChartOfAccount[], fecha: string, filtroRut?: string): DocAbierto[] {
-  const find = accountIndex(accounts);
-  const m = new Map<string, DocAbierto & { net: number }>();
-  for (const v of vigentes(vouchers)) {
-    const dt = voucherDate(v);
-    if (dt > fecha) continue;
-    for (const l of v.lines || []) {
-      const acc = find(l);
-      if (!esCuentaDeTerceros(acc)) continue;
-      const rut = normRut(l.auxiliaryRut);
-      if (!rut || GENERIC_RUTS.includes(rut)) continue;
-      if (filtroRut && rut !== filtroRut) continue;
-      const doc = normDoc(l.documentRef) || 'SIN DOCUMENTO';
-      const key = `${acc!.id}|${rut}|${doc}`;
-      const e = m.get(key) || {
-        accountCode: acc!.code, accountName: acc!.name, tipo: acc!.type as 'Activo' | 'Pasivo',
-        documento: l.documentRef || 'Sin documento', fecha: dt, vence: '', saldo: 0, net: 0,
-        rut: l.auxiliaryRut || rut, nombre: l.auxiliaryName || ''
-      };
-      e.net += (Number(l.debit) || 0) - (Number(l.credit) || 0);
-      if (dt < e.fecha) e.fecha = dt;
-      if (l.dueDate && (!e.vence || l.dueDate < e.vence)) e.vence = l.dueDate;
-      if (!e.nombre && l.auxiliaryName) e.nombre = l.auxiliaryName;
-      m.set(key, e);
-    }
-  }
-  return [...m.values()].filter(e => Math.abs(e.net) > 0.5).map(e => ({ ...e, saldo: r0(e.net) }));
+/** Documentos con saldo a la fecha: el auxiliar único, el mismo saldo que ve el contador. Lo que no trae documento se junta por cuenta y RUT. */
+export function documentosAbiertos(vouchers: Voucher[], accounts: ChartOfAccount[], fecha: string, filtroRut?: string, matches: AccountMatch[] = []): DocAbierto[] {
+  const out: DocAbierto[] = [];
+  accounts.filter(esCuentaDeTerceros).forEach(cuenta => {
+    const sueltos = new Map<string, DocAbierto>();
+    documentosDeCuenta({ vouchers, matches, cuenta, corte: fecha, porDocumento: true }).forEach(x => {
+      if (!x.neto || !x.rut || GENERIC_RUTS.includes(x.rut) || (filtroRut && x.rut !== filtroRut)) return;
+      const d: DocAbierto = { accountCode: cuenta.code, accountName: cuenta.name, tipo: cuenta.type as 'Activo' | 'Pasivo', documento: x.clave ? x.etiqueta : 'Sin documento',
+        fecha: x.fecha.slice(0, 10), vence: x.clave ? x.vence : '', saldo: x.neto, rut: x.rutTexto || x.rut, nombre: x.nombre };
+      if (x.clave) { out.push(d); return; }
+      const e = sueltos.get(x.rut);
+      if (!e) sueltos.set(x.rut, d); else { e.saldo += d.saldo; if (d.fecha < e.fecha) e.fecha = d.fecha; if (!e.nombre) e.nombre = d.nombre; }
+    });
+    sueltos.forEach(d => { if (d.saldo) out.push(d); });
+  });
+  return out;
 }
 
 export interface CuentaCorrienteResultado {
@@ -215,7 +203,7 @@ export function vencimientos(vouchers: Voucher[], accounts: ChartOfAccount[], ho
   const grupo = (tipo: 'cobrar' | 'pagar') => {
     const lista = docs
       .filter(d => tipo === 'cobrar' ? (d.tipo === 'Activo' && d.saldo > 0) : (d.tipo === 'Pasivo' && d.saldo < 0))
-      .map(d => ({ ...d, saldo: Math.abs(d.saldo), vence: d.vence || addDays(d.fecha, 30) }));
+      .map(d => ({ ...d, saldo: Math.abs(d.saldo), vence: d.vence || d.fecha })) // sin vencimiento, desde su fecha: no se inventa un plazo;
     const vencidas = lista.filter(d => d.vence < hoy).sort((a, b) => a.vence.localeCompare(b.vence));
     const semana = lista.filter(d => d.vence >= hoy && diffDays(d.vence, hoy) <= 7).sort((a, b) => a.vence.localeCompare(b.vence));
     const mes = lista.filter(d => diffDays(d.vence, hoy) > 7 && diffDays(d.vence, hoy) <= 30).sort((a, b) => a.vence.localeCompare(b.vence));

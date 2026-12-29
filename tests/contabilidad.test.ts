@@ -2355,6 +2355,17 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const pm: any[] = [{ id: 'pm', accountId: 'cp', accountCode: '1105', status: 'CALZADO', matchedLines: pv.map((v, i) => ({ voucherId: v.id, voucherNumber: i + 1, voucherDate: v.date, lineIndex: 0, accountId: 'cp', debit: v.lines[0].debit, credit: v.lines[0].credit })) }];
     ok('Cuenta del personal: un préstamo compensado en Auxiliares ya no figura vencido ni se descuenta otra vez', PE.cuentaCorrientePersonal(pv, 'cp', '2026-03-01', [], pm).length === 0 && PE.cuentaCorrientePersonal(pv, 'cp', '2026-03-01')[0].vencido === 100);
   }
+  { // Portal del cliente: después de una apertura los saldos no se duplican
+    const O = await import('../src/utils/observerReports');
+    const ac: any[] = [{ id: 'cli', code: '1104', name: 'Clientes', type: 'Activo' }, { id: 'cap', code: '3101', name: 'Capital', type: 'Patrimonio' }, { id: 'vta', code: '4101', name: 'Ventas', type: 'Ingreso' }];
+    const l = (accountId: string, debit: number, credit: number, x: any = {}) => ({ accountId, accountCode: ac.find(a => a.id === accountId).code, debit, credit, ...x }), D = { auxiliaryRut: '76.111.111-6', documentRef: '33 N° 1' };
+    const vs: any[] = [{ id: '1', voucherNumber: 1, date: '2026-05-01', status: 'Valido', lines: [l('cli', 800, 0, D), l('vta', 0, 800)] },
+      { id: '2', voucherNumber: 2, date: '2026-12-31', status: 'Valido', origin: 'CIERRE_ANIO', lines: [l('vta', 800, 0), l('cap', 0, 800)] },
+      { id: '3', voucherNumber: 1, date: '2027-01-01', status: 'Valido', origin: 'APERTURA_ANIO', lines: [l('cli', 800, 0, D), l('cap', 0, 800)] }];
+    const b27 = O.balanceALaFecha(vs, ac, '2027-01-31'), b26 = O.balanceALaFecha(vs, ac, '2026-12-31');
+    ok('Portal del cliente: con la apertura 2027 los saldos no se duplican', b27.totalActivo === 800 && b27.diferencia === 0 && O.saldosPorContraparte('cobrar', vs, ac, '2027-01-31').total === 800 && O.documentosAbiertos(vs, ac, '2027-01-31').length === 1);
+    ok('Portal del cliente: el año cerrado sigue mostrando su resultado', b26.resultadoEjercicio === 800 && b26.totalActivo === 800 && b26.diferencia === 0 && O.resultadosAFecha(vs, ac, '2026-12-31').resultado === 800);
+  }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

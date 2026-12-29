@@ -12,7 +12,7 @@ export const idBoletaHonorarios = (rutPrestador: unknown, folio: unknown, tipoDo
 
 export interface BoletaTerceros {
   folio: string; fecha: string; rut: string; nombre: string; domicilio: string; servicios: string; bruto: number; retencion: number; liquido: number;
-  tasa: string; codigo: string; nula: boolean; emisor: string[];
+  tasa: string; codigo: string; emisor: string[]; emitida?: string; resolucion?: string;
 }
 const ENTIDADES: Record<string, string> = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', deg: '°', ordm: 'º', ntilde: 'ñ', Ntilde: 'Ñ', aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', uuml: 'ü', Uuml: 'Ü' };
 /** Texto visible de una página, una línea por celda o bloque. */
@@ -22,34 +22,30 @@ export function lineasDeHtml(html: string): string[] {
     .replace(/\u00a0/g, ' ').split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
 }
 const pesos = (t?: string) => Number(String(t || '').replace(/\D/g, '')) || 0;
-const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-
-/** Lee una BTE desde su página del SII. Devuelve null si falta un dato o los montos no cuadran: no se completa nada. */
-export function leerBoletaTerceros(html: string, rutEmpresa: string): BoletaTerceros | null {
-  const ls = lineasDeHtml(html), t = ls.join('\n');
-  const folio = /ELECTR[OÓ]NICA\s*N\s*[°º.]*\s*([\d.]+)/i.exec(t)?.[1]?.replace(/\D/g, '');
-  const f = /Fecha\s*:\s*(\d{1,2})\s+de\s+([a-záéíóú]+)\s+(?:del?\s+)?(\d{4})/i.exec(t);
-  const mes = f ? MESES.indexOf(f[2].toLowerCase().replace('setiembre', 'septiembre')) + 1 : 0;
-  const limpio = (r: string) => r.replace(/[^0-9kK]/g, '').toUpperCase();
-  const rut = [...t.matchAll(/\bRut\s*:\s*([\d.]+\s*-\s*[\dkK])/gi)].map(m => m[1].replace(/[\s.]/g, '').toUpperCase()).filter(r => limpio(r) !== limpio(rutEmpresa)).pop();
-  const nombre = /Se(?:ñ|n)or(?:es|\(es\))?\s*:\s*([^\n]+)/i.exec(t)?.[1]?.trim();
-  const bruto = pesos(/Total\s+Honorarios\s*:?\s*\$?\s*([\d.]+)/i.exec(t)?.[1]);
-  const ret = /([\d.,]+)\s*%\s*Impuesto\s+Retenido\s*:?\s*\$?\s*([\d.]+)/i.exec(t);
-  const retencion = pesos(ret?.[2]);
-  const liquido = pesos(/Impuesto\s+Retenido[\s\S]*?\bTotal\s*:?\s*\$?\s*([\d.]+)/i.exec(t)?.[1]);
-  if (!folio || !f || !mes || !rut || !nombre || !bruto || Math.abs(bruto - retencion - liquido) > 1) return null;
-  const titulo = ls.findIndex(l => /BOLETA DE PRESTACI/i.test(l));
-  const servicios = glosaDeBoleta(ls.filter(l => !/^(prestaci[oó]n|valor)$/i.test(l)).map(l => (/^\d{1,3}$/.test(l) ? `$ ${l}` : l)));
-  const cuerpo = limpio(rutEmpresa).slice(0, -1);
-  return {
-    folio, fecha: `${f[3]}-${String(mes).padStart(2, '0')}-${f[1].padStart(2, '0')}`, rut, nombre, domicilio: /Domicilio\s*:\s*([^\n]+)/i.exec(t)?.[1]?.trim() || '',
-    servicios, bruto, retencion, liquido, tasa: ret?.[1] || '', codigo: new RegExp(`\\b0?${cuerpo}\\d{8,14}\\b`).exec(t)?.[0] || '',
-    nula: /\bANULAD[AO]\b|\bNUL[AO]\b/i.test(t), emisor: titulo > 0 ? ls.slice(0, titulo).slice(0, 8) : [],
-  };
-}
 
 export interface FilaBte { codigo: string; folio: string; nula: boolean; fecha: string; rut: string; nombre: string; bruto: number; retencion: number; liquido: number }
 export interface InformeBte { paginas: number; vigentes: number; anuladas: number; filas: FilaBte[]; bruto: number; retencion: number; liquido: number }
+const conPuntos = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+/**
+ * Completa una BTE con su página del SII: glosa, domicilio, datos del emisor. Folio, prestador y montos vienen del informe
+ * mensual, que ya cuadró. Devuelve null si la página no muestra ese folio y esos montos: sería otro documento.
+ */
+export function leerBoletaTerceros(html: string, f: FilaBte): BoletaTerceros | null {
+  const ls = lineasDeHtml(html), t = ls.join('\n');
+  const esta = (x: string) => new RegExp(`(^|[^\\d.])${x.replace(/\./g, '\\.?')}(?![\\d.])`, 'm').test(t);
+  if (![f.folio, conPuntos(f.bruto), conPuntos(f.retencion), conPuntos(f.liquido)].every(esta)) return null;
+  const titulo = ls.findIndex(l => /BOLETA\s+DE\s+PRESTACI/i.test(l));
+  return {
+    folio: f.folio, fecha: f.fecha, rut: f.rut, nombre: f.nombre, bruto: f.bruto, retencion: f.retencion, liquido: f.liquido, codigo: f.codigo.replace(/^C/i, ''),
+    domicilio: /Domicilio\s*:\s*([^\n]+)/i.exec(t)?.[1]?.trim() || '', tasa: /([\d.,]+)\s*%/.exec(t)?.[1] || '',
+    servicios: glosaDeBoleta(ls.filter(l => !/^(prestaci\S{1,8}|valor)$/i.test(l)).map(l => (/^\d{1,3}$/.test(l) ? `$ ${l}` : l))),
+    emisor: titulo > 0 ? ls.slice(0, titulo).slice(-8) : [],
+    emitida: /Emisi\S{1,8}\s*:\s*(\d{2}\/\d{2}\/\d{4}(?:\s+\d{1,2}:\d{2})?)/i.exec(t)?.[1] || '', resolucion: ls.find(l => /^Res\.?\s*Ex/i.test(l)) || '',
+  };
+}
+/** Forma de una página sin sus datos (letras → x, números → 9, salvo los rótulos), para revisar por qué no se pudo leer. */
+export const formaDePagina = (html: string) => lineasDeHtml(html).map(l => l.replace(/[^\s\d:.,%()/$°º-]+/g, w => (/^(atenci|profesional|por|prestaci|valor|total|honorarios|impuesto|retenido|fecha|domicilio|rut|se.{1,8}ores|electr|boleta|n)/i.test(w) ? w : 'x')).replace(/\d/g, '9')).join('|').slice(0, 1500);
+
 /** Informe mensual de BTE emitidas. null si la página no es el informe (o el mes no tiene movimientos). */
 export function leerInformeBte(html: string): InformeBte | null {
   const t = lineasDeHtml(html).join('\n'), n = (r: RegExp) => { const m = r.exec(t); return m ? pesos(m[1]) : null; };
@@ -84,10 +80,10 @@ export function lineasDePdf(items: { str?: string; transform?: number[] }[]): st
  * Una línea sin monto continúa la siguiente. Si el PDF no trae esas marcas devuelve '': no se inventa.
  */
 export function glosaDeBoleta(lineas: string[]): string {
-  const desde = lineas.findIndex(l => /atenci[oó]n\s+profesional/i.test(l));
+  const desde = lineas.findIndex(l => /atenci\S{1,8}\s+profesional/i.test(l));
   const hasta = lineas.findIndex((l, i) => i > desde && /total\s+(de\s+)?honorarios/i.test(l));
   if (desde < 0 || hasta < 0) return '';
-  const cuerpo = [lineas[desde].replace(/^.*atenci[oó]n\s+profesional\s*:?/i, ''), ...lineas.slice(desde + 1, hasta)];
+  const cuerpo = [lineas[desde].replace(/^.*atenci\S{1,8}\s+profesional\s*:?/i, ''), ...lineas.slice(desde + 1, hasta)];
   const MONTO = /\s*(?:\$\s*\d[\d.]*|\b\d{1,3}(?:\.\d{3})+)\s*$/;
   const servicios: string[] = []; let parcial = '';
   cuerpo.forEach(l => {

@@ -510,6 +510,11 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Honorarios: se incorporan las boletas de prestación de servicios de terceros (BTE) que emite la empresa. Entran al RCV al sincronizar, con su glosa y versión en PDF, y suman a las retenciones del F29 y a la DJ 1879. Las nulas no entran. Cada mes debe cuadrar con el informe del SII; si no, no se registra ninguna y se avisa.
 - RCV: el resumen de la sincronización informa si alguna parte no se pudo traer.
 
+## 1.87.1 — 28/12/2026
+- Boletas de terceros (BTE): corrige la lectura de cada boleta en el SII. Queda guardada con su glosa, la página original del SII y su PDF con el mismo formato, incluido el código de barras.
+- SII: si una consulta se corta por la red, se intenta una vez más (los envíos nunca se repiten).
+- RCV: el botón "Cargar CSV/TXT Manual" ahora se llama "Cargar archivos (Excel/CSV)".
+
 ---
 
 ## 1.42.2 — 2026-12-05

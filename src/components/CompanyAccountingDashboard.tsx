@@ -2833,7 +2833,7 @@ export default function CompanyAccountingDashboard({
 
       if (!data.success) {
         if (data.needsCertificate) {
-          alert(`Certificado Digital Requerido para Sincronización Automática:\n\n${data.error}\n\nPara consultar automáticamente vía API del SII, la empresa debe tener configurado su Certificado Digital (.pfx).\n\nAlternativamente, puede cargar directamente los archivos oficiales descargados del portal del SII usando el botón "Cargar CSV/TXT Manual".`);
+          alert(`Certificado Digital Requerido para Sincronización Automática:\n\n${data.error}\n\nPara consultar automáticamente vía API del SII, la empresa debe tener configurado su Certificado Digital (.pfx).\n\nAlternativamente, puede cargar directamente los archivos oficiales descargados del portal del SII usando el botón "Cargar archivos (Excel/CSV)".`);
           return;
         }
         alert(`No se pudo rescatar el RCV desde el SII:\n\n${data.error || 'No se pudo completar el rescate.'}`);
@@ -2842,7 +2842,7 @@ export default function CompanyAccountingDashboard({
 
       const fetchedDocs = data.documents || [];
       if (fetchedDocs.length === 0 && data.apiErrors?.length) {
-        alert(`No se pudo descargar el período ${selectedRcvPeriod} desde el SII.\n\n${data.apiErrors.join('\n')}\n\nIntenta nuevamente en unos minutos o usa "Cargar CSV/TXT Manual".`);
+        alert(`No se pudo descargar el período ${selectedRcvPeriod} desde el SII.\n\n${data.apiErrors.join('\n')}\n\nIntenta nuevamente en unos minutos o usa "Cargar archivos (Excel/CSV)".`);
         return;
       }
       if (fetchedDocs.length === 0) {
@@ -7303,7 +7303,7 @@ export default function CompanyAccountingDashboard({
                   className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs px-3 py-2 rounded-lg border border-slate-300 transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                   title="Cargar archivos CSV o TXT descargados manualmente desde el portal del SII"
                 >
-                  <span>{showManualUpload ? '✕ Ocultar Carga CSV' : 'Cargar CSV/TXT Manual'}</span>
+                  <span>{showManualUpload ? '✕ Ocultar carga de archivos' : 'Cargar archivos (Excel/CSV)'}</span>
                 </button>
               </div>
 
@@ -7960,7 +7960,7 @@ export default function CompanyAccountingDashboard({
                           </p>
                           <div className="flex flex-wrap items-center justify-center gap-3">
                             <span className="text-slate-500 text-xs">
-                              Utilice el botón <strong>Sincronizar con SII</strong> o cargue los archivos mediante <strong>Cargar CSV/TXT Manual</strong>.
+                              Utilice el botón <strong>Sincronizar con SII</strong> o cargue los archivos mediante <strong>Cargar archivos (Excel/CSV)</strong>.
                             </span>
                           </div>
                         </div>

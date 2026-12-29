@@ -98,16 +98,17 @@ export interface ExtVoucherLine {
   origCredit?: number;
 }
 
-/** Letra C: partida compensada. Si se compensó después de la fecha consultada, lleva la fecha al lado. Sin C: abierta. */
+/** Letra C: partida compensada; más tenue si se compensó en un mes distinto al de la partida. Si se compensó después de la fecha consultada, lleva la fecha al lado. Sin C: abierta. */
 const MarcaCompensada: React.FC<{ l: ExtVoucherLine; despues?: CompensadaDespues }> = ({ l, despues }) => {
   if (!l.matchGroup && !despues) return null;
+  const otroMes = (l.matchGroup ? fechaDelPareo(l.matchGroup) : despues!.fecha).slice(0, 7) !== (l.voucherDate || '').slice(0, 7);
   const otros = l.matchGroup ? Array.from(new Set(l.matchGroup.matchedLines.filter(r => r.voucherId !== l.voucherId).map(r => r.voucherNumber))) : despues!.comprobantes;
   const con = otros.length ? ` con comprobante N° ${otros.join(', ')}` : '';
   const titulo = l.matchGroup ? `Compensada el ${fechaChile(fechaDelPareo(l.matchGroup))}${con}`
     : `Abierta a la fecha consultada. ${despues!.completa ? 'Se compensó' : `Se compensaron $${despues!.monto.toLocaleString('es-CL')}`} el ${fechaChile(despues!.fecha)}${con}`;
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap" title={titulo}>
-      <span aria-label={titulo} className="inline-flex items-center justify-center w-5 h-5 rounded text-xs font-black" style={{ backgroundColor: '#0B3D2E', color: '#FF9F1C' }}>C</span>
+      <span aria-label={titulo} className="inline-flex items-center justify-center w-5 h-5 rounded text-xs font-black" style={{ backgroundColor: '#0B3D2E', color: '#FF9F1C', opacity: otroMes ? 0.5 : 1 }}>C</span>
       {!l.matchGroup && <span className="text-[10px] font-semibold text-slate-600">{despues!.completa ? '' : 'parte '}{fechaChile(despues!.fecha)}</span>}
     </span>
   );
@@ -2358,7 +2359,7 @@ export default function AnalisisCuentasView({
                     <th className="p-2">RUT / Auxiliar</th>
                     <th className="p-2">Doc</th>
                     <th className="p-2">Glosa</th>
-                    <th className="p-2" title="C = compensada. Con fecha al lado: se compensó después de la fecha consultada. Sin C: abierta.">Comp.</th>
+                    <th className="p-2" title="C = compensada. C más tenue: se compensó en un mes distinto. Con fecha al lado: se compensó después de la fecha consultada. Sin C: abierta.">Comp.</th>
                     <th className="p-2 text-right">Monto Cargo</th>
                     <th className="p-2 text-center w-12">Parear</th>
                   </tr>
@@ -2542,7 +2543,7 @@ export default function AnalisisCuentasView({
                     <th className="p-2">RUT / Auxiliar</th>
                     <th className="p-2">Doc</th>
                     <th className="p-2">Glosa</th>
-                    <th className="p-2" title="C = compensada. Con fecha al lado: se compensó después de la fecha consultada. Sin C: abierta.">Comp.</th>
+                    <th className="p-2" title="C = compensada. C más tenue: se compensó en un mes distinto. Con fecha al lado: se compensó después de la fecha consultada. Sin C: abierta.">Comp.</th>
                     <th className="p-2 text-right">Monto Abono</th>
                     <th className="p-2 text-center w-12">Parear</th>
                   </tr>

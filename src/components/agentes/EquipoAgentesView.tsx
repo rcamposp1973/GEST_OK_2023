@@ -6,7 +6,7 @@ import { ShieldCheck, Play, Download, ChevronDown, ChevronRight, Check, X, Users
 import { db } from '../../lib/firebase';
 import type { Company } from '../../types';
 import { EQUIPO, HABILIDADES, habilidadesDe } from '../../agentes/equipo';
-import type { Cifra, EstadoHallazgo, IdAgente } from '../../agentes/nucleo/tipos';
+import { idAgente, type Cifra, type EstadoHallazgo, type IdAgente } from '../../agentes/nucleo/tipos';
 import { aplicarVeredictos, claveDescarte, firmaHallazgo, idDescarte, idVeredicto, precisionPorHabilidad, type HallazgoRevisado, type Veredicto } from '../../agentes/nucleo/aprendizaje';
 import type { Descarte, Evidencia } from '../../agentes/nucleo/tipos';
 import { loadJuniorGlossRules } from '../../utils/juniorGlossEngine';
@@ -17,7 +17,7 @@ import { formatearRut } from '../../utils/rutFormato';
 import PreguntarAgentes from './PreguntarAgentes';
 
 // EQUIPO DE AGENTES · Pantalla del equipo. Cada agente activo tiene su panel con el mismo motor y la misma verificación.
-// Revisor: corre controles fijos, entrega un informe con semáforo y devuelve cada observación
+// Guardián: corre controles fijos, entrega un informe con semáforo y devuelve cada observación
 // a quien preparó ese trabajo. No corrige, no aprueba y no oculta nada.
 
 interface Props {
@@ -40,14 +40,15 @@ const mesAnterior = (hoy: string) => { const y = +hoy.slice(0, 4), m = +hoy.slic
 const valorCifra = (c: Cifra) => c.cantidad ? Math.round(c.valor).toLocaleString('es-CL') : (c.valor < 0 ? '-$' : '$') + Math.abs(Math.round(c.valor)).toLocaleString('es-CL');
 const fechaHora = (iso: string, conHora = true) => { try { return new Date(iso).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: 'numeric', ...(conHora ? { hour: '2-digit', minute: '2-digit' } : {}) }); } catch { return iso; } };
 const PANEL: Partial<Record<Seleccion, { boton: string; corriendo: string; desc: string; pdf: string; archivo: string }>> = {
-  revisor: { boton: 'Revisar el mes', corriendo: 'Revisando…', pdf: 'INFORME DE REVISIÓN', archivo: 'Revision', desc: 'Revisa el mes con controles fijos. Solo lee: no cambia ningún dato. Lo que falte lo informa como "sin datos" en vez de suponer.' },
-  todos: { boton: 'Revisar todo el mes', corriendo: 'Revisando…', pdf: 'EQUIPO DE AGENTES: INFORME DEL MES', archivo: 'Equipo', desc: 'Corre los cuatro agentes de una vez (Registro, Tesorería, Tributario y Revisor) y entrega un solo informe, agrupado por quien debe resolver cada punto.' },
-  registro: { boton: 'Preparar el mes', corriendo: 'Preparando…', pdf: 'REGISTRO: PENDIENTES Y PROPUESTAS', archivo: 'Registro', desc: 'Prepara el registro del mes: cuenta propuesta para las compras pendientes, duplicados, comprobantes en otro mes y cruce XML contra RCV. Propone; contabilizar lo hace una persona desde el RCV.' },
-  tributario: { boton: 'Preparar el mes', corriendo: 'Preparando…', pdf: 'TRIBUTARIO Y CIERRE: PENDIENTES', archivo: 'Tributario', desc: 'Ordena lo tributario del mes: estado y vencimiento del F29, cuadratura del año para las DJ 1887 y 1879, y depreciación al cierre. Nunca presenta al SII ni a Previred.' },
-  tesoreria: { boton: 'Preparar el mes', corriendo: 'Preparando…', pdf: 'TESORERÍA: PENDIENTES Y PROPUESTAS', archivo: 'Tesoreria', desc: 'Prepara el trabajo de tesorería: movimientos de cartola sin explicar, saldos de clientes y proveedores, y calces sugeridos. Propone; los calces y conciliaciones los confirma una persona en su módulo.' },
+  guardian: { boton: 'Revisar el mes', corriendo: 'Revisando…', pdf: 'INFORME DE REVISIÓN', archivo: 'Guardian', desc: 'Revisa el mes con controles fijos. Solo lee: no cambia ningún dato. Lo que falte lo informa como "sin datos" en vez de suponer.' },
+  todos: { boton: 'Revisar todo el mes', corriendo: 'Revisando…', pdf: 'EQUIPO DE AGENTES: INFORME DEL MES', archivo: 'Equipo', desc: 'Corre los agentes activos de una vez y entrega un solo informe, agrupado por quien debe resolver cada punto.' },
+  recolector: { boton: 'Revisar documentos', corriendo: 'Revisando…', pdf: 'RECOLECTOR: DOCUMENTOS DEL MES', archivo: 'Recolector', desc: 'Revisa que los documentos del mes estén completos: XML contra RCV y duplicados. Solo lee: no cambia ningún dato.' },
+  registrador: { boton: 'Preparar el mes', corriendo: 'Preparando…', pdf: 'REGISTRADOR: PENDIENTES Y PROPUESTAS', archivo: 'Registrador', desc: 'Prepara el registro del mes: cuenta propuesta para las compras pendientes, duplicados, comprobantes en otro mes y cruce XML contra RCV. Propone; contabilizar lo hace una persona desde el RCV.' },
+  fiscal: { boton: 'Preparar el mes', corriendo: 'Preparando…', pdf: 'FISCAL: PENDIENTES', archivo: 'Fiscal', desc: 'Ordena lo tributario del mes: estado y vencimiento del F29, cuadratura del año para las DJ 1887 y 1879, y depreciación al cierre. Nunca presenta al SII ni a Previred.' },
+  cuadrador: { boton: 'Preparar el mes', corriendo: 'Preparando…', pdf: 'CUADRADOR: PENDIENTES Y PROPUESTAS', archivo: 'Cuadrador', desc: 'Prepara el trabajo de tesorería: movimientos de cartola sin explicar, saldos de clientes y proveedores, y calces sugeridos. Propone; los calces y conciliaciones los confirma una persona en su módulo.' },
 };
 type Seleccion = IdAgente | 'todos';
-const NOMBRE_AGENTE: Record<Seleccion, string> = { registro: 'Registro', tesoreria: 'Tesorería', tributario: 'Tributario y cierre', revisor: 'Revisor', todos: 'Todo el equipo' };
+const NOMBRE_AGENTE: Record<Seleccion, string> = { recolector: 'Recolector', registrador: 'Registrador', cuadrador: 'Cuadrador', fiscal: 'Fiscal', guardian: 'Guardián', enlace: 'Enlace', todos: 'Todo el equipo' };
 
 const ESTILO_ESTADO: Record<EstadoHallazgo, { txt: string; cls: string }> = {
   OK: { txt: 'Bien', cls: 'bg-emerald-100 text-emerald-800' },
@@ -68,7 +69,7 @@ function periodosDisponibles(hoy: string): string[] {
   return out;
 }
 
-export function pdfRevision(r: ResultadoRevision, hs: HallazgoRevisado[], resumen: string, empresa: { name?: string; rut?: string }, titulo = 'INFORME DE REVISIÓN', agenteNombre = 'Revisor'): jsPDF {
+export function pdfRevision(r: ResultadoRevision, hs: HallazgoRevisado[], resumen: string, empresa: { name?: string; rut?: string }, titulo = 'INFORME DE REVISIÓN', agenteNombre = 'Guardián'): jsPDF {
   const d = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
   const W = d.internal.pageSize.getWidth(), H = d.internal.pageSize.getHeight();
   d.setFont('helvetica', 'bold'); d.setFontSize(10); d.text((empresa.name || '').toUpperCase(), 18, 16);
@@ -131,9 +132,9 @@ export default function EquipoAgentesView(p: Props) {
   const [alcanceEstudio, setAlcanceEstudio] = useState<Record<string, boolean>>({});
   const [verTodas, setVerTodas] = useState<Record<string, boolean>>({});
   const [verEquipo, setVerEquipo] = useState(false);
-  const [agenteSel, setAgenteSel] = useState<Seleccion>('revisor');
+  const [agenteSel, setAgenteSel] = useState<Seleccion>('guardian');
   const habilidadesSel = agenteSel === 'todos' ? HABILIDADES : habilidadesDe(agenteSel);
-  const panel = PANEL[agenteSel] || PANEL.revisor!;
+  const panel = PANEL[agenteSel] || PANEL.guardian!;
 
   const base = useMemo(() => p.studyId ? ['studies', p.studyId, 'companies', p.company.id] as const : null, [p.studyId, p.company.id]);
 
@@ -196,7 +197,7 @@ export default function EquipoAgentesView(p: Props) {
       res19?.docs.forEach(d => { const a = Number((d.data() as any).anioComercial) || Number(d.id.replace('AT', '')) - 1; res19PorAnio[a] = (d.data() as any).respuestas || {}; });
       const { vs, ds } = ver;
       setVeredictos(vs); setDescartes(ds);
-      const reglas = agenteSel === 'tesoreria' || agenteSel === 'todos' ? await loadJuniorGlossRules(p.studyId, p.company.id).catch(() => []) : [];
+      const reglas = agenteSel === 'cuadrador' || agenteSel === 'todos' ? await loadJuniorGlossRules(p.studyId, p.company.id).catch(() => []) : [];
       const r = ejecutarRevisor({
         periodo, hoy,
         vouchers: p.vouchers, accounts: p.accounts, rcv: p.rcvDocuments, liquidaciones: p.payrollSlips,
@@ -216,7 +217,7 @@ export default function EquipoAgentesView(p: Props) {
         descartados: new Map(ds.map(d => [claveDescarte(d.habilidadId, d.clave), d])),
       }, habilidadesSel);
       const hs = aplicarVeredictos(r.controles.flatMap(c => c.hallazgos), vs);
-      const res = await resumirVerificado(razonadorDeterminista, hs, agenteSel === 'revisor' ? `Revisión de ${nombreMes(periodo)}` : `${NOMBRE_AGENTE[agenteSel]}, ${nombreMes(periodo)}`);
+      const res = await resumirVerificado(razonadorDeterminista, hs, agenteSel === 'guardian' ? `Revisión de ${nombreMes(periodo)}` : `${NOMBRE_AGENTE[agenteSel]}, ${nombreMes(periodo)}`);
       setResultado(r); setResumen(res.texto);
       setAbiertos(Object.fromEntries(r.controles.map(c => [c.habilidad.id, c.hallazgos.some(h => h.estado !== 'OK')])));
       if (p.puedeRevisar) {
@@ -298,13 +299,13 @@ export default function EquipoAgentesView(p: Props) {
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2"><Users className="w-4 h-4" /> Equipo de agentes</h3>
-            <p className="text-xs text-slate-600 max-w-3xl">Cuatro cargos de un departamento contable. Preparan y revisan; el contador aprueba. Ninguno contabiliza, declara, emite ni paga. Cada cifra sale de los datos de la empresa y lleva su respaldo.</p>
+            <p className="text-xs text-slate-600 max-w-3xl">Seis agentes, cada uno con un resultado que entregar. Preparan y revisan; el contador aprueba. Ninguno contabiliza, declara, emite ni paga. Cada cifra sale de los datos de la empresa y lleva su respaldo.</p>
           </div>
           <button type="button" onClick={() => setVerEquipo(v => !v)} className="text-xs font-bold text-slate-700 flex items-center gap-1">
             {verEquipo ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />} {verEquipo ? 'Ocultar cargos' : 'Ver cargos'}
           </button>
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
           {EQUIPO.map(a => (
             <div key={a.id}
               role={a.estado === 'ACTIVO' ? 'button' : undefined}
@@ -329,7 +330,7 @@ export default function EquipoAgentesView(p: Props) {
         </div>
         <button type="button" onClick={() => { if (agenteSel !== 'todos') { setAgenteSel('todos'); setResultado(null); setResumen(''); setError(''); } }}
           className={`w-full text-left border rounded-xl px-3 py-2 text-xs font-bold ${agenteSel === 'todos' ? 'ring-2 ring-indigo-500 border-indigo-300 bg-indigo-50' : 'border-slate-200 hover:bg-slate-50'}`}>
-          Todo el equipo: correr los cuatro agentes juntos y ver un solo informe
+          Todo el equipo: correr los agentes juntos y ver un solo informe
         </button>
       </div>
 
@@ -345,7 +346,7 @@ export default function EquipoAgentesView(p: Props) {
             <select value={periodo} onChange={e => setPeriodo(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm">
               {periodos.map(x => <option key={x} value={x}>{nombreMes(x)}</option>)}
             </select>
-            {(agenteSel === 'tesoreria' || agenteSel === 'todos') && (
+            {(agenteSel === 'cuadrador' || agenteSel === 'todos') && (
               <label className="flex items-center gap-1 text-xs text-slate-700" title="Para Vencimientos y cuentas por pagar">
                 Vencimientos hasta
                 <input type="date" value={fechaVenc} min={hoy} onChange={e => setFechaVenc(e.target.value || fechaVenc)} className="border border-slate-300 rounded-lg px-2 py-1 text-sm" />
@@ -384,7 +385,7 @@ export default function EquipoAgentesView(p: Props) {
                     <button type="button" onClick={() => setAbiertos(a => ({ ...a, [c.habilidad.id]: !abierto }))} className="w-full flex items-center gap-2 px-3 py-2 text-left">
                       {abierto ? <ChevronDown className="w-4 h-4 shrink-0" /> : <ChevronRight className="w-4 h-4 shrink-0" />}
                       <span className="flex-1 min-w-0">
-                        <span className="block text-sm font-semibold text-slate-900">{agenteSel === 'todos' && <span className="text-[10px] font-bold text-indigo-700 mr-1.5">{NOMBRE_AGENTE[(HABILIDADES.find(x => x.id === c.habilidad.id)?.agente || 'revisor') as Seleccion]}</span>}{c.habilidad.nombre}</span>
+                        <span className="block text-sm font-semibold text-slate-900">{agenteSel === 'todos' && <span className="text-[10px] font-bold text-indigo-700 mr-1.5">{NOMBRE_AGENTE[(HABILIDADES.find(x => x.id === c.habilidad.id)?.agente || 'guardian') as Seleccion]}</span>}{c.habilidad.nombre}</span>
                         <span className="block text-[11px] text-slate-500">{c.habilidad.descripcion}</span>
                       </span>
                       {hs.length ? <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${ESTILO_ESTADO[peor].cls}`}>{ESTILO_ESTADO[peor].txt}</span>
@@ -493,7 +494,7 @@ export default function EquipoAgentesView(p: Props) {
             <ul className="space-y-1 text-[11px]">
               {bitacora.map((b, i) => (
                 <li key={i} className="flex flex-wrap gap-2 border-t border-slate-100 pt-1">
-                  <span className="font-semibold">{NOMBRE_AGENTE[b.agente as Seleccion] || 'Revisor'} · {nombreMes(b.periodo)}</span>
+                  <span className="font-semibold">{(b.agente === 'todos' ? NOMBRE_AGENTE.todos : NOMBRE_AGENTE[idAgente(b.agente)] || 'Guardián')} · {nombreMes(b.periodo)}</span>
                   <span className={b.semaforo === 'ROJO' ? 'text-rose-700' : b.semaforo === 'AMARILLO' ? 'text-amber-700' : 'text-emerald-700'}>{ESTILO_SEMAFORO[b.semaforo as Semaforo]?.txt || b.semaforo}</span>
                   <span className="text-slate-500">{fechaHora(String(b.en || ''))} · {b.por}</span>
                 </li>

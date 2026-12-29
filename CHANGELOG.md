@@ -547,6 +547,12 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Clave olvidada: el mensaje ya no revela si un correo está registrado.
 - Se eliminaron los testimonios de demostración.
 
+## 1.91.0 — 29/12/2026 (Etapa 1: agentes y permisos)
+- Se retiraron los agentes anteriores: Auditoría Agéntica 2040, Hub Pyme 2040, Agente 1 Conciliador, Cuadernos de Inteligencia, Copiloto y Asistente IA.
+- Equipo nuevo, definido por resultado: Recolector, Registrador, Cuadrador, Fiscal y Guardián, activos con los 28 controles que ya existían; Enlace queda en preparación. Lo aprendido y la bitácora se conservan.
+- Eliminar una empresa: solo el administrador del estudio, y escribiendo su nombre.
+- Reglas de la base (se publican con el botón del Súper Administrador): la regla general ya no anula la de la ficha de la empresa. Corrige quién puede eliminar y activa la protección de claves del SII.
+
 ---
 
 ## 1.42.2 — 2026-12-05

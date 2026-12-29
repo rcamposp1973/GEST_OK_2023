@@ -1,4 +1,4 @@
-// EQUIPO DE AGENTES · Los cuatro cargos del departamento contable, definidos como datos.
+// EQUIPO DE AGENTES · Seis agentes definidos por el resultado que entregan.
 // Para que un agente haga algo nuevo se le agrega una habilidad (ver revisor/controles.ts); el agente no se rehace.
 import type { DefinicionAgente, Habilidad, IdAgente } from './nucleo/tipos';
 import { CONTROLES_REVISOR } from './revisor/controles';
@@ -8,24 +8,34 @@ import { HABILIDADES_TRIBUTARIO } from './tributario/controles';
 
 export const EQUIPO: DefinicionAgente[] = [
   {
-    id: 'registro', nombre: 'Registro', cargo: 'Analista contable', estado: 'ACTIVO', nivelMaximo: 1,
-    responsabilidades: ['Baja RCV y XML y los cruza', 'Propone la contabilización de compras y ventas', 'Detecta duplicados y documentos de otro período', 'Prepara centralizaciones de sueldos y honorarios'],
+    id: 'recolector', nombre: 'Recolector', cargo: 'Documentos completos del mes', estado: 'ACTIVO', nivelMaximo: 1,
+    responsabilidades: ['Cruza los XML con el RCV y dice qué falta', 'Detecta documentos duplicados'],
+    nuncaHace: ['Modificar la contabilidad', 'Dar por recibido un documento que no está'],
+  },
+  {
+    id: 'registrador', nombre: 'Registrador', cargo: 'Mes contabilizado', estado: 'ACTIVO', nivelMaximo: 1,
+    responsabilidades: ['Propone la cuenta de cada compra según tu criterio', 'Detecta comprobantes en otro período', 'Detecta gastos sin clasificar'],
     nuncaHace: ['Contabilizar sin aprobación', 'Crear cuentas o auxiliares', 'Cambiar el período que fija el RCV'],
   },
   {
-    id: 'tesoreria', nombre: 'Tesorería', cargo: 'Analista de tesorería', estado: 'ACTIVO', nivelMaximo: 2,
-    responsabilidades: ['Carga cartolas y concilia banco contra mayor', 'Calza cobros y pagos con facturas', 'Mantiene el análisis de cuentas mes a mes', 'Arma saldos de clientes y proveedores'],
-    nuncaHace: ['Dar por conciliada una diferencia', 'Inventar el origen de un movimiento', 'Pagar o preparar nóminas de pago'],
+    id: 'cuadrador', nombre: 'Cuadrador', cargo: 'Saldos compensados y bancos conciliados', estado: 'ACTIVO', nivelMaximo: 2,
+    responsabilidades: ['Muestra los movimientos de cartola sin explicar', 'Calza cobros y pagos con sus documentos', 'Revisa saldos y vencimientos'],
+    nuncaHace: ['Dar por conciliada una diferencia', 'Inventar el origen de un movimiento', 'Pagar'],
   },
   {
-    id: 'tributario', nombre: 'Tributario y cierre', cargo: 'Contador tributario', estado: 'ACTIVO', nivelMaximo: 1,
-    responsabilidades: ['Prepara el borrador del F29', 'Cuadra sueldos contra Previred y LRE', 'Propone ajustes de cierre', 'Prepara DDJJ (al cierre del año) y estados financieros'],
+    id: 'fiscal', nombre: 'Fiscal', cargo: 'F29, sueldos y renta preparados', estado: 'ACTIVO', nivelMaximo: 1,
+    responsabilidades: ['Sigue el estado y el plazo del F29', 'Cuadra retenciones y movimientos de personal', 'Revisa declaraciones juradas y registros del año'],
     nuncaHace: ['Presentar al SII o a Previred', 'Cambiar tasas o tablas oficiales', 'Ajustar sin documento'],
   },
   {
-    id: 'revisor', nombre: 'Revisor', cargo: 'Contador auditor', estado: 'ACTIVO', nivelMaximo: 0,
-    responsabilidades: ['Revisa el trabajo del mes con controles fijos', 'Entrega un informe con semáforo', 'Devuelve cada observación a quien preparó ese trabajo'],
+    id: 'guardian', nombre: 'Guardián', cargo: 'Mes sin errores ocultos', estado: 'ACTIVO', nivelMaximo: 0,
+    responsabilidades: ['Revisa el trabajo de los demás con controles fijos', 'Entrega un informe con semáforo', 'Devuelve cada observación a quien preparó ese trabajo'],
     nuncaHace: ['Corregir el trabajo ajeno', 'Aprobar en nombre del contador', 'Ocultar una observación'],
+  },
+  {
+    id: 'enlace', nombre: 'Enlace', cargo: 'Respuestas del cliente', estado: 'EN_PREPARACION', nivelMaximo: 1,
+    responsabilidades: ['Redactará las consultas al cliente', 'Ordenará sus respuestas y respaldos'],
+    nuncaHace: ['Enviar algo al cliente sin tu aprobación'],
   },
 ];
 

@@ -5,7 +5,7 @@ import { db } from '../../lib/firebase';
 import type { Company } from '../../types';
 import { plazoPagoF29 } from '../../utils/plazoPagoF29';
 import { nombreMes } from '../../agentes/nucleo/formato';
-import type { IdAgente } from '../../agentes/nucleo/tipos';
+import { idAgente, type IdAgente } from '../../agentes/nucleo/tipos';
 
 // ESTUDIO · Tablero de cartera: qué empresa atender primero.
 // Lee solo lo que ya existe (la última revisión de cada agente en la bitácora y el F29 del mes anterior);
@@ -22,7 +22,7 @@ const hoySantiago = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/
 const mesAnterior = (hoy: string) => { const y = +hoy.slice(0, 4), m = +hoy.slice(5, 7); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
 const COLOR: Record<Semaforo, string> = { ROJO: 'bg-rose-500', AMARILLO: 'bg-amber-400', VERDE: 'bg-emerald-500' };
 const ORDEN: Record<string, number> = { ROJO: 0, AMARILLO: 1, NADA: 2, VERDE: 3 };
-const AGENTES: { id: IdAgente; corto: string }[] = [{ id: 'revisor', corto: 'Revisor' }, { id: 'registro', corto: 'Registro' }, { id: 'tesoreria', corto: 'Tesorería' }, { id: 'tributario', corto: 'Tributario' }];
+const AGENTES: { id: IdAgente; corto: string }[] = [{ id: 'guardian', corto: 'Guardián' }, { id: 'recolector', corto: 'Recolector' }, { id: 'registrador', corto: 'Registrador' }, { id: 'cuadrador', corto: 'Cuadrador' }, { id: 'fiscal', corto: 'Fiscal' }];
 
 async function enLotes<T, R>(items: T[], n: number, f: (x: T) => Promise<R>): Promise<R[]> {
   const out: R[] = [];
@@ -51,12 +51,12 @@ export default function TableroCartera({ studyId, companies, onAbrir }: { studyI
         const agentes: Fila['agentes'] = {};
         bit?.docs.forEach(d => {
           const x = d.data() as any;
-          const id = (x.agente || 'revisor') as IdAgente;
+          const id = idAgente(x.agente);
           if (!agentes[id]) agentes[id] = { semaforo: x.semaforo, en: x.en, periodo: x.periodo };
         });
         return { company: c, agentes, f29: f29 && f29.exists() ? String((f29.data() as any).status || 'Borrador') : null };
       });
-      const prioridad = (f: Fila) => ORDEN[f.agentes.revisor?.semaforo || 'NADA'] * 10 + (f.f29 === 'Declarado' || f.f29 === 'Pagado' ? 1 : 0);
+      const prioridad = (f: Fila) => ORDEN[f.agentes.guardian?.semaforo || 'NADA'] * 10 + (f.f29 === 'Declarado' || f.f29 === 'Pagado' ? 1 : 0);
       setFilas(res.sort((a, b) => prioridad(a) - prioridad(b) || a.company.name.localeCompare(b.company.name)));
     } catch (e: any) { setError(`No se pudo cargar la cartera: ${e?.message || e}`); }
     finally { setCargando(false); }
@@ -75,7 +75,7 @@ export default function TableroCartera({ studyId, companies, onAbrir }: { studyI
       {abierto && (
         <div className="mt-3 space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[11px] text-slate-600">Ordenado por la última revisión del Revisor (rojo primero) y por F29 sin declarar. Muestra lo que ya revisaron los agentes en cada empresa; para actualizar, corre los agentes dentro de la empresa.</p>
+            <p className="text-[11px] text-slate-600">Ordenado por la última revisión del Guardián (rojo primero) y por F29 sin declarar. Muestra lo que ya revisaron los agentes en cada empresa; para actualizar, corre los agentes dentro de la empresa.</p>
             <button type="button" disabled={cargando} onClick={cargar} className="px-2 py-1 rounded-lg border border-slate-300 text-[11px] font-bold flex items-center gap-1 shrink-0 disabled:opacity-50"><RefreshCw className="w-3 h-3" /> {cargando ? 'Cargando…' : 'Actualizar'}</button>
           </div>
           {error && <p className="text-xs text-rose-800">{error}</p>}

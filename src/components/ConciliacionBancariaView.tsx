@@ -76,8 +76,6 @@ import JuniorGlossAutomationModal from './JuniorGlossAutomationModal';
 import BankCartolaSmartImportModal from './BankCartolaSmartImportModal';
 import PendingItemsReportModal from './PendingItemsReportModal';
 import InterbankTransferModal from './InterbankTransferModal';
-import Agent1ConciliadorModal from './Agent1ConciliadorModal';
-import { AGENTES_CONGELADOS } from '../utils/agentesCongelados';
 import { parseChileanNumber } from '../utils/bankCartolaParser';
 import { comprobantesVigentes, finDeMes } from '../utils/analisisCuenta';
 import { diagnosticarConciliacion, conclusionesDiagnostico, buscarCausasDescuadre } from '../utils/diagnosticoConciliacion';
@@ -197,7 +195,6 @@ export default function ConciliacionBancariaView({
   const [showJuniorGlossModal, setShowJuniorGlossModal] = useState<boolean>(false);
   const [showInterbankModal, setShowInterbankModal] = useState<boolean>(false);
   const [showPendingReportModal, setShowPendingReportModal] = useState<boolean>(false);
-  const [showAgent1Modal, setShowAgent1Modal] = useState<boolean>(false);
   const [pastedCSV, setPastedCSV] = useState<string>('');
   const [importInitialBalance, setImportInitialBalance] = useState<number>(0);
 
@@ -2825,16 +2822,6 @@ export default function ConciliacionBancariaView({
             <span className="bg-white/20 text-white text-[10px] px-1.5 rounded font-mono">{pendientesBandeja.length}</span>
           </button>
 
-          {!AGENTES_CONGELADOS && <button
-            type="button"
-            onClick={() => setShowAgent1Modal(true)}
-            className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg shadow-2xs flex items-center gap-1.5 cursor-pointer transition-all border border-slate-200 group"
-            title="Agente 1: Analizar y clasificar la cartola bancaria"
-          >
-            <Bot className="w-3.5 h-3.5 text-slate-900 group-hover:scale-110 transition-transform" />
-            <span>Agente 1: Conciliador IA</span>
-          </button>}
-
           {/* Dedicated Interbank Transfer Button */}
           {bankAccounts.length >= 2 && (
             <button
@@ -4663,25 +4650,6 @@ export default function ConciliacionBancariaView({
         onOpenLine={(l) => { abrirAsiento(l); }}
       />
 
-      <Agent1ConciliadorModal
-        isOpen={showAgent1Modal && !AGENTES_CONGELADOS}
-        onClose={() => setShowAgent1Modal(false)}
-        studyId={studyId}
-        company={company}
-        bankAccount={selectedBankAccount}
-        period={selectedPeriod}
-        statementLines={statementLines}
-        accounts={accounts}
-        vouchers={vouchers}
-        auxiliaries={auxiliaries}
-        fiscalYears={fiscalYears}
-        onSuccess={async () => {
-          await fetchReconciliations();
-          if (onVouchersUpdated) {
-            onVouchersUpdated();
-          }
-        }}
-      />
       </div>
     </div>
   );

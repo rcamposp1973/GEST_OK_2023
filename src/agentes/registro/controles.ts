@@ -30,10 +30,10 @@ function enlaceRcv(c: ContextoRevision) {
 
 // 1 · Duplicados del RCV -----------------------------------------------------------------------------------------
 const duplicados: Habilidad = {
-  id: 'rcv.duplicados', version: 1, agente: 'registro', nombre: 'Documentos duplicados',
+  id: 'rcv.duplicados', version: 1, agente: 'recolector', nombre: 'Documentos duplicados',
   descripcion: 'La misma factura (lado, RUT, tipo y folio) cargada más de una vez, aunque sea en meses distintos.',
   ejecutar(c) {
-    if (!c.rcv.some(d => d.period === c.periodo)) return [{ ...base(duplicados, 'mes', c), estado: 'SIN_DATOS', titulo: 'Sin RCV del mes', detalle: `No hay documentos del RCV en ${nombreMes(c.periodo)}, así que Registro no tiene qué revisar. Si la empresa tuvo movimiento, falta sincronizar el RCV.`, cifras: [], evidencia: [], devolverA: 'registro', modulo: 'rcv' }];
+    if (!c.rcv.some(d => d.period === c.periodo)) return [{ ...base(duplicados, 'mes', c), estado: 'SIN_DATOS', titulo: 'Sin RCV del mes', detalle: `No hay documentos del RCV en ${nombreMes(c.periodo)}, así que Registro no tiene qué revisar. Si la empresa tuvo movimiento, falta sincronizar el RCV.`, cifras: [], evidencia: [], devolverA: 'recolector', modulo: 'rcv' }];
     const r = revisarDuplicados(c.rcv as any, esResumenBoleta as any);
     const delMes = new Set(c.rcv.filter(d => d.period === c.periodo).map(d => claveDte(d)));
     const porId = new Map(c.rcv.map(d => [d.id, d]));
@@ -44,22 +44,22 @@ const duplicados: Habilidad = {
       ...base(duplicados, 'contabilizados', c), estado: 'DIFERENCIA', titulo: `${conflictos.length} documento(s) contabilizado(s) dos veces`,
       detalle: 'La misma factura tiene más de un comprobante: el gasto o la venta y el IVA quedan duplicados en los libros. Anula el comprobante que sobra.',
       cifras: [{ cantidad: true, etiqueta: 'Documentos repetidos', valor: conflictos.length, fuente: 'RCV' }],
-      evidencia: conflictos.slice(0, MAX_EVIDENCIA).flatMap(g => g.map(refDoc)).slice(0, MAX_EVIDENCIA), devolverA: 'registro', modulo: 'rcv',
+      evidencia: conflictos.slice(0, MAX_EVIDENCIA).flatMap(g => g.map(refDoc)).slice(0, MAX_EVIDENCIA), devolverA: 'recolector', modulo: 'rcv',
     });
     if (sobran.length) out.push({
       ...base(duplicados, 'sobran', c), estado: 'OBSERVACION', titulo: `${sobran.length} copia(s) sin contabilizar de documentos ya cargados`,
       detalle: 'Son copias de un documento que ya está en el RCV. Se pueden quitar desde el RCV ("Revisar duplicados"); se conserva el contabilizado o el que vino del SII.',
       cifras: [{ cantidad: true, etiqueta: 'Copias', valor: sobran.length, fuente: 'RCV' }],
-      evidencia: sobran.slice(0, MAX_EVIDENCIA).map(refDoc), devolverA: 'registro', modulo: 'rcv',
+      evidencia: sobran.slice(0, MAX_EVIDENCIA).map(refDoc), devolverA: 'recolector', modulo: 'rcv',
     });
-    if (!out.length && c.rcv.some(d => d.period === c.periodo)) out.push({ ...base(duplicados, 'mes', c), estado: 'OK', titulo: 'Sin documentos duplicados', detalle: `RCV de ${nombreMes(c.periodo)} revisado contra todos los meses.`, cifras: [], evidencia: [], devolverA: 'registro', modulo: 'rcv' });
+    if (!out.length && c.rcv.some(d => d.period === c.periodo)) out.push({ ...base(duplicados, 'mes', c), estado: 'OK', titulo: 'Sin documentos duplicados', detalle: `RCV de ${nombreMes(c.periodo)} revisado contra todos los meses.`, cifras: [], evidencia: [], devolverA: 'recolector', modulo: 'rcv' });
     return out;
   },
 };
 
 // 2 · Comprobante en otro mes que el RCV --------------------------------------------------------------------------
 const periodoComprobante: Habilidad = {
-  id: 'rcv.periodo_comprobante', version: 1, agente: 'registro', nombre: 'Mes del comprobante igual al del RCV',
+  id: 'rcv.periodo_comprobante', version: 1, agente: 'registrador', nombre: 'Mes del comprobante igual al del RCV',
   descripcion: 'El comprobante de cada documento del RCV quedó en el mismo mes que fija el RCV.',
   ejecutar(c) {
     const docs = c.rcv.filter(d => d.period === c.periodo);
@@ -67,14 +67,14 @@ const periodoComprobante: Habilidad = {
     const docDe = enlaceRcv(c);
     const mal = c.vouchers.filter(v => v.status !== 'Anulado' && docDe(v)?.period === c.periodo && (v.period || String(v.date || '').slice(0, 7)) !== c.periodo);
     return [mal.length
-      ? { ...base(periodoComprobante, 'mes', c), estado: 'DIFERENCIA', titulo: `${mal.length} comprobante(s) en un mes distinto al del RCV`, detalle: 'Manda el RCV: el comprobante debe quedar en el mes del RCV, si no, los libros y el F29 de ambos meses no cuadran.', cifras: [{ cantidad: true, etiqueta: 'Comprobantes', valor: mal.length, fuente: 'Comprobantes desde el RCV' }], evidencia: mal.slice(0, MAX_EVIDENCIA).map(v => ({ tipo: 'COMPROBANTE' as const, ref: `Comprobante N° ${v.voucherNumber} en ${nombreMes(v.period || String(v.date).slice(0, 7))} · ${refDoc(docDe(v)).ref}`, modulo: 'vouchers' })), devolverA: 'registro', modulo: 'vouchers' }
-      : { ...base(periodoComprobante, 'mes', c), estado: 'OK', titulo: 'Comprobantes en el mes del RCV', detalle: 'Ningún comprobante del mes quedó en otro período.', cifras: [], evidencia: [], devolverA: 'registro', modulo: 'vouchers' }];
+      ? { ...base(periodoComprobante, 'mes', c), estado: 'DIFERENCIA', titulo: `${mal.length} comprobante(s) en un mes distinto al del RCV`, detalle: 'Manda el RCV: el comprobante debe quedar en el mes del RCV, si no, los libros y el F29 de ambos meses no cuadran.', cifras: [{ cantidad: true, etiqueta: 'Comprobantes', valor: mal.length, fuente: 'Comprobantes desde el RCV' }], evidencia: mal.slice(0, MAX_EVIDENCIA).map(v => ({ tipo: 'COMPROBANTE' as const, ref: `Comprobante N° ${v.voucherNumber} en ${nombreMes(v.period || String(v.date).slice(0, 7))} · ${refDoc(docDe(v)).ref}`, modulo: 'vouchers' })), devolverA: 'registrador', modulo: 'vouchers' }
+      : { ...base(periodoComprobante, 'mes', c), estado: 'OK', titulo: 'Comprobantes en el mes del RCV', detalle: 'Ningún comprobante del mes quedó en otro período.', cifras: [], evidencia: [], devolverA: 'registrador', modulo: 'vouchers' }];
   },
 };
 
 // 3 · XML contra RCV ----------------------------------------------------------------------------------------------
 const xmlRcv: Habilidad = {
-  id: 'xml.cruce', version: 2, agente: 'registro', nombre: 'XML contra RCV',
+  id: 'xml.cruce', version: 2, agente: 'recolector', nombre: 'XML contra RCV',
   descripcion: 'Si la empresa carga XML: XML sin documento en el RCV, y documentos electrónicos del RCV sin su XML, solo del lado que la empresa carga (compras, ventas o ambos).',
   ejecutar(c) {
     if (!c.xmlIndice) return [];
@@ -93,9 +93,9 @@ const xmlRcv: Habilidad = {
     const { vigentes: rcvSinXml, descartados: dSinXml } = separarDescartados(c, xmlRcv.id, docs.filter(d => !todos.has(idDoc(d))), d => `doc|${idDoc(d)}`);
     const out: Hallazgo[] = [];
     const leerId = (id: string) => { const [rut, tipo, folio] = id.split('_'); return `XML tipo ${tipo} folio ${folio} · emisor ${rut}`; };
-    if (xmlSinRcv.length) out.push({ ...base(xmlRcv, 'xml_sin_rcv', c), estado: 'OBSERVACION', titulo: `${xmlSinRcv.length} XML sin documento en el RCV`, detalle: 'Manda el RCV: estos XML no se contabilizan hasta que el documento aparezca en el RCV. Sincroniza el RCV o revisa si el documento fue rechazado o es de otro mes.', cifras: [{ cantidad: true, etiqueta: 'XML sin RCV', valor: xmlSinRcv.length, fuente: 'XML cargados' }], evidencia: xmlSinRcv.slice(0, MAX_EVIDENCIA).map(id => ({ tipo: 'RCV' as const, ref: leerId(id), modulo: 'rcv' })), devolverA: 'registro', modulo: 'rcv' });
-    if (rcvSinXml.length) out.push({ ...base(xmlRcv, 'rcv_sin_xml', c), estado: 'OBSERVACION', titulo: `${rcvSinXml.length} documento(s) del RCV sin su XML`, detalle: `Solo del lado que la empresa carga (${ladoCompras && ladoVentas ? 'compras y ventas' : ladoCompras ? 'compras' : 'ventas'}). Sin el XML no se ve el detalle de lo comprado o vendido, y la contabilización no puede usar las reglas del proveedor.${notaDescartados(dSinXml.length)}`, cifras: [{ cantidad: true, etiqueta: 'Documentos sin XML', valor: rcvSinXml.length, fuente: 'RCV del mes' }], evidencia: rcvSinXml.slice(0, MAX_EVIDENCIA).map(d => ({ ...refDoc(d), clave: `doc|${idDoc(d)}` })), devolverA: 'registro', modulo: 'rcv' });
-    if (!out.length) out.push({ ...base(xmlRcv, 'mes', c), estado: 'OK', titulo: 'XML y RCV coinciden', detalle: `${xmlMes.length} XML del mes, todos con su documento en el RCV.`, cifras: [{ cantidad: true, etiqueta: 'XML del mes', valor: xmlMes.length, fuente: 'XML cargados' }], evidencia: [], devolverA: 'registro', modulo: 'rcv' });
+    if (xmlSinRcv.length) out.push({ ...base(xmlRcv, 'xml_sin_rcv', c), estado: 'OBSERVACION', titulo: `${xmlSinRcv.length} XML sin documento en el RCV`, detalle: 'Manda el RCV: estos XML no se contabilizan hasta que el documento aparezca en el RCV. Sincroniza el RCV o revisa si el documento fue rechazado o es de otro mes.', cifras: [{ cantidad: true, etiqueta: 'XML sin RCV', valor: xmlSinRcv.length, fuente: 'XML cargados' }], evidencia: xmlSinRcv.slice(0, MAX_EVIDENCIA).map(id => ({ tipo: 'RCV' as const, ref: leerId(id), modulo: 'rcv' })), devolverA: 'recolector', modulo: 'rcv' });
+    if (rcvSinXml.length) out.push({ ...base(xmlRcv, 'rcv_sin_xml', c), estado: 'OBSERVACION', titulo: `${rcvSinXml.length} documento(s) del RCV sin su XML`, detalle: `Solo del lado que la empresa carga (${ladoCompras && ladoVentas ? 'compras y ventas' : ladoCompras ? 'compras' : 'ventas'}). Sin el XML no se ve el detalle de lo comprado o vendido, y la contabilización no puede usar las reglas del proveedor.${notaDescartados(dSinXml.length)}`, cifras: [{ cantidad: true, etiqueta: 'Documentos sin XML', valor: rcvSinXml.length, fuente: 'RCV del mes' }], evidencia: rcvSinXml.slice(0, MAX_EVIDENCIA).map(d => ({ ...refDoc(d), clave: `doc|${idDoc(d)}` })), devolverA: 'recolector', modulo: 'rcv' });
+    if (!out.length) out.push({ ...base(xmlRcv, 'mes', c), estado: 'OK', titulo: 'XML y RCV coinciden', detalle: `${xmlMes.length} XML del mes, todos con su documento en el RCV.`, cifras: [{ cantidad: true, etiqueta: 'XML del mes', valor: xmlMes.length, fuente: 'XML cargados' }], evidencia: [], devolverA: 'recolector', modulo: 'rcv' });
     return out;
   },
 };
@@ -122,7 +122,7 @@ export function historialCuentasProveedor(c: ContextoRevision): Map<string, Map<
 }
 
 const propuesta: Habilidad = {
-  id: 'compras.cuenta_propuesta', version: 2, agente: 'registro', nombre: 'Cuenta propuesta para compras pendientes',
+  id: 'compras.cuenta_propuesta', version: 2, agente: 'registrador', nombre: 'Cuenta propuesta para compras pendientes',
   descripcion: 'Para cada compra del mes sin contabilizar, la cuenta que siempre se usó con ese proveedor (al menos 2 veces y sin excepciones). Si no hay historial claro, lo dice.',
   ejecutar(c) {
     const pend = c.rcv.filter(d => d.period === c.periodo && d.tipoRegistro === 'Compra' && !contabilizado(d) && !d.purchaseOrderId);
@@ -144,13 +144,13 @@ const propuesta: Habilidad = {
       detalle: 'Propuesta según el historial del proveedor. Se contabilizan desde el RCV; si la regla de la ficha del proveedor dice otra cosa, manda la ficha.',
       cifras: [{ cantidad: true, etiqueta: 'Compras con propuesta', valor: con.length, fuente: 'Historial de comprobantes' }],
       evidencia: con.slice(0, MAX_EVIDENCIA).map(x => ({ tipo: 'RCV' as const, ref: `Folio ${x.d.folio} de ${x.d.razonSocialEmisor || x.d.rutEmisor} → ${x.cta.code} ${x.cta.name} (usada ${x.n} de ${x.n} veces)`, modulo: 'rcv', clave: `prov|${String(x.d.rutEmisor || '').replace(/[^0-9kK]/g, '').toUpperCase()}` })),
-      devolverA: 'registro', modulo: 'rcv',
+      devolverA: 'registrador', modulo: 'rcv',
     });
     if (sin.length) out.push({
       ...base(propuesta, 'sin_historial', c), estado: 'OBSERVACION', titulo: `${sin.length} compra(s) sin historial claro: decide tú`,
       detalle: 'Proveedor nuevo o que se ha contabilizado en cuentas distintas. El agente no adivina la cuenta.',
       cifras: [{ cantidad: true, etiqueta: 'Compras sin propuesta', valor: sin.length, fuente: 'RCV del mes' }],
-      evidencia: sin.slice(0, MAX_EVIDENCIA).map(refDoc), devolverA: 'registro', modulo: 'rcv',
+      evidencia: sin.slice(0, MAX_EVIDENCIA).map(refDoc), devolverA: 'registrador', modulo: 'rcv',
     });
     return out;
   },
@@ -192,7 +192,7 @@ export function gastosSinClasificar(c: ContextoRevision) {
 }
 
 const sinClasificar: Habilidad = {
-  id: 'gastos.sin_clasificar', version: 1, agente: 'registro', nombre: 'Gastos sin clasificar',
+  id: 'gastos.sin_clasificar', version: 1, agente: 'registrador', nombre: 'Gastos sin clasificar',
   descripcion: 'Líneas de gasto del mes sin centro de costo o ítem de gasto, cuando la cuenta lo exige o la empresa lo usa en esa cuenta. Sin eso, la tabla dinámica no las muestra.',
   ejecutar(c) {
     // Sin gastos contabilizados en el mes no hay nada que revisar: no se informa "todo clasificado"
@@ -201,7 +201,7 @@ const sinClasificar: Habilidad = {
     if (!hayGastos) return [];
     const todos = gastosSinClasificar(c);
     const { vigentes, descartados } = separarDescartados(c, sinClasificar.id, todos, x => `comp|${x.v.id}`);
-    if (!vigentes.length) return [{ ...base(sinClasificar, 'mes', c), estado: 'OK', titulo: 'Gastos del mes clasificados', detalle: `Las líneas de gasto de ${nombreMes(c.periodo)} tienen su centro de costo e ítem donde corresponde.${notaDescartados(descartados.length)}`, cifras: [], evidencia: [], devolverA: 'registro', modulo: 'vouchers' }];
+    if (!vigentes.length) return [{ ...base(sinClasificar, 'mes', c), estado: 'OK', titulo: 'Gastos del mes clasificados', detalle: `Las líneas de gasto de ${nombreMes(c.periodo)} tienen su centro de costo e ítem donde corresponde.${notaDescartados(descartados.length)}`, cifras: [], evidencia: [], devolverA: 'registrador', modulo: 'vouchers' }];
     const lineas = vigentes.reduce((t, x) => t + x.lineas, 0);
     const monto = vigentes.reduce((t, x) => t + x.monto, 0);
     return [{ ...base(sinClasificar, 'mes', c), estado: 'OBSERVACION',
@@ -209,7 +209,7 @@ const sinClasificar: Habilidad = {
       detalle: `Suman ${pesos(monto)} que no aparecen en la tabla dinámica por centro de costo o ítem. Se completan editando el comprobante o reemplazándolo por Carga masiva (Excel con IdSistema).${notaDescartados(descartados.length)}`,
       cifras: [{ cantidad: true, etiqueta: 'Líneas sin clasificar', valor: lineas, fuente: 'Comprobantes del mes' }, { etiqueta: 'Monto sin clasificar', valor: Math.round(monto), fuente: 'Comprobantes del mes' }],
       evidencia: vigentes.slice(0, MAX_EVIDENCIA).map(x => ({ tipo: 'COMPROBANTE' as const, ref: `Comprobante N° ${x.v.voucherNumber} · ${x.lineas} línea(s) · ${pesos(x.monto)}${x.faltaCc ? ` · ${x.faltaCc} sin centro de costo` : ''}${x.faltaIt ? ` · ${x.faltaIt} sin ítem` : ''}`, modulo: 'vouchers', clave: `comp|${x.v.id}` })),
-      devolverA: 'registro', modulo: 'vouchers' }];
+      devolverA: 'registrador', modulo: 'vouchers' }];
   },
 };
 

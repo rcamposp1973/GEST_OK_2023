@@ -50,24 +50,24 @@ const claveCartola = (ctaId: string, l: any) => `${ctaId}|${l.date}|${Math.round
 
 // 1 · Cartola sin explicar, con la cuenta que propone el clasificador de la conciliación -------------------------
 const cartola: Habilidad = {
-  id: 'banco.pendientes', version: 2, agente: 'tesoreria', nombre: 'Movimientos de cartola sin explicar',
+  id: 'banco.pendientes', version: 2, agente: 'cuadrador', nombre: 'Movimientos de cartola sin explicar',
   descripcion: 'Por cada banco: si está la cartola del mes, qué cargos y abonos aún no tienen comprobante y qué cuenta propone el sistema para cada uno (reglas guardadas, RUT de la glosa, historial y diccionario).',
   ejecutar(c) {
-    if (!c.conciliaciones) return [{ ...base(cartola, 'todas', c), estado: 'SIN_DATOS', titulo: 'No se pudieron leer las cartolas', detalle: 'Faltan las conciliaciones bancarias de la empresa.', cifras: [], evidencia: [], devolverA: 'tesoreria', modulo: 'conciliacionBancaria' }];
+    if (!c.conciliaciones) return [{ ...base(cartola, 'todas', c), estado: 'SIN_DATOS', titulo: 'No se pudieron leer las cartolas', detalle: 'Faltan las conciliaciones bancarias de la empresa.', cifras: [], evidencia: [], devolverA: 'cuadrador', modulo: 'conciliacionBancaria' }];
     const out: Hallazgo[] = [];
     for (const cta of cuentasBanco(c)) {
       const r = conciliacionDelMes(c, cta);
       const nombre = `${cta.code} ${cta.name}`;
       if (!r || conciliacionSinCartola(r)) {
         if (!movimientoEnMes(c, cta) && !saldoAlCierre(c, cta)) continue;
-        out.push({ ...base(cartola, cta.id, c), estado: 'OBSERVACION', titulo: `${cta.name}: falta la cartola de ${nombreMes(c.periodo)}`, detalle: r ? `La conciliación de ${nombreMes(c.periodo)} está creada pero sin cartola cargada.` : `La cuenta ${nombre} tiene saldo o movimiento y no hay cartola cargada para el mes.`, cifras: [{ etiqueta: 'Saldo en libros', valor: saldoAlCierre(c, cta), fuente: `Mayor cuenta ${cta.code}` }], evidencia: [{ tipo: 'CUENTA', ref: `Cuenta ${nombre}`, modulo: 'conciliacionBancaria' }], devolverA: 'tesoreria', modulo: 'conciliacionBancaria' });
+        out.push({ ...base(cartola, cta.id, c), estado: 'OBSERVACION', titulo: `${cta.name}: falta la cartola de ${nombreMes(c.periodo)}`, detalle: r ? `La conciliación de ${nombreMes(c.periodo)} está creada pero sin cartola cargada.` : `La cuenta ${nombre} tiene saldo o movimiento y no hay cartola cargada para el mes.`, cifras: [{ etiqueta: 'Saldo en libros', valor: saldoAlCierre(c, cta), fuente: `Mayor cuenta ${cta.code}` }], evidencia: [{ tipo: 'CUENTA', ref: `Cuenta ${nombre}`, modulo: 'conciliacionBancaria' }], devolverA: 'cuadrador', modulo: 'conciliacionBancaria' });
         continue;
       }
       const { vigentes: pend, descartados } = separarDescartados(c, cartola.id, pendientesCartola(r, c.periodo), l => claveCartola(cta.id, l));
       const cargos = Math.round(pend.reduce((s: number, l: any) => s + (Number(l.charge) || 0), 0));
       const abonos = Math.round(pend.reduce((s: number, l: any) => s + (Number(l.deposit) || 0), 0));
       if (!pend.length) {
-        out.push({ ...base(cartola, cta.id, c), estado: 'OK', titulo: `${cta.name}: cartola explicada`, detalle: `Todos los movimientos de la cartola de ${nombreMes(c.periodo)} tienen su comprobante o su motivo.${notaDescartados(descartados.length)}`, cifras: [{ cantidad: true, etiqueta: 'Movimientos de la cartola', valor: (r.lines || []).length, fuente: 'Cartola del mes' }], evidencia: [], devolverA: 'tesoreria', modulo: 'conciliacionBancaria' });
+        out.push({ ...base(cartola, cta.id, c), estado: 'OK', titulo: `${cta.name}: cartola explicada`, detalle: `Todos los movimientos de la cartola de ${nombreMes(c.periodo)} tienen su comprobante o su motivo.${notaDescartados(descartados.length)}`, cifras: [{ cantidad: true, etiqueta: 'Movimientos de la cartola', valor: (r.lines || []).length, fuente: 'Cartola del mes' }], evidencia: [], devolverA: 'cuadrador', modulo: 'conciliacionBancaria' });
         continue;
       }
       const propuesta = (l: any) => {
@@ -86,7 +86,7 @@ const cartola: Habilidad = {
         ...base(cartola, cta.id, c), estado: 'OBSERVACION', titulo: `${cta.name}: ${pend.length} movimiento(s) de la cartola sin explicar`,
         detalle: `Cada uno necesita su comprobante o la marca "no corresponde" con su motivo. ${conPropuesta ? `El sistema propone cuenta para ${conPropuesta}; se confirman en la Bandeja de la conciliación.` : 'El sistema no encontró propuesta: no se inventa el origen de un movimiento.'}${notaDescartados(descartados.length)}`,
         cifras: [{ cantidad: true, etiqueta: 'Movimientos sin explicar', valor: pend.length, fuente: 'Cartola del mes' }, { etiqueta: 'Cargos sin explicar', valor: cargos, fuente: 'Cartola del mes' }, { etiqueta: 'Abonos sin explicar', valor: abonos, fuente: 'Cartola del mes' }],
-        evidencia, devolverA: 'tesoreria', modulo: 'conciliacionBancaria',
+        evidencia, devolverA: 'cuadrador', modulo: 'conciliacionBancaria',
       });
     }
     return out;
@@ -118,15 +118,15 @@ const restarDias = (iso: string, dias: number) => { const d = new Date(iso + 'T1
 const claveLinea = (l: LineaAnalisis) => `${l.voucherId}:${l.lineIndex}`;
 
 const saldos: Habilidad = {
-  id: 'saldos.auxiliares', version: 2, agente: 'tesoreria', nombre: 'Saldos de clientes y proveedores',
+  id: 'saldos.auxiliares', version: 2, agente: 'cuadrador', nombre: 'Saldos de clientes y proveedores',
   descripcion: 'Partidas abiertas con más de 90 días (resumidas por RUT), saldos al revés por RUT, partidas sin RUT y RUT genéricos, en clientes, proveedores y honorarios.',
   ejecutar(c) {
-    if (!c.pareos) return [{ ...base(saldos, 'todas', c), estado: 'SIN_DATOS', titulo: 'No se pudieron leer los calces', detalle: 'Faltan los calces del análisis de cuentas.', cifras: [], evidencia: [], devolverA: 'tesoreria', modulo: 'analisisCuentas' }];
+    if (!c.pareos) return [{ ...base(saldos, 'todas', c), estado: 'SIN_DATOS', titulo: 'No se pudieron leer los calces', detalle: 'Faltan los calces del análisis de cuentas.', cifras: [], evidencia: [], devolverA: 'cuadrador', modulo: 'analisisCuentas' }];
     const out: Hallazgo[] = [];
     const corte = finDeMes(c.periodo), limite = restarDias(corte, DIAS_ANTIGUA);
     for (const { tipo, signo, cuenta } of cuentasCorrientes(c)) {
       if (!cuenta) {
-        if (tipo !== 'honorarios') out.push({ ...base(saldos, tipo, c), estado: 'SIN_DATOS', titulo: `Falta la cuenta de ${tipo}`, detalle: `Define la cuenta de ${tipo} por defecto en los parámetros contables del RCV.`, cifras: [], evidencia: [], devolverA: 'tesoreria', modulo: 'rcvParams' });
+        if (tipo !== 'honorarios') out.push({ ...base(saldos, tipo, c), estado: 'SIN_DATOS', titulo: `Falta la cuenta de ${tipo}`, detalle: `Define la cuenta de ${tipo} por defecto en los parámetros contables del RCV.`, cifras: [], evidencia: [], devolverA: 'cuadrador', modulo: 'rcvParams' });
         continue;
       }
       const todas = abiertasDe(c, cuenta);
@@ -146,7 +146,7 @@ const saldos: Habilidad = {
           detalle: (tipo === 'clientes' ? 'Revisa si están cobradas sin calzar, si hay que cobrarlas o si corresponde evaluar su incobrabilidad.' : 'Revisa si están pagadas sin calzar o si siguen pendientes de pago.') + notaDescartados(new Set(dAnt.map(l => l.auxiliaryRut)).size),
           cifras: [{ cantidad: true, etiqueta: 'Partidas', valor: antiguas.length, fuente: `Análisis cuenta ${cuenta.code}` }, { cantidad: true, etiqueta: 'RUT', valor: filas.length, fuente: `Análisis cuenta ${cuenta.code}` }, { etiqueta: 'Saldo de esas partidas', valor: Math.round(antiguas.reduce((s, l) => s + l.debit - l.credit, 0)), fuente: `Análisis cuenta ${cuenta.code}` }],
           evidencia: filas.slice(0, MAX_EVIDENCIA).map(([rut, x]): Evidencia => ({ tipo: 'CUENTA', ref: `${x.nombre} (${rut}) · ${x.n} partida(s) desde ${fecha(x.desde)} · ${pesos(x.saldo)}`, modulo: 'analisisAuxiliares', clave: `${cuenta.id}|antigua|${rut}` })),
-          devolverA: 'tesoreria', modulo: 'analisisAuxiliares',
+          devolverA: 'cuadrador', modulo: 'analisisAuxiliares',
         });
       }
       // Saldos al revés por RUT
@@ -159,7 +159,7 @@ const saldos: Habilidad = {
         detalle: (tipo === 'clientes' ? 'Clientes con saldo acreedor: puede ser un pago anticipado, un pago duplicado o una factura no registrada.' : 'Saldo deudor: puede ser un anticipo, un pago duplicado o una factura no registrada.') + notaDescartados(dRev.length),
         cifras: [{ cantidad: true, etiqueta: 'RUT con saldo al revés', valor: reves.length, fuente: `Análisis cuenta ${cuenta.code}` }],
         evidencia: reves.slice(0, MAX_EVIDENCIA).map(([rut, x]): Evidencia => ({ tipo: 'CUENTA', ref: `${x.nombre} (${rut}) · ${pesos(x.saldo)}`, modulo: 'analisisAuxiliares', clave: `${cuenta.id}|reves|${rut}` })),
-        devolverA: 'tesoreria', modulo: 'analisisAuxiliares',
+        devolverA: 'cuadrador', modulo: 'analisisAuxiliares',
       });
       // Sin RUT
       const { vigentes: sinRut, descartados: dSin } = separarDescartados(c, saldos.id, ab.filter(l => !l.auxiliaryRut), l => `${cuenta.id}|sinrut|${claveLinea(l)}`);
@@ -168,7 +168,7 @@ const saldos: Habilidad = {
         detalle: `Sin RUT no se puede saber a quién se le debe o quién debe. Completa el auxiliar en el comprobante (cuenta ${nombre}).${notaDescartados(dSin.length)}`,
         cifras: [{ cantidad: true, etiqueta: 'Partidas sin RUT', valor: sinRut.length, fuente: `Análisis cuenta ${cuenta.code}` }],
         evidencia: sinRut.slice(0, MAX_EVIDENCIA).map((l): Evidencia => ({ tipo: 'COMPROBANTE', ref: `N° ${l.voucherNumber} del ${fecha(l.voucherDate)}${l.documentRef ? ' · doc ' + l.documentRef : ''} · ${pesos(l.debit - l.credit)}`, modulo: 'analisisCuentas', clave: `${cuenta.id}|sinrut|${claveLinea(l)}` })),
-        devolverA: 'registro', modulo: 'analisisCuentas',
+        devolverA: 'registrador', modulo: 'analisisCuentas',
       });
       // RUT genéricos (VARIOS, 99-K…): no son una persona; se informan aparte
       if (genericas.length) {
@@ -180,7 +180,7 @@ const saldos: Habilidad = {
           detalle: `RUT que no identifican a una persona (por ejemplo VARIOS). Lo que quede abierto ahí no se puede cobrar ni pagar a nadie: conviene asignarlo al RUT real.${notaDescartados(dGen.length)}`,
           cifras: [{ cantidad: true, etiqueta: 'Partidas', valor: gen.reduce((s, [, x]) => s + x.n, 0), fuente: `Análisis cuenta ${cuenta.code}` }, { etiqueta: 'Saldo', valor: Math.round(gen.reduce((s, [, x]) => s + x.saldo, 0)), fuente: `Análisis cuenta ${cuenta.code}` }],
           evidencia: gen.map(([rut, x]): Evidencia => ({ tipo: 'CUENTA', ref: `${x.nombre} (${rut}) · ${x.n} partida(s) · ${pesos(x.saldo)}`, modulo: 'analisisAuxiliares', clave: `${cuenta.id}|generico|${rut}` })),
-          devolverA: 'tesoreria', modulo: 'analisisAuxiliares',
+          devolverA: 'cuadrador', modulo: 'analisisAuxiliares',
         });
       }
     }
@@ -206,7 +206,7 @@ export function calcesPosibles(lineas: LineaAnalisis[]): CalcePosible[] {
 const claveCalce = (x: CalcePosible) => `${claveLinea(x.cargo)}>${claveLinea(x.abono)}`;
 
 const calces: Habilidad = {
-  id: 'calce.sugerido', version: 2, agente: 'tesoreria', nombre: 'Calces sugeridos',
+  id: 'calce.sugerido', version: 2, agente: 'cuadrador', nombre: 'Calces sugeridos',
   descripcion: 'Partidas abiertas del mismo RUT y el mismo monto, una al debe y otra al haber, con una sola pareja posible. Las que están dentro de un mismo comprobante (por ejemplo, la apertura) se muestran aparte. Se confirman en el análisis de cuentas.',
   ejecutar(c) {
     if (!c.pareos) return [];
@@ -220,13 +220,13 @@ const calces: Habilidad = {
         ...base(calces, tipo, c), estado: 'OBSERVACION', titulo: `${cuenta.name}: ${entre.length} calce(s) posible(s)`,
         detalle: `Propuesta para confirmar en el análisis de cuentas. Mismo RUT y mismo monto no siempre es el mismo documento: revisa antes de calzar. Si uno no corresponde, márcalo y no se vuelve a sugerir.${notaDescartados(descartados.length)}`,
         cifras: [{ cantidad: true, etiqueta: 'Calces posibles', valor: entre.length, fuente: `Análisis cuenta ${cuenta.code}` }, { etiqueta: 'Monto que se calzaría', valor: entre.reduce((s, x) => s + x.monto, 0), fuente: `Análisis cuenta ${cuenta.code}` }],
-        evidencia: ev(entre), devolverA: 'tesoreria', modulo: 'analisisCuentas',
+        evidencia: ev(entre), devolverA: 'cuadrador', modulo: 'analisisCuentas',
       });
       if (dentro.length) out.push({
         ...base(calces, `${tipo}|mismo`, c), estado: 'OBSERVACION', titulo: `${cuenta.name}: ${dentro.length} partida(s) que se anulan dentro del mismo comprobante`,
         detalle: 'Un mismo comprobante tiene el cargo y el abono del mismo RUT y monto (típico de la apertura). Calzarlos deja limpio el análisis.',
         cifras: [{ cantidad: true, etiqueta: 'Pares', valor: dentro.length, fuente: `Análisis cuenta ${cuenta.code}` }, { etiqueta: 'Monto', valor: dentro.reduce((s, x) => s + x.monto, 0), fuente: `Análisis cuenta ${cuenta.code}` }],
-        evidencia: ev(dentro), devolverA: 'tesoreria', modulo: 'analisisCuentas',
+        evidencia: ev(dentro), devolverA: 'cuadrador', modulo: 'analisisCuentas',
       });
     }
     return out;
@@ -251,10 +251,10 @@ function vencimientoDe(c: ContextoRevision, l: LineaAnalisis, porVoucher: Map<st
 }
 
 const vencimientos: Habilidad = {
-  id: 'pagos.vencimientos', version: 1, agente: 'tesoreria', nombre: 'Vencimientos y cuentas por pagar',
+  id: 'pagos.vencimientos', version: 1, agente: 'cuadrador', nombre: 'Vencimientos y cuentas por pagar',
   descripcion: 'Cuentas por pagar a proveedores y honorarios a hoy: lo vencido, lo que vence hasta la fecha que elijas y lo que no tiene fecha de vencimiento registrada. Usa la fecha de vencimiento del comprobante o del documento del RCV; no supone plazos.',
   ejecutar(c) {
-    if (!c.pareos) return [{ ...base(vencimientos, 'todas', c), estado: 'SIN_DATOS', titulo: 'No se pudieron leer los calces', detalle: 'Faltan los calces del análisis de cuentas.', cifras: [], evidencia: [], devolverA: 'tesoreria', modulo: 'analisisCuentas' }];
+    if (!c.pareos) return [{ ...base(vencimientos, 'todas', c), estado: 'SIN_DATOS', titulo: 'No se pudieron leer los calces', detalle: 'Faltan los calces del análisis de cuentas.', cifras: [], evidencia: [], devolverA: 'cuadrador', modulo: 'analisisCuentas' }];
     const hasta = c.fechaVencimientos || sumarDias(c.hoy, 7);
     const porVoucher = new Map(c.vouchers.map(v => [v.id, v]));
     const filas: { venc: string; rut: string; nombre: string; doc: string; monto: number; cuenta: string }[] = [];
@@ -270,8 +270,8 @@ const vencimientos: Habilidad = {
         filas.push({ venc: vencimientoDe(c, l, porVoucher), rut: l.auxiliaryRut || '', nombre: l.auxiliaryName || '', doc: l.documentRef || l.gloss || `Comprobante N° ${l.voucherNumber}`, monto, cuenta: cuenta.name });
       }
     }
-    if (!hayCuenta) return [{ ...base(vencimientos, 'todas', c), estado: 'SIN_DATOS', titulo: 'Falta la cuenta de proveedores', detalle: 'Define la cuenta de proveedores por defecto en los parámetros contables del RCV.', cifras: [], evidencia: [], devolverA: 'tesoreria', modulo: 'rcvParams' }];
-    if (!filas.length) return [{ ...base(vencimientos, 'todas', c), estado: 'OK', titulo: 'Sin cuentas por pagar abiertas', detalle: 'No hay partidas abiertas en proveedores ni honorarios.', cifras: [], evidencia: [], devolverA: 'tesoreria', modulo: 'analisisCuentas' }];
+    if (!hayCuenta) return [{ ...base(vencimientos, 'todas', c), estado: 'SIN_DATOS', titulo: 'Falta la cuenta de proveedores', detalle: 'Define la cuenta de proveedores por defecto en los parámetros contables del RCV.', cifras: [], evidencia: [], devolverA: 'cuadrador', modulo: 'rcvParams' }];
+    if (!filas.length) return [{ ...base(vencimientos, 'todas', c), estado: 'OK', titulo: 'Sin cuentas por pagar abiertas', detalle: 'No hay partidas abiertas en proveedores ni honorarios.', cifras: [], evidencia: [], devolverA: 'cuadrador', modulo: 'analisisCuentas' }];
     const suma = (xs: typeof filas) => xs.reduce((s, x) => s + x.monto, 0);
     const vencido = filas.filter(x => x.venc && x.venc < c.hoy);
     const porVencer = filas.filter(x => x.venc && x.venc >= c.hoy && x.venc <= hasta);
@@ -289,7 +289,7 @@ const vencimientos: Habilidad = {
         { etiqueta: 'Sin fecha de vencimiento', valor: suma(sinFecha), fuente: 'Comprobante y RCV sin fecha' },
       ],
       evidencia: [...ev(vencido, 'Vencida el '), ...ev(porVencer, 'Vence el '), ...ev(sinFecha, '')].slice(0, MAX_EVIDENCIA),
-      devolverA: 'tesoreria', modulo: 'analisisCuentas' });
+      devolverA: 'cuadrador', modulo: 'analisisCuentas' });
     return out;
   },
 };

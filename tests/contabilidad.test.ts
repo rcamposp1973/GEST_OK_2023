@@ -124,7 +124,6 @@ import { leerDtesXml } from '../src/utils/dteXmlImport';
   ok('xml: omite ajeno y descuadrado con motivo',r.omitidos.length===2&&r.omitidos.some(o=>o.folio==='9')&&r.omitidos.some(o=>o.folio==='7'));
 }
 // ===== AGENTE: ACCESO Y RECLASIFICACIÓN =====
-import { puedeUsarAgente, puedeAsignarAgente } from '../src/utils/agenteAcceso';
 import { validarFiltro, armarPropuesta, armarComprobantesDeReclasificacion } from '../src/utils/agenteReclasificador';
 import { cuentaIngresoAux, cuentaGastoAux, repartirCuentaAntigua } from '../src/utils/cuentasAuxiliar';
 import { instalarFechasEnPdf } from '../src/utils/instalarFechasChile';
@@ -139,12 +138,6 @@ import { diagnosticarConciliacion, conclusionesDiagnostico, buscarCausasDescuadr
 import { validarComprobante as validarCC } from '../src/utils/capaContable';
 import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
 {
-  // Agentes congelados (utils/agentesCongelados): nadie los usa ni los asigna, ni siquiera el super admin.
-  ok('agentes congelados: super admin no',!puedeUsarAgente({role:'SUPER_USER',email:'x@y.cl'}));
-  ok('agentes congelados: piloto con estudio contratado no',!puedeUsarAgente({role:'ACCOUNTANT',email:'Campos.Ramon@gmail.com',estudioContrataAgente:true}));
-  ok('agente piloto: Ramón sin estudio asignado no',!puedeUsarAgente({role:'ACCOUNTANT',email:'campos.ramon@gmail.com'}));
-  ok('agente piloto: otro admin de estudio no, aunque tenga el módulo',!puedeUsarAgente({role:'STUDY_ADMIN',email:'otro@estudio.cl',estudioContrataAgente:true,usuarioHabilitado:true}));
-  ok('agentes congelados: nadie asigna',!puedeAsignarAgente('SUPER_USER',true)&&!puedeAsignarAgente('STUDY_ADMIN',true));
   const cuentas=[{id:'a1',code:'6101',name:'Combustible'},{id:'a2',code:'6205',name:'Movilización'},{id:'a3',code:'1101',name:'Banco'}];
   const L=(acc:any,d:number,c:number,x:any={})=>({accountId:acc.id,accountCode:acc.code,accountName:acc.name,debit:d,credit:c,...x});
   const V=(id:string,n:number,date:string,gloss:string,lines:any[],x:any={})=>({id,voucherNumber:n,date,gloss,lines,status:'Valido',...x});
@@ -1651,8 +1644,8 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Preguntas a los agentes: el año no se borra como dato', limpiarPregunta('F29 de enero 2026, folio 458122') === 'F29 de enero 2026, folio [número]');
     ok('Preguntas a los agentes: tema nuevo (combustibles) no se manda a un módulo cualquiera', buscarModulos('como aplica el impuesto a los combustibles?').length === 0);
     ok('Preguntas a los agentes: tema desconocido no inventa habilidad', buscarHabilidades('impuesto especifico combustibles diesel camiones', HAB_TODAS).length === 0);
-    ok('Preguntas a los agentes: sugiere el agente que debe aprender', agenteSugerido('impuesto especifico combustibles diesel', HAB_TODAS) === 'tributario');
-    const g = agruparPorTema([{ tema: 'a', agente: 'revisor', texto: 'x', estado: 'SIN_RESPUESTA', creadoEn: '', creadoPor: '' } as any, { tema: 'b', agente: 'tributario', texto: 'y', estado: 'SIN_RESPUESTA', creadoEn: '', creadoPor: '' } as any, { tema: 'b', agente: 'tributario', texto: 'y2', estado: 'SIN_RESPUESTA', creadoEn: '', creadoPor: '' } as any]);
+    ok('Preguntas a los agentes: sugiere el agente que debe aprender', agenteSugerido('impuesto especifico combustibles diesel', HAB_TODAS) === 'fiscal');
+    const g = agruparPorTema([{ tema: 'a', agente: 'guardian', texto: 'x', estado: 'SIN_RESPUESTA', creadoEn: '', creadoPor: '' } as any, { tema: 'b', agente: 'fiscal', texto: 'y', estado: 'SIN_RESPUESTA', creadoEn: '', creadoPor: '' } as any, { tema: 'b', agente: 'fiscal', texto: 'y2', estado: 'SIN_RESPUESTA', creadoEn: '', creadoPor: '' } as any]);
     ok('Coordinador: agrupa por tema, el más pedido primero', g.length === 2 && g[0].tema === 'b' && g[0].preguntas.length === 2);
   }
   {
@@ -2267,8 +2260,14 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Archivo del banco: sin cuenta no hay archivo y la nota de crédito rebaja el pago', b1.faltan.length === 1 && /N° de cuenta/.test(b1.faltan[0]) && b1.pagos.length === 1 && b1.pagos[0].monto === 700 && b1.pagos[0].banco === 'BCI');
     ok('Archivo del banco: "00000000" no es una cuenta; el total es la suma de los pagos', AB.pagosParaBanco([it('2-7', '33', '11', 500, { numeroCuentaDestino: '00000000' })], []).faltan.length === 1 && AB.pagosParaBanco([it('1-9', '33', '10', 1000), it('1-9', '33', '12', 50)], mae).total === 1050);
     ok('Archivo del banco: si las notas de crédito cubren las facturas, no hay pago', AB.pagosParaBanco([it('1-9', '33', '10', 100), it('1-9', '61', '3', 300)], mae).sinPago.length === 1);
-    const { MODULOS_AGENTE } = await import('../src/utils/agentesCongelados');
-    ok('Upgrade contable no se apaga con los agentes', !MODULOS_AGENTE.has('agente'));
+    const { COCKPIT_MODULE_CATALOG: CAT } = await import('../src/components/cockpit/cockpitTypes');
+    ok('Upgrade contable disponible; los módulos de agentes antiguos ya no existen', CAT.some(m => m.id === 'agente') && !CAT.some(m => /agentic|smartNotebooks/.test(m.id)));
+    const reglas = readFileSync('firestore.rules', 'utf8');
+    ok('Reglas: solo el administrador elimina una empresa', /match \/companies\/\{companyId\} \{[\s\S]*?allow delete: if isSuper\(\) \|\| \(inStudy\(studyId\) && isStudyAdmin\(\)\);/.test(reglas));
+    ok('Reglas: la regla general no alcanza a la ficha de la empresa (en v2 {path=**} incluye cero segmentos)', /match \/companies\/\{companyId\}\/\{coleccion\}\/\{path=\*\*\} \{\s*allow read: if isSuper\(\) \|\| inStudy\(studyId\)/.test(reglas));
+    const { EQUIPO, HABILIDADES } = await import('../src/agentes/equipo'), { idAgente } = await import('../src/agentes/nucleo/tipos');
+    ok('Agentes nuevos: seis, y cada control tiene un responsable activo', EQUIPO.map(a => a.id).join() === 'recolector,registrador,cuadrador,fiscal,guardian,enlace' && HABILIDADES.length === 28 && HABILIDADES.every(h => EQUIPO.find(a => a.id === h.agente)?.estado === 'ACTIVO'));
+    ok('Agentes nuevos: se leen los registros guardados con los nombres anteriores', idAgente('tesoreria') === 'cuadrador' && idAgente('revisor') === 'guardian' && idAgente(undefined) === 'guardian' && idAgente('fiscal') === 'fiscal');
     ok('Sin testimonios inventados', !/DEFAULT_INITIAL_TESTIMONIALS|handleSeedDefaults/.test(readFileSync('src/components/TestimonialManager.tsx', 'utf8')));
   }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
@@ -2358,7 +2357,7 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
       { date: '2026-11-28', description: 'COMISION', charge: 3000, deposit: 0, matchedStatus: 'Pendiente' },
     ] }];
     const ctxT: any = { periodo: '2026-11', hoy: '2026-12-03', vouchers: vT, accounts: accsT, rcv: [], liquidaciones: [], f29: [], parametrosRcv: { defaultCustomerAccountId: 'CL' }, parametrosF29: null, pareos: [], cierresAnalisis: [], conciliaciones: conc };
-    const resT = Rev.ejecutarAgente('tesoreria', ctxT).controles.flatMap(c => c.hallazgos);
+    const resT = Rev.ejecutarAgente('cuadrador', ctxT).controles.flatMap(c => c.hallazgos);
     const pT = (k: string) => resT.find(h => h.clave === k);
     ok('Tesorería: cartola con 1 cargo sin explicar ($3.000)', pT('banco.pendientes|2026-11|B')?.estado === 'OBSERVACION' && pT('banco.pendientes|2026-11|B')!.cifras.find(x => x.etiqueta === 'Cargos sin explicar')?.valor === 3000);
     ok('Tesorería: calce sugerido Beto 70.000 (mismo RUT y monto)', pT('calce.sugerido|2026-11|clientes')?.evidencia[0].ref.includes('N° 11') === true && pT('calce.sugerido|2026-11|clientes')!.evidencia[0].ref.includes('N° 12'));
@@ -2367,7 +2366,7 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Tesorería: falta cuenta de proveedores = sin datos', pT('saldos.auxiliares|2026-11|proveedores')?.estado === 'SIN_DATOS');
     const rv = Rev.ejecutarRevisor(ctxT).controles.flatMap(c => c.hallazgos).find(h => h.clave === 'banco.mayor|2026-11|B');
     ok('Revisor: banco cuadrado pero el mayor cambió después de conciliar (70.000 → 75.000)', rv?.estado === 'OBSERVACION' && rv.cifras.some(x => x.valor === 75000));
-    const conDescCalce = Rev.ejecutarAgente('tesoreria', { ...ctxT, descartados: new Map([['calce.sugerido#v2:0>v3:1', { habilidadId: 'calce.sugerido', clave: 'v2:0>v3:1', motivo: 'son documentos distintos', por: 'x', en: '2026-12-03' }]]) }).controles.flatMap(c => c.hallazgos);
+    const conDescCalce = Rev.ejecutarAgente('cuadrador', { ...ctxT, descartados: new Map([['calce.sugerido#v2:0>v3:1', { habilidadId: 'calce.sugerido', clave: 'v2:0>v3:1', motivo: 'son documentos distintos', por: 'x', en: '2026-12-03' }]]) }).controles.flatMap(c => c.hallazgos);
     ok('Tesorería aprende: calce descartado no se vuelve a sugerir', !conDescCalce.some(h => h.clave === 'calce.sugerido|2026-11|clientes'));
     ok('Tesorería: calce dentro del mismo comprobante va aparte', T.calcesPosibles([{ voucherId: 'ap', lineIndex: 0, auxiliaryRut: '12345678-5', debit: 5, credit: 0 } as any, { voucherId: 'ap', lineIndex: 1, auxiliaryRut: '12345678-5', debit: 0, credit: 5 } as any])[0].mismoComprobante === true);
     ok('Tesorería: RUT genéricos (VARIOS, 99-K, 66.666.666-6)', T.esRutGenerico('99-K') && T.esRutGenerico('66.666.666-6') && T.esRutGenerico('12345678-5', 'VARIOS') && !T.esRutGenerico('12.627.835-7', 'PAGO/ABONO TEF'));
@@ -2394,38 +2393,38 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ];
     const ctxR: any = { periodo: '2026-11', hoy: '2026-12-03', vouchers: vR, accounts: accsR, rcv: rcvR, liquidaciones: [], f29: [], parametrosRcv: { ivaCreditoAccountId: 'CR', defaultSupplierAccountId: 'PRV' }, parametrosF29: null,
       empresaRut: '76999999-9', xmlIndice: { '76111111_33_12': '2026-11', '79444444_33_9': '2026-11' } };
-    const hR = Rev.ejecutarAgente('registro', ctxR).controles.flatMap(c => c.hallazgos);
+    const hR = Rev.ejecutarAgentes(['recolector', 'registrador'], ctxR).controles.flatMap(c => c.hallazgos);
     const pR = (k: string) => hR.find(h => h.clave === k);
     ok('Registro: propone Arriendos para Inmob (2 de 2 veces)', pR('compras.cuenta_propuesta|2026-11|con_historial')?.evidencia[0].ref.includes('4-1-05 Arriendos (usada 2 de 2 veces)') === true);
     ok('Registro: proveedor nuevo queda "decide tú"', pR('compras.cuenta_propuesta|2026-11|sin_historial')?.evidencia[0].ref.includes('folio 77') === true);
     ok('Registro: misma factura contabilizada dos veces (RUT con y sin puntos)', pR('rcv.duplicados|2026-11|contabilizados')?.estado === 'DIFERENCIA');
     ok('Registro: comprobante en otro mes que el RCV', pR('rcv.periodo_comprobante|2026-11|mes')?.estado === 'DIFERENCIA' && pR('rcv.periodo_comprobante|2026-11|mes')!.evidencia[0].ref.includes('N° 3'));
     ok('Registro: XML sin RCV y RCV sin XML', pR('xml.cruce|2026-11|xml_sin_rcv')?.evidencia[0].ref.includes('folio 9') === true && pR('xml.cruce|2026-11|rcv_sin_xml')?.cifras[0].valor === 2);
-    const soloCompras = Rev.ejecutarAgente('registro', { ...ctxR, rcv: [...rcvR, { id: 'v1', period: '2026-11', tipoRegistro: 'Venta', tipoDoc: '33', folio: '900', rutEmisor: '1-9', estadoContabilizado: true }] }).controles.flatMap(c => c.hallazgos).find(h => h.clave === 'xml.cruce|2026-11|rcv_sin_xml');
+    const soloCompras = Rev.ejecutarAgentes(['recolector', 'registrador'], { ...ctxR, rcv: [...rcvR, { id: 'v1', period: '2026-11', tipoRegistro: 'Venta', tipoDoc: '33', folio: '900', rutEmisor: '1-9', estadoContabilizado: true }] }).controles.flatMap(c => c.hallazgos).find(h => h.clave === 'xml.cruce|2026-11|rcv_sin_xml');
     ok('Registro: si solo se cargan XML de compras, no exige XML de ventas', soloCompras?.cifras[0].valor === 2 && !soloCompras.evidencia.some(e => e.ref.includes('folio 900')));
-    const conDescProv = Rev.ejecutarAgente('registro', { ...ctxR, descartados: new Map([['compras.cuenta_propuesta#prov|761111111', { habilidadId: 'compras.cuenta_propuesta', clave: 'prov|761111111', motivo: 'cambió de contrato', por: 'x', en: '2026-12-03' }]]) }).controles.flatMap(c => c.hallazgos);
+    const conDescProv = Rev.ejecutarAgentes(['recolector', 'registrador'], { ...ctxR, descartados: new Map([['compras.cuenta_propuesta#prov|761111111', { habilidadId: 'compras.cuenta_propuesta', clave: 'prov|761111111', motivo: 'cambió de contrato', por: 'x', en: '2026-12-03' }]]) }).controles.flatMap(c => c.hallazgos);
     ok('Registro aprende: proveedor descartado pasa a "decide tú"', !conDescProv.some(h => h.clave === 'compras.cuenta_propuesta|2026-11|con_historial') && conDescProv.find(h => h.clave === 'compras.cuenta_propuesta|2026-11|sin_historial')!.cifras[0].valor === 2);
-    ok('Registro: sin XML cargados no aplica el cruce', !Rev.ejecutarAgente('registro', { ...ctxR, xmlIndice: null }).controles.flatMap(c => c.hallazgos).some(h => h.habilidadId === 'xml.cruce'));
+    ok('Registro: sin XML cargados no aplica el cruce', !Rev.ejecutarAgentes(['recolector', 'registrador'], { ...ctxR, xmlIndice: null }).controles.flatMap(c => c.hallazgos).some(h => h.habilidadId === 'xml.cruce'));
   }
   {
     const P = await import('../src/utils/plazoPagoF29');
     const plazoNov = P.plazoPagoF29('2026-11').fecha;
     const ctxF: any = { periodo: '2026-11', hoy: '2026-12-03', vouchers: [], accounts: [], rcv: [{ period: '2026-11', tipoRegistro: 'Venta', tipoDoc: '33', folio: '1' }], liquidaciones: [], f29: [], parametrosRcv: null, parametrosF29: null };
-    const est = (ctx: any) => Rev.ejecutarAgente('tributario', ctx).controles.flatMap(c => c.hallazgos).find(h => h.clave === `f29.estado|${ctx.periodo}|estado`);
+    const est = (ctx: any) => Rev.ejecutarAgente('fiscal', ctx).controles.flatMap(c => c.hallazgos).find(h => h.clave === `f29.estado|${ctx.periodo}|estado`);
     ok('Tributario: F29 sin preparar antes del plazo = observación con el vencimiento', est(ctxF)?.estado === 'OBSERVACION' && est(ctxF)!.evidencia[0].ref.startsWith('Vencimiento:'));
     ok('Tributario: F29 sin registrar después del plazo = diferencia', est({ ...ctxF, hoy: plazoNov.slice(0, 8) + '28' })?.estado === 'DIFERENCIA');
     const decl = { ...ctxF, f29: [{ period: '2026-11', status: 'Declarado' }] };
-    const hs = Rev.ejecutarAgente('tributario', decl).controles.flatMap(c => c.hallazgos);
+    const hs = Rev.ejecutarAgente('fiscal', decl).controles.flatMap(c => c.hallazgos);
     ok('Tributario: F29 declarado sin comprobante se avisa', hs.find(h => h.clave === 'f29.estado|2026-11|contabilizado')?.estado === 'OBSERVACION');
     const dic: any = { ...ctxF, periodo: '2026-12', activosFijos: [{ id: 'x' }] };
-    ok('Tributario: depreciación de diciembre sin contabilizar', Rev.ejecutarAgente('tributario', dic).controles.flatMap(c => c.hallazgos).some(h => h.clave === 'cierre.depreciacion|2026-12|anio' && h.estado === 'OBSERVACION'));
+    ok('Tributario: depreciación de diciembre sin contabilizar', Rev.ejecutarAgente('fiscal', dic).controles.flatMap(c => c.hallazgos).some(h => h.clave === 'cierre.depreciacion|2026-12|anio' && h.estado === 'OBSERVACION'));
     ok('Tributario: depreciación no aplica fuera de diciembre', !hs.some(h => h.habilidadId === 'cierre.depreciacion'));
     const conRet: any = { ...ctxF, rcv: [{ period: '2026-03', tipoRegistro: 'Honorario', montoRetencion: 1000, montoTotal: 10000 }], f29: [] };
-    ok('Tributario: DJ anuales no se revisan en un mes normal', !Rev.ejecutarAgente('tributario', conRet).controles.flatMap(c => c.hallazgos).some(h => h.habilidadId === 'ddjj.anual'));
+    ok('Tributario: DJ anuales no se revisan en un mes normal', !Rev.ejecutarAgente('fiscal', conRet).controles.flatMap(c => c.hallazgos).some(h => h.habilidadId === 'ddjj.anual'));
   }
   ok('Agentes: sin nada revisado no hay verde', Rev.semaforo([]) === 'AMARILLO');
   {
-    const vacio = Rev.ejecutarAgente('registro', { periodo: '2026-11', hoy: '2026-12-03', vouchers: [], accounts: [], rcv: [], liquidaciones: [], f29: [], parametrosRcv: null, parametrosF29: null }).controles.flatMap(c => c.hallazgos);
+    const vacio = Rev.ejecutarAgentes(['recolector', 'registrador'], { periodo: '2026-11', hoy: '2026-12-03', vouchers: [], accounts: [], rcv: [], liquidaciones: [], f29: [], parametrosRcv: null, parametrosF29: null }).controles.flatMap(c => c.hallazgos);
     ok('Registro: mes sin RCV lo dice (no "todo en verde")', vacio.length === 1 && vacio[0].estado === 'SIN_DATOS' && vacio[0].titulo === 'Sin RCV del mes');
   }
   ok('Revisor: control con error no detiene la revisión', Rev.ejecutarRevisor({ periodo: '2026-11', hoy: '2026-12-03', vouchers, accounts, rcv, liquidaciones: [], f29: [], parametrosRcv: null, parametrosF29: null }, [{ id: 'roto', version: 1, agente: 'revisor', nombre: 'Roto', descripcion: '', ejecutar: () => { throw new Error('x'); } }]).controles[0].hallazgos[0].estado === 'SIN_DATOS');

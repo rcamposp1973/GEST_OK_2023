@@ -8,7 +8,7 @@ import { habilidadesDe } from '../equipo';
 export interface ResultadoControl { habilidad: Pick<Habilidad, 'id' | 'version' | 'nombre' | 'descripcion'>; hallazgos: Hallazgo[] }
 export interface ResultadoRevision { periodo: string; controles: ResultadoControl[] }
 
-export function ejecutarRevisor(c: ContextoRevision, habilidades: Habilidad[] = habilidadesDe('revisor')): ResultadoRevision {
+export function ejecutarRevisor(c: ContextoRevision, habilidades: Habilidad[] = habilidadesDe('guardian')): ResultadoRevision {
   const controles = habilidades.map(h => {
     let hs: Hallazgo[];
     try { hs = h.ejecutar(c); }
@@ -22,6 +22,7 @@ export function ejecutarRevisor(c: ContextoRevision, habilidades: Habilidad[] = 
 
 /** Corre las habilidades de cualquier agente del equipo (mismo motor, misma verificación). */
 export const ejecutarAgente = (id: IdAgente, c: ContextoRevision) => ejecutarRevisor(c, habilidadesDe(id));
+export const ejecutarAgentes = (ids: IdAgente[], c: ContextoRevision) => ejecutarRevisor(c, ids.flatMap(habilidadesDe));
 
 export type Semaforo = 'VERDE' | 'AMARILLO' | 'ROJO';
 

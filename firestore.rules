@@ -86,9 +86,11 @@ service cloud.firestore {
       match /companies/{companyId} {
         allow read: if isSuper() || inStudy(studyId);
         allow create, update: if (isSuper() || (inStudy(studyId) && canWriteData())) && sinClavesEnClaro();
-        allow delete: if isSuper() || (inStudy(studyId) && canWriteData());
+        // Eliminar una empresa: solo el administrador del estudio
+        allow delete: if isSuper() || (inStudy(studyId) && isStudyAdmin());
       }
-      match /companies/{companyId}/{path=**} {
+      // {coleccion} es obligatorio: con solo {path=**} esta regla alcanzaba también a la ficha de la empresa y anulaba la anterior
+      match /companies/{companyId}/{coleccion}/{path=**} {
         allow read: if isSuper() || inStudy(studyId);
         allow write: if isSuper() || (inStudy(studyId) && canWriteData());
       }

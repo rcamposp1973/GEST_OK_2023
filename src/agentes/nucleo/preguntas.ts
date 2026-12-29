@@ -59,10 +59,10 @@ export function agenteSugerido(texto: string, habilidades: Habilidad[]): IdAgent
   const top = buscarHabilidades(texto, habilidades)[0];
   if (top) return top.habilidad.agente;
   const t = normalizar(texto);
-  if (/(f29|iva|impuesto|renta|ddjj|previred|retencion|honorario|sii|tributari|ppm)/.test(t)) return 'tributario';
-  if (/(banco|cartola|pago|cobro|conciliac|caja|cheque)/.test(t)) return 'tesoreria';
-  if (/(factura|compra|venta|rcv|xml|documento|registr)/.test(t)) return 'registro';
-  return 'revisor';
+  if (/(f29|iva|impuesto|renta|ddjj|previred|retencion|honorario|sii|tributari|ppm)/.test(t)) return 'fiscal';
+  if (/(banco|cartola|pago|cobro|conciliac|caja|cheque)/.test(t)) return 'cuadrador';
+  if (/(factura|compra|venta|rcv|xml|documento|registr)/.test(t)) return 'registrador';
+  return 'guardian';
 }
 
 export type EstadoPregunta = 'SIN_RESPUESTA' | 'RESPONDIDA' | 'DESCARTADA';

@@ -3,7 +3,6 @@ import AcuseReciboView from './AcuseReciboView';
 import { esExportacion, conversionExportacion, datosMonedaDesdeXml } from '../utils/exportacionFx';
 import SiiDirectoPrueba from './SiiDirectoPrueba';
 import { formatearRut } from '../utils/rutFormato';
-import { AGENTES_CONGELADOS, MODULOS_AGENTE, MENSAJE_AGENTES_CONGELADOS } from '../utils/agentesCongelados';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { InputNumeroEvento } from './ui/NumeroCL';
 import HomeModulesView from './HomeModulesView';
@@ -53,10 +52,8 @@ import PeriodsGrid from './PeriodsGrid';
 import TablasAnalisisMasterView from './TablasAnalisisMasterView';
 import VoucherLineDistributionModal from './VoucherLineDistributionModal';
 import FormattedAmountInput from './FormattedAmountInput';
-import InternalCompanyAccountingCopilot from './InternalCompanyAccountingCopilot';
 import SiiFolioControlView from './SiiFolioControlView';
 import AuditorEstadosFinancierosView from './AuditorEstadosFinancierosView';
-import CompanyNotebooksView from './CompanyNotebooksView';
 import { ProductsServicesView } from './ProductsServicesView';
 import { OperativaComercialView } from './OperativaComercialView';
 import ComprasView from './ComprasView';
@@ -73,7 +70,6 @@ import { gestRtaActivo, type LicenciaGestRta } from '../utils/gestRta/licencia';
 import { RentaAnualView } from './RentaAnualView';
 import { RegistrosRes19View } from './RegistrosRes19View';
 import { validarNaturalezaParametros } from '../utils/validarParametros';
-import { puedeUsarAgente, AGENTE_FASE_PILOTO } from '../utils/agenteAcceso';
 import { crearComprobante, reversarLineas, type ContextoContable } from '../utils/capaContable';
 import { nuevoPmp } from '../utils/costoVentas';
 import { abrirDocumento } from '../utils/visorDocumentos';
@@ -108,8 +104,6 @@ import { CommandPaletteModal } from './CommandPaletteModal';
 import ForeignCurrencyCorrectorModal from './ForeignCurrencyCorrectorModal';
 import { SearchableAuxiliarySelect } from './SearchableAuxiliarySelect';
 import { useSystemFormat } from '../context/SystemFormatContext';
-import AgenticStudyHub2040 from './AgenticStudyHub2040';
-import AgenticPymeHub2040 from './AgenticPymeHub2040';
 import * as XLSX from 'xlsx';
 import ResumenPorRutModal from './ResumenPorRutModal';
 import { filasComprobantes, lineasParaCopiar, mismaFechaEnMes } from '../utils/comprobantesExcel';
@@ -194,11 +188,8 @@ const QUICK_ACCESS_TODOS = [
   { id: 'auxiliaries', label: 'Maestro de RUT', group: 'CONFIGURACIONES', icon: Users, tab: 'auxiliaries' },
   { id: 'periods', label: 'Períodos Contables', group: 'CONFIGURACIONES', icon: Calendar, tab: 'periods' },
   { id: 'tablasAnalisis', label: 'Catálogos de Análisis', group: 'CONFIGURACIONES', icon: FolderTree, tab: 'tablasAnalisis' },
-  { id: 'agenticStudy2040', label: 'Auditoría Agéntica 2040', group: 'FINANZAS', icon: Sparkles, tab: 'agenticStudy2040' },
-  { id: 'agenticPyme2040', label: 'Hub Agéntico Pyme 2040', group: 'FINANZAS', icon: Sparkles, tab: 'agenticPyme2040' }
-  // { id: 'juniorAI', label: 'Copilot Contable IA', group: 'FINANZAS', icon: Sparkles, tab: 'smartNotebooks' }
 ] as const;
-const QUICK_ACCESS_ITEMS = QUICK_ACCESS_TODOS.filter(it => !(AGENTES_CONGELADOS && MODULOS_AGENTE.has(it.id)));
+const QUICK_ACCESS_ITEMS = QUICK_ACCESS_TODOS;
 
 interface CompanyAccountingDashboardProps {
   studyId: string;
@@ -271,18 +262,6 @@ export default function CompanyAccountingDashboard({
   const comprasActivo = !!company.comprasHabilitado && studyModulesCompany.compras === true;
   const gestRtaActivoEmpresa = gestRtaActivo({ modules: studyModulesCompany, gestRtaLicencia: studyGestRtaLicencia }, company as any);
   const ventasActivo = !!company.ventasHabilitado && studyModulesCompany.ventas === true;
-  const [usuarioAgenteHabilitado, setUsuarioAgenteHabilitado] = useState(false);
-  const agenteActivo = puedeUsarAgente({ email: currentUserEmail, role: currentUserRole as string, estudioContrataAgente: studyModulesCompany.agente === true, usuarioHabilitado: usuarioAgenteHabilitado });
-  // Fuera de la fase piloto: ver si el administrador del estudio le asignó el agente a este usuario.
-  useEffect(() => {
-    if (AGENTE_FASE_PILOTO || !currentUserEmail) return;
-    (async () => {
-      try {
-        const q = await getDocs(query(collection(db, 'studies', studyId, 'users'), where('email', '==', currentUserEmail)));
-        setUsuarioAgenteHabilitado(q.docs.some(d => (d.data() as any).agenteHabilitado === true));
-      } catch { setUsuarioAgenteHabilitado(false); }
-    })();
-  }, [studyId, currentUserEmail]);
   const [showNormalizarRefs, setShowNormalizarRefs] = useState(false);
   // El sistema pregunta qué cuenta usar cuando no la sabe, y aprende la respuesta (Parámetros RCV)
   const [preguntaCuenta, setPreguntaCuenta] = useState<{ p: PreguntaCuenta; reintentarDocId?: string } | null>(null);
@@ -359,7 +338,6 @@ export default function CompanyAccountingDashboard({
   const [activeTabId, setActiveTabId] = useState<string>('tab_home');
 
   const handleOpenModuleInTab = (moduleId: string) => {
-    if (AGENTES_CONGELADOS && MODULOS_AGENTE.has(moduleId)) { alert(MENSAJE_AGENTES_CONGELADOS); return; }
     if (moduleId === 'calculator') {
       setShowCalculator(prev => !prev);
       return;
@@ -421,7 +399,7 @@ export default function CompanyAccountingDashboard({
 
   // Pestañas "vivas" (como las hojas de Excel): un módulo abierto en una pestaña se mantiene montado mientras la pestaña
   // exista, así conserva su período, filtros y lo que se estaba trabajando al ir y volver. Se descarta al cerrar la pestaña.
-  const pestanaViva = (moduleId: string) => !(AGENTES_CONGELADOS && MODULOS_AGENTE.has(moduleId)) && (activeTab === moduleId || openTabs.some(t => t.moduleId === moduleId));
+  const pestanaViva = (moduleId: string) => (activeTab === moduleId || openTabs.some(t => t.moduleId === moduleId));
 
   // Keep openTabs in sync if activeTab is changed from child component handlers
   useEffect(() => {
@@ -6620,34 +6598,6 @@ export default function CompanyAccountingDashboard({
         </div>
       )}</PestanaViva>}
 
-      {/* TAB: CENTRO DE CONTROL AGÉNTICO ESTUDIO 2040 (C1) */}
-      {pestanaViva('agenticStudy2040') && <PestanaViva visible={activeTab === 'agenticStudy2040'}>{(
-        <AgenticStudyHub2040
-          company={company}
-          vouchers={vouchers}
-          rcvDocuments={rcvDocuments}
-          bankReconciliations={bankReconciliations}
-          accounts={accounts}
-          onNavigateToTab={(targetTab) => {
-            setActiveTab(targetTab as any);
-          }}
-          onRefreshData={fetchData}
-        />
-      )}</PestanaViva>}
-
-      {/* TAB: CENTRO DE CONTROL AGÉNTICO PYME 2040 (C2) */}
-      {pestanaViva('agenticPyme2040') && <PestanaViva visible={activeTab === 'agenticPyme2040'}>{(
-        <AgenticPymeHub2040
-          company={company}
-          rcvDocuments={rcvDocuments}
-          commercialDocs={[]}
-          vouchers={vouchers}
-          onNavigateToTab={(targetTab) => {
-            setActiveTab(targetTab as any);
-          }}
-        />
-      )}</PestanaViva>}
-
       {/* EXCHANGE RATES TAB: INDICADORES ECONÓMICOS OFICIALES DE CHILE */}
       {pestanaViva('exchange') && <PestanaViva visible={activeTab === 'exchange'}>{(
         <IndicadoresEconomicosView
@@ -7130,47 +7080,6 @@ export default function CompanyAccountingDashboard({
             </button>
           </div>
         </div>
-      )}</PestanaViva>}
-
-      {/* TAB AGÉNTICO 2040: ESTUDIO CONTABLE (VERSIÓN C1) */}
-      {pestanaViva('agenticStudy2040') && <PestanaViva visible={activeTab === 'agenticStudy2040'}>{(
-        <AgenticStudyHub2040
-          company={company}
-          vouchers={vouchers}
-          rcvDocuments={rcvDocuments}
-          bankReconciliations={bankReconciliations}
-          accounts={accounts}
-          onNavigateToTab={(t) => {
-            if (t === 'vouchers' || t === 'libroDiario' || t === 'libroMayor' || t === 'balance8') {
-              setActiveRibbonGroup('FINANZAS');
-            } else if (t === 'rcv') {
-              setActiveRibbonGroup('IMPORTACIONES');
-            } else if (t === 'formulario29') {
-              setActiveRibbonGroup('IMPUESTOS');
-            } else if (t === 'conciliacionBancaria') {
-              setActiveRibbonGroup('TESORERIA');
-            }
-            setActiveTab(t as any);
-          }}
-          onRefreshData={fetchData}
-        />
-      )}</PestanaViva>}
-
-      {/* TAB AGÉNTICO 2040: PYME & EMPRESA (VERSIÓN C2) */}
-      {pestanaViva('agenticPyme2040') && <PestanaViva visible={activeTab === 'agenticPyme2040'}>{(
-        <AgenticPymeHub2040
-          company={company}
-          rcvDocuments={rcvDocuments}
-          vouchers={vouchers}
-          onNavigateToTab={(t) => {
-            if (t === 'emisionDte' || t === 'operativaComercial') {
-              setActiveRibbonGroup('OPERACIONES');
-            } else if (t === 'cobranza' || t === 'flujoDeCaja') {
-              setActiveRibbonGroup('TESORERIA');
-            }
-            setActiveTab(t as any);
-          }}
-        />
       )}</PestanaViva>}
 
       {/* TAB 3: FISCAL PERIODS */}
@@ -11092,8 +11001,6 @@ export default function CompanyAccountingDashboard({
           else if (viewKey === 'ACTIVO_FIJO') handleOpenModuleInTab('activoFijo');
           else if (viewKey === 'AUDITOR_ESTADOS_FINANCIEROS') handleOpenModuleInTab('auditorEstadosFinancieros');
           else if (viewKey === 'CALCULADORA') handleOpenModuleInTab('calculator');
-          else if (viewKey === 'AGENTIC_STUDY') handleOpenModuleInTab('agenticStudy2040');
-          else if (viewKey === 'AGENTIC_PYME') handleOpenModuleInTab('agenticPyme2040');
           else if (viewKey === 'CONCILIACION_BANCARIA') handleOpenModuleInTab('conciliacionBancaria');
           else if (viewKey === 'LIBRO_BANCO_COLABORATIVO') handleOpenModuleInTab('libroBancoColaborativo');
           else if (viewKey === 'NOMINAS_PAGO') handleOpenModuleInTab('nominasPago');
@@ -11309,21 +11216,6 @@ export default function CompanyAccountingDashboard({
           </div>
         </div>
       )}
-
-      {/* COPILOTO CONTABLE INTELIGENTE (MULTI-TENANT EMPRESA ACTUAL) - TEMPORALMENTE DESACTIVADO HASTA TRABAJAR EN ÉL */}
-      {/* <InternalCompanyAccountingCopilot
-        studyId={studyId}
-        company={company}
-        accounts={accounts}
-        vouchers={vouchers}
-        rcvDocuments={rcvDocuments}
-        auxiliaries={auxiliaries}
-        fiscalYears={fiscalYears}
-        onNavigateTab={(tab) => {
-          setActiveTab(tab as any);
-        }}
-        onVouchersUpdated={fetchData}
-      /> */}
 
       {/* Modal de Demostración y Reset 2025 para FERRETERIA DON ALI KT LTDA */}
       <DemoFerreteriaManagerModal

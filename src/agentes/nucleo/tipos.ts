@@ -1,14 +1,17 @@
 // NÚCLEO DE AGENTES · Tipos comunes.
 //
 // Idea central (para que los agentes evolucionen sin rehacerlos):
-//  - Un AGENTE es un cargo (Registro, Tesorería, Tributario y cierre, Revisor). Se define con datos, no con código.
+//  - Un AGENTE se define por el resultado que entrega (Recolector, Registrador, Cuadrador, Fiscal, Guardián, Enlace), con datos y no con código.
 //  - Una HABILIDAD es una tarea concreta y versionada (un control, una propuesta). Los agentes crecen sumando
 //    habilidades o subiendo su versión; nunca hay que crear un agente nuevo para hacer algo nuevo.
 //  - Un HALLAZGO es lo que entrega una habilidad: estado, cifras con su fuente y evidencia verificable.
 //    Las cifras las calcula el sistema (código probado); un modelo de IA, cuando se use, solo redacta y prioriza,
 //    y su texto se verifica contra estas cifras antes de mostrarse (ver razonador.ts).
 
-export type IdAgente = 'registro' | 'tesoreria' | 'tributario' | 'revisor';
+export type IdAgente = 'recolector' | 'registrador' | 'cuadrador' | 'fiscal' | 'guardian' | 'enlace';
+/** Registros guardados con los nombres del equipo anterior (bitácora y preguntas). */
+const ANTERIORES: Record<string, IdAgente> = { registro: 'registrador', tesoreria: 'cuadrador', tributario: 'fiscal', revisor: 'guardian' };
+export const idAgente = (x: unknown): IdAgente => ANTERIORES[String(x || 'guardian')] || (String(x || 'guardian') as IdAgente);
 
 /** Semáforo de un hallazgo. SIN_DATOS = el control no se pudo hacer y dice qué falta (nunca se rellena con supuestos). */
 export type EstadoHallazgo = 'OK' | 'OBSERVACION' | 'DIFERENCIA' | 'SIN_DATOS';

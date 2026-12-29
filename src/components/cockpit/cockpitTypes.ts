@@ -6,7 +6,6 @@ import {
   Sparkles, Search, Table as TableIcon, Warehouse as WarehouseIcon, Activity, Clock
   , CalendarCheck, Camera, LayoutGrid
 } from 'lucide-react';
-import { AGENTES_CONGELADOS, MODULOS_AGENTE } from '../../utils/agentesCongelados';
 
 export type DockPosition = 'left' | 'right' | 'bottom' | 'hidden';
 
@@ -216,16 +215,6 @@ const CATALOGO_COMPLETO: CockpitModuleItem[] = [
     colorScheme: 'purple',
     description: 'Diagnóstico de consistencia y validación contable de balances'
   },
-  {
-    id: 'smartNotebooks',
-    label: 'Cuadernos Inteligentes IA',
-    shortLabel: 'IA Notebooks',
-    category: 'FINANZAS',
-    icon: Sparkles,
-    colorScheme: 'purple',
-    description: 'Análisis y resúmenes contables asistidos'
-  },
-
   // --- TESORERÍA ---
   {
     id: 'conciliacionBancaria',
@@ -632,28 +621,9 @@ const CATALOGO_COMPLETO: CockpitModuleItem[] = [
     icon: FolderTree,
     colorScheme: 'slate',
     description: 'Centros de costo, ítems de gasto y proyectos'
-  },
-  {
-    id: 'agenticStudy2040',
-    label: 'Auditoría Agéntica 2040',
-    shortLabel: 'Agéntico Estudio',
-    category: 'FINANZAS',
-    icon: Sparkles,
-    colorScheme: 'purple',
-    description: 'Centro de control agéntico autónomo para estudios'
-  },
-  {
-    id: 'agenticPyme2040',
-    label: 'Hub Agéntico Pyme 2040',
-    shortLabel: 'Agéntico Pyme',
-    category: 'FINANZAS',
-    icon: Sparkles,
-    colorScheme: 'purple',
-    description: 'Centro de control y supervisión agéntica autónoma para empresas Pyme'
   }
 ];
-/** Catálogo visible: sin los agentes mientras estén congelados. */
-export const COCKPIT_MODULE_CATALOG: CockpitModuleItem[] = CATALOGO_COMPLETO.filter(m => !(AGENTES_CONGELADOS && MODULOS_AGENTE.has(m.id)));
+export const COCKPIT_MODULE_CATALOG: CockpitModuleItem[] = CATALOGO_COMPLETO;
 
 export const CATEGORY_COLORS: Record<ModuleCategory, { bg: string; text: string; border: string; glow: string }> = {
   FINANZAS: { bg: 'bg-indigo-500/15', text: 'text-indigo-400', border: 'border-indigo-500/30', glow: 'shadow-indigo-500/20' },

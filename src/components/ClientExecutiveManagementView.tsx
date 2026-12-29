@@ -16,7 +16,6 @@ import {
   Auxiliary
 } from '../types';
 import AuditorEstadosFinancierosView from './AuditorEstadosFinancierosView';
-import CompanyNotebooksView from './CompanyNotebooksView';
 import ObserverAssistantPanel from './ObserverAssistantPanel';
 import VitrinaInformesView from './VitrinaInformesView';
 import LibroBancoColaborativoView from './LibroBancoColaborativoView';
@@ -75,7 +74,7 @@ export default function ClientExecutiveManagementView({
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   });
 
-  const [activeTab, setActiveTab] = useState<'VITRINA' | 'RESUMEN' | 'LIBRO_BANCO' | 'VENTAS' | 'GASTOS' | 'CXC' | 'CXP' | 'BANCOS' | 'AUDITORIA' | 'CUADERNOS'>(company.vitrina?.seleccion?.length ? 'VITRINA' : 'RESUMEN');
+  const [activeTab, setActiveTab] = useState<'VITRINA' | 'RESUMEN' | 'LIBRO_BANCO' | 'VENTAS' | 'GASTOS' | 'CXC' | 'CXP' | 'BANCOS' | 'AUDITORIA'>(company.vitrina?.seleccion?.length ? 'VITRINA' : 'RESUMEN');
 
   // Available periods list derived from vouchers and RCV
   const availablePeriods = useMemo(() => {
@@ -471,17 +470,6 @@ export default function ClientExecutiveManagementView({
           <span>Auditoría de Estados Financieros</span>
         </button>
 
-        <button
-          onClick={() => setActiveTab('CUADERNOS')}
-          className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-            activeTab === 'CUADERNOS'
-              ? 'bg-indigo-900 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-          }`}
-        >
-          <FileCheck className="w-3.5 h-3.5 text-amber-400" />
-          <span>Cuadernos de Inteligencia</span>
-        </button>
       </div>
 
       <div ref={contenidoRef}>
@@ -1068,17 +1056,6 @@ export default function ClientExecutiveManagementView({
         />
       )}
 
-      {/* 8. CUADERNOS DE INTELIGENCIA */}
-      {activeTab === 'CUADERNOS' && (
-        <CompanyNotebooksView
-          company={company}
-          studyId={studyId || company.studyId || 'default-study'}
-          accounts={accounts}
-          vouchers={vouchers}
-          rcvDocuments={rcvDocuments}
-          auxiliaries={auxiliaries}
-        />
-      )}
       </div>
 
     </div>

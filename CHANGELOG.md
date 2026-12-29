@@ -553,6 +553,10 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Eliminar una empresa: solo el administrador del estudio, y escribiendo su nombre.
 - Reglas de la base (se publican con el botón del Súper Administrador): la regla general ya no anula la de la ficha de la empresa. Corrige quién puede eliminar y activa la protección de claves del SII.
 
+## 1.92.0 — 29/12/2026 (Etapa 1: facturación lista para conectar)
+- Facturación electrónica: se eliminó la emisión simulada (folios, aceptaciones, "modo producción" y prueba de conexión que no eran reales).
+- Queda definido cómo se conecta un facturador autorizado: Gest_OK prepara el documento, el facturador lo emite y devuelve folio y XML. Exige confirmación, y la contabilidad sigue saliendo del RCV. Falta elegir el facturador.
+
 ---
 
 ## 1.42.2 — 2026-12-05

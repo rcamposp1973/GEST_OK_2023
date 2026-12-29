@@ -1,12 +1,11 @@
 import { formatearRut } from '../utils/rutFormato';
-import { registrarAsiento } from '../servicios/finanzas';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { emitirDocumento, facturadorDe, validarBorrador, type BorradorDte } from '../facturador/contrato';
 import { InputNumeroEvento } from './ui/NumeroCL';
 import { db } from '../lib/firebase';
 import { collection, getDocs, addDoc, updateDoc, doc, setDoc, deleteDoc } from 'firebase/firestore';
 import { Company, Auxiliary, ChartOfAccount, DTEDocument, DTEConfig, DTEDocumentItem, Voucher, VoucherLine, RCVDocument } from '../types';
-import { sanitizeVoucherLines } from '../utils/voucherValidation';
-import { generateDteXml, downloadDteXml, simulateSiiConnectionTest, SiiConnectionDiagnostic } from '../utils/siiDteGenerator';
+import { generateDteXml, downloadDteXml } from '../utils/siiDteGenerator';
 import { separarCredenciales, guardarSecretosSii } from '../utils/credencialesSii';
 import { formatRut } from '../utils/rutMatcher';
 import { getOfficialDolar, getOfficialEuro } from '../utils/chileanEconomicIndicators';
@@ -39,8 +38,6 @@ export default function EmisionDteView({
   const [previewDoc, setPreviewDoc] = useState<DTEDocument | null>(null);
 
   // Diagnostic connection test state
-  const [diagnosticLoading, setDiagnosticLoading] = useState<boolean>(false);
-  const [diagnosticResult, setDiagnosticResult] = useState<SiiConnectionDiagnostic | null>(null);
 
   // Dual Credential Configuration state
   const [config, setConfig] = useState<DTEConfig>({
@@ -66,7 +63,6 @@ export default function EmisionDteView({
   // Las claves del SII y el certificado viven solo en el servidor (bóveda): esta pantalla nunca las lee.
 
   // Form DTE state
-  const [siiEnvironmentMode, setSiiEnvironmentMode] = useState<'SANDBOX' | 'PRODUCTION'>('SANDBOX');
   const [tipoDTE, setTipoDTE] = useState<'33' | '34' | '39' | '52' | '56' | '61' | '110' | '111' | '112'>('33');
   const [selectedAuxiliaryId, setSelectedAuxiliaryId] = useState<string>('');
 
@@ -173,7 +169,6 @@ export default function EmisionDteView({
     const repClave = !!company.dteConfig?.claveRepLegalSii;
     const compClave = !!company.dteConfig?.claveEmpresaSii;
     const initialAmb = company.dteConfig?.ambiente || 'Producción';
-    setSiiEnvironmentMode(String(initialAmb).toUpperCase() === 'PRODUCCIÓN' || String(initialAmb).toUpperCase() === 'PRODUCTION' ? 'PRODUCTION' : 'SANDBOX');
     setConfig({
       rutEmisor: company.rut || '',
       rutRepresentante: company.legalRepRut || company.dteConfig?.rutRepresentante || '',
@@ -271,41 +266,6 @@ export default function EmisionDteView({
     }
   };
 
-  // Test Connection Handshake
-  const handleRunDiagnostic = async () => {
-    try {
-      setDiagnosticLoading(true);
-      const res = await simulateSiiConnectionTest(config, company.rut);
-      setDiagnosticResult(res);
-
-      if (res.success) {
-        setConfig(prev => ({ ...prev, siiConnectionStatus: 'Conectado', lastSiiSyncDate: new Date().toISOString() }));
-      } else {
-        setConfig(prev => ({ ...prev, siiConnectionStatus: 'Error Credenciales' }));
-      }
-    } catch (err) {
-      console.error('Error in diagnostic:', err);
-    } finally {
-      setDiagnosticLoading(false);
-    }
-  };
-
-  // Environment mode persistence (Sandbox vs Production)
-  const handleSetEnvironmentMode = async (mode: 'SANDBOX' | 'PRODUCTION') => {
-    setSiiEnvironmentMode(mode);
-    const ambLabel = mode === 'PRODUCTION' ? 'Producción' : 'SANDBOX';
-    const updatedConfig = { ...config, ambiente: ambLabel };
-    setConfig(updatedConfig);
-    try {
-      await updateDoc(companyRef, {
-        'dteConfig.ambiente': ambLabel
-      });
-      await onRefreshData();
-    } catch (err) {
-      console.error('Error persisting environment mode:', err);
-    }
-  };
-
   // Item management
   const handleAddItem = () => {
     const newItem: DTEDocumentItem = {
@@ -363,336 +323,50 @@ export default function EmisionDteView({
     return maxFolio + 1;
   };
 
-  // Create & Process DTE (Emit & Contabilizar)
-  // La emisión directa NO está conectada al SII: no hay CAF, ni firma con certificado, ni envío real.
-  // Mientras no exista, no se "emite" nada: ni folio, ni comprobante, ni registro en el RCV (lo que manda es el RCV del SII).
-  const EMISION_DIRECTA_CONECTADA = false;
+  // Emitir: lo hace el facturador conectado (src/facturador/contrato.ts). Sin facturador no se emite, no se usa folio y no se contabiliza.
+  const facturador = facturadorDe((company as any).facturadorId);
+  const intentoRef = useRef('');
   const handleEmitirDTE = async () => {
-    if (!EMISION_DIRECTA_CONECTADA) {
-      alert('La emisión directa desde Gest_OK todavía NO está conectada al SII.\n\nNo se emitió nada, no se usó folio, no se creó comprobante ni registro en el RCV.\n\nEmite el documento en el facturador del SII (primera pestaña) y luego tráelo a Gest_OK con el RCV o cargando su XML.');
-      return;
-    }
-    if (!receptorRut || !receptorRazonSocial) {
-      alert('Debe ingresar el RUT y Razón Social del Receptor.');
-      return;
-    }
-
-    if (items.length === 0 || montoTotal <= 0) {
-      alert('El documento debe tener al menos un ítem con monto mayor a $0.');
-      return;
-    }
-
-    // Safety checks for Emisor & Receptor Address (City and Comuna mandatory for SII)
-    const emisorLocation = resolveCityAndComuna(company.address || '', config.defaultComunaEmisor, config.defaultCiudadEmisor);
-    const receptorLocation = resolveCityAndComuna(receptorDireccion, receptorComuna, receptorCiudad);
-
-    const nextFolio = getNextFolio(tipoDTE);
-    const dateStr = fechaEmisionDte || new Date().toISOString().split('T')[0];
-    const periodStr = dateStr.substring(0, 7);
-
-    const labelMap: Record<string, string> = {
-      '33': 'Factura Electrónica',
-      '34': 'Factura Exenta Electrónica',
-      '39': 'Boleta Electrónica',
-      '52': 'Guía de Despacho Electrónica',
-      '56': 'Nota de Débito Electrónica',
-      '61': 'Nota de Crédito Electrónica',
-      '110': 'Factura de Exportación Electrónica',
-      '111': 'Nota de Débito de Exportación',
-      '112': 'Nota de Crédito de Exportación',
+    if (!facturador) return;
+    if (!intentoRef.current) intentoRef.current = `${company.id}_${Date.now()}`;
+    const borrador: BorradorDte = {
+      idIntento: intentoRef.current, tipo: String(tipoDTE), fecha: fechaEmisionDte || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }),
+      emisor: { rut: company.rut || '', razonSocial: company.name || '' },
+      receptor: { rut: receptorRut, razonSocial: receptorRazonSocial, direccion: receptorDireccion, comuna: receptorComuna, ciudad: receptorCiudad },
+      items: items.map(i => ({ nombre: i.nombre, cantidad: i.cantidad, precio: i.precioUnitario, exento: i.esExento, descuentoPct: i.descuentoPct })),
+      formaPago: String(formaPago || ''),
+      ...(refFolio ? { referencia: { tipo: String(refTipoDoc), folio: String(refFolio), razon: String(refRazonText || '') } } : {}),
     };
-
-    const isSandbox = siiEnvironmentMode === 'SANDBOX';
-
-    const newDoc: DTEDocument = {
-      id: '',
-      tipoDTE,
-      tipoDTELabel: labelMap[tipoDTE] || 'Factura Electrónica',
-      folio: nextFolio,
-      fechaEmision: dateStr,
-      period: periodStr,
-      emisor: {
-        rut: company.rut,
-        razonSocial: company.name,
-        giro: company.giro || 'SERVICIOS GENERALES',
-        direccion: company.address || 'AV. PRINCIPAL 123',
-        comuna: emisorLocation.comuna,
-        ciudad: emisorLocation.ciudad, // GUARANTEED NON-EMPTY!
-        acteco: '702000',
-      },
-      receptor: {
-        rut: isExportDoc && !receptorRut ? '55.555.555-5' : receptorRut,
-        razonSocial: receptorRazonSocial,
-        giro: receptorGiro || (isExportDoc ? 'EXTRANJERO' : 'SERVICIOS INTEGRALES'),
-        direccion: receptorDireccion || (isExportDoc ? 'EXTRANJERO' : 'AV. COMERCIAL 456'),
-        comuna: receptorLocation.comuna || (isExportDoc ? 'EXTRANJERO' : 'SANTIAGO'),
-        ciudad: receptorLocation.ciudad || (isExportDoc ? 'EXTRANJERO' : 'SANTIAGO'), // GUARANTEED NON-EMPTY!
-        contacto: receptorContacto || '',
-        email: receptorEmail,
-      },
-      representanteLegal: {
-        rut: config.rutRepresentante,
-        nombre: config.nombreRepresentante,
-      },
-      exportData: isExportDoc ? {
-        moneda: exportMoneda,
-        tipoCambio: exportTipoCambio,
-        montoOtraMoneda: totalMonedaExtranjera,
-        clausulaVenta: exportClausula,
-        modalidadVenta: exportModalidad,
-        viaTransporte: exportViaTransp,
-        puertoEmbarque: exportPuertoEmbarque,
-        puertoDestino: exportPuertoDestino,
-        paisReceptor: exportPaisReceptor,
-        formaPagoExport: exportFormaPago,
-        bultos: exportBultos,
-        pesoNeto: exportPesoNeto,
-        pesoBruto: exportPesoBruto,
-      } : undefined,
-      items: [...items],
-      formaPago: isExportDoc ? exportFormaPago : formaPago,
-      montoNeto: subtotalNetoAfecto,
-      montoIva: (isExportDoc || tipoDTE === '34' || tipoDTE === '52') ? 0 : montoIva,
-      montoExento: subtotalExento,
-      montoTotal,
-      estadoSII: isSandbox ? 'Aceptado_SII' : 'Aceptado_SII',
-      trackIdSII: isSandbox
-        ? `SANDBOX-${Math.floor(100000 + Math.random() * 900000)}`
-        : `SII-${Math.floor(100000 + Math.random() * 900000)}`,
-      createdAt: new Date().toISOString(),
-      refFolioOrig: refFolio ? `${refTipoDoc} N° ${refFolio} (${refRazonText})` : undefined,
-    };
-
+    const errores = validarBorrador(borrador, facturador);
+    if (errores.length) { alert(errores.join('\n')); return; }
+    if (!window.confirm(`Se emitirá en el SII, con ${facturador.nombre}, un documento tipo ${tipoDTE} a ${receptorRazonSocial} por $${montoTotal.toLocaleString('es-CL')}.\n\nNo se puede deshacer. ¿Emitir?`)) return;
     try {
       setLoading(true);
-
-      // 1. Save DTE Document
-      const dteRef = await addDoc(collection(companyRef, 'dteDocuments'), newDoc);
-      newDoc.id = dteRef.id;
-
-      // 2. Generate Automatic Voucher (Contabilización Venta)
-      // Find accounts for Clientes, Ventas, and IVA Débito
-      const cuentaClientes = accounts.find(a => a.code.startsWith('1.1.02') || a.name.toLowerCase().includes('cliente')) ||
-        accounts.find(a => a.type === 'Activo') || { id: 'default', code: '1.1.02.001', name: 'Clientes por Cobrar' };
-
-      const cuentaVentas = accounts.find(a => a.code.startsWith('3.1.01') || a.name.toLowerCase().includes('venta') || a.type === 'Ingreso') ||
-        { id: 'default', code: '3.1.01.001', name: 'Ingresos por Ventas' };
-
-      const cuentaIvaDebito = accounts.find(a => a.code.startsWith('2.1.01') || a.name.toLowerCase().includes('iva') || a.name.toLowerCase().includes('débito')) ||
-        { id: 'default', code: '2.1.01.001', name: 'IVA Débito Fiscal 19%' };
-
-      // Generate Voucher Lines based on document type (Factura vs NC)
-      const isNotaCredito = tipoDTE === '61' || tipoDTE === '112';
-      const lines: VoucherLine[] = [];
-
-      if (!isNotaCredito) {
-        // Normal Sale (Factura/Boleta)
-        // Debe: Clientes por Cobrar (Total)
-        let clientDueDate: string | undefined = undefined;
-        if ('requiereVencimiento' in cuentaClientes && cuentaClientes.requiereVencimiento && dateStr) {
-          try {
-            const parts = dateStr.split('-');
-            if (parts.length === 3) {
-              const dt = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-              dt.setDate(dt.getDate() + 30);
-              clientDueDate = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-            }
-          } catch {}
-        }
-
-        lines.push({
-          accountId: cuentaClientes.id,
-          accountCode: cuentaClientes.code,
-          accountName: cuentaClientes.name,
-          debit: montoTotal,
-          credit: 0,
-          auxiliaryRut: receptorRut,
-          auxiliaryName: receptorRazonSocial,
-          documentRef: `${labelMap[tipoDTE]} N° ${nextFolio}`,
-          ...(clientDueDate ? { dueDate: clientDueDate } : {}),
-          gloss: `Venta ${labelMap[tipoDTE]} N° ${nextFolio} - ${receptorRazonSocial}`,
-        });
-
-        // Haber: Ingresos por Ventas (Neto + Exento)
-        const totalIngreso = subtotalNetoAfecto + subtotalExento;
-        if (totalIngreso > 0) {
-          lines.push({
-            accountId: cuentaVentas.id,
-            accountCode: cuentaVentas.code,
-            accountName: cuentaVentas.name,
-            debit: 0,
-            credit: totalIngreso,
-            auxiliaryRut: receptorRut,
-            auxiliaryName: receptorRazonSocial,
-            documentRef: `${labelMap[tipoDTE]} N° ${nextFolio}`,
-            gloss: `Venta ${labelMap[tipoDTE]} N° ${nextFolio} - ${receptorRazonSocial}`,
-          });
-        }
-
-        // Haber: IVA Débito Fiscal 19%
-        if (montoIva > 0) {
-          lines.push({
-            accountId: cuentaIvaDebito.id,
-            accountCode: cuentaIvaDebito.code,
-            accountName: cuentaIvaDebito.name,
-            debit: 0,
-            credit: montoIva,
-            auxiliaryRut: receptorRut,
-            auxiliaryName: receptorRazonSocial,
-            documentRef: `${labelMap[tipoDTE]} N° ${nextFolio}`,
-            gloss: `IVA Débito 19% ${labelMap[tipoDTE]} N° ${nextFolio}`,
-          });
-        }
-      } else {
-        // Nota de Crédito (Reversa venta)
-        // Debe: Ingresos por Ventas (Total Ingreso a Reversar)
-        const totalIngreso = subtotalNetoAfecto + subtotalExento;
-        if (totalIngreso > 0) {
-          lines.push({
-            accountId: cuentaVentas.id,
-            accountCode: cuentaVentas.code,
-            accountName: cuentaVentas.name,
-            debit: totalIngreso,
-            credit: 0,
-            auxiliaryRut: receptorRut,
-            auxiliaryName: receptorRazonSocial,
-            documentRef: `NC N° ${nextFolio}`,
-            gloss: `Anulación/Rebaja Venta NC N° ${nextFolio} - ${receptorRazonSocial}`,
-          });
-        }
-
-        // Debe: IVA Débito Fiscal (Reversa IVA)
-        if (montoIva > 0) {
-          lines.push({
-            accountId: cuentaIvaDebito.id,
-            accountCode: cuentaIvaDebito.code,
-            accountName: cuentaIvaDebito.name,
-            debit: montoIva,
-            credit: 0,
-            auxiliaryRut: receptorRut,
-            auxiliaryName: receptorRazonSocial,
-            documentRef: `NC N° ${nextFolio}`,
-            gloss: `Reversa IVA Débito NC N° ${nextFolio}`,
-          });
-        }
-
-        // Haber: Clientes por Cobrar (Reversa total por cobrar)
-        lines.push({
-          accountId: cuentaClientes.id,
-          accountCode: cuentaClientes.code,
-          accountName: cuentaClientes.name,
-          debit: 0,
-          credit: montoTotal,
-          auxiliaryRut: receptorRut,
-          auxiliaryName: receptorRazonSocial,
-          documentRef: `NC N° ${nextFolio}`,
-          gloss: `Abono/Reversa Cliente NC N° ${nextFolio} - ${receptorRazonSocial}`,
-        });
-      }
-
-      // El número lo asigna Finanzas con el contador único
-      const maxVoucherNum = vouchers.length > 0 ? Math.max(...vouchers.map(v => v.voucherNumber || 0)) : 0;
-      const sanitizedLines = sanitizeVoucherLines(lines, accounts);
-
-      const newVoucher: Voucher = {
-        id: '',
-        voucherNumber: 0,
-        date: dateStr,
-        period: periodStr,
-        type: isNotaCredito ? 'Traspaso' : 'Ingreso',
-        gloss: `Contabilización Automática DTE ${labelMap[tipoDTE]} N° ${nextFolio} - ${receptorRazonSocial}`,
-        lines: sanitizedLines,
-        totalDebit: montoTotal,
-        totalCredit: montoTotal,
-        status: 'Valido',
-        createdAt: new Date().toISOString(),
-      };
-
-      // Finanzas valida, numera y graba (servicios/finanzas.ts)
-      const { id: _sinId, voucherNumber: _sinNumero, ...comprobanteDte } = newVoucher;
-      const vRef = await registrarAsiento({ studyId, companyId: company.id, maxNumeroLocal: maxVoucherNum }, { comprobante: comprobanteDte });
-      const nextVoucherNum = vRef.voucherNumber;
-      newVoucher.id = vRef.id;
-      newVoucher.voucherNumber = nextVoucherNum;
-
-      // Update DTE with voucher ref
-      await updateDoc(doc(companyRef, 'dteDocuments', dteRef.id), {
-        voucherId: vRef.id,
-        voucherNumber: nextVoucherNum,
-      });
-
-      // 3. Register in RCV (Ventas) for F29 Automatic Calculation!
-      const rcvItem: RCVDocument = {
-        id: '',
-        tipoRegistro: 'Venta',
-        period: periodStr,
-        rutEmisor: company.rut || '', // En RCV Venta emisor es la empresa
-        razonSocialEmisor: company.name || '',
-        rutReceptor: isExportDoc && !receptorRut ? '55.555.555-5' : receptorRut,
-        razonSocialReceptor: receptorRazonSocial,
-        tipoDoc: tipoDTE,
-        tipoDocumento: tipoDTE,
-        nombreTipoDoc: labelMap[tipoDTE] || `DTE ${tipoDTE}`,
-        folio: String(nextFolio),
-        fechaEmision: dateStr,
-        montoNeto: isExportDoc ? 0 : subtotalNetoAfecto,
-        montoIva: isExportDoc ? 0 : montoIva,
-        montoExento: isExportDoc ? montoTotal : subtotalExento,
-        montoTotal,
-        estadoContabilizado: true,
-        voucherId: vRef.id,
-        origenDocumento: 'EMISION_DEMO' as const,
-      };
-
-      const safeRcvItem = Object.fromEntries(
-        Object.entries(rcvItem).filter(([_, v]) => v !== undefined)
-      );
-
-      await addDoc(collection(companyRef, 'rcvDocuments'), safeRcvItem);
-
+      const r = await emitirDocumento(facturador, borrador, true);
+      intentoRef.current = '';
+      alert(`Emitido: folio ${r.folio}. Se contabiliza al traerlo con el RCV o su XML.`);
       await onRefreshData();
-      await fetchDteDocuments();
-
-      setPreviewDoc({ ...newDoc, voucherNumber: nextVoucherNum });
-      setShowPreviewModal(true);
-
-      const modeTag = isSandbox ? ' [MODO PRUEBAS / SANDBOX SII]' : ' [PRODUCCIÓN SII EN VIVO]';
-      alert(
-        ` ¡DTE ${labelMap[tipoDTE]} N° ${nextFolio} Emitido y Contabilizado con Éxito!\n\n` +
-        `• Entorno: ${modeTag}\n` +
-        `• Voucher Contable: N° ${nextVoucherNum} generado en Libro Diario.\n` +
-        `• Registrado en RCV Ventas para cálculo F29.\n` +
-        `• Track ID SII: ${newDoc.trackIdSII}\n\n` +
-        (isSandbox
-          ? `Nota: Al estar en Modo Pruebas, no se consumió folio tributario ni se afectó el portal real del SII.`
-          : `El documento fue transmitido oficialmente a zeus.sii.cl.`)
-      );
-    } catch (err) {
-      console.error('Error al emitir DTE:', err);
-      alert('Ocurrió un error al procesar la emisión del DTE.');
-    } finally {
-      setLoading(false);
-    }
+    } catch (e: any) { alert(e?.message || String(e)); }
+    finally { setLoading(false); }
   };
 
   return (
     <div className="space-y-6">
       <div className="rounded-xl border border-amber-300 bg-amber-50 text-amber-900 px-4 py-3 text-sm">
-        <strong>Modo demostración.</strong> Este módulo simula la emisión: la firma y el timbre no son reales y los documentos
-        <strong> no tienen validez ante el SII</strong>. Para emitir facturas válidas use un facturador autorizado y cargue o digite
-        los documentos en el Registro de Compras y Ventas.
+        <strong>Sin facturador conectado.</strong> Desde aquí todavía no se emite: no se usa folio, no se envía nada al SII y no se contabiliza. Emite en
+        el facturador del SII (primera pestaña) y trae el documento con el RCV o su XML.
       </div>
       {/* HEADER & MODULE TOGGLE BANNER */}
       <div className="bg-slate-900 text-white rounded-2xl p-6 shadow-xl border border-slate-800 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-xl font-bold tracking-tight">Emisión Directa de DTEs (Facturador del SII)</h2>
+            <h2 className="text-xl font-bold tracking-tight">Facturación electrónica</h2>
             <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${isModuleEnabled ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'}`}>
               {isModuleEnabled ? '● MÓDULO HABILITADO' : '○ MÓDULO DESHABILITADO'}
             </span>
           </div>
           <p className="text-slate-300 text-xs mt-1 max-w-2xl">
-            Emisión directa de Facturas, Boletas y Notas de Crédito conectada al Facturador Gratuito del SII. Genera timbrado electrónico DTE y contabiliza las ventas en el Libro Diario y RCV en 1 solo clic.
+            Prepara el documento. Lo emitirá el facturador autorizado que se conecte; la contabilidad sigue saliendo del RCV.
           </p>
         </div>
 
@@ -781,53 +455,6 @@ export default function EmisionDteView({
                 <b>La emisión directa desde Gest_OK todavía no está conectada al SII.</b> Esta pantalla sirve solo para preparar y ver el documento: no envía nada al SII, no usa folios reales, no crea comprobante ni registro en el RCV.
                 Para emitir, usa el facturador del SII (pestaña <b>"Factura en el facturador gratuito del SII"</b>) y luego trae el documento con el RCV o su XML.
               </div>
-              {/* ENTORNO DE EJECUCIÓN (SANDBOX VS PRODUCCIÓN) */}
-              <div className="p-4 bg-slate-900 text-white rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-md">
-                <div className="flex items-center gap-3">
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-lg ${siiEnvironmentMode === 'SANDBOX' ? 'bg-amber-500 text-slate-950' : 'bg-emerald-500 text-slate-950'}`}>
-                    {siiEnvironmentMode === 'SANDBOX' ? '' : ''}
-                  </div>
-                  <div>
-                    <h4 className="font-bold text-sm flex items-center gap-2">
-                      <span>Modo de Emisión: {siiEnvironmentMode === 'SANDBOX' ? 'PRUEBAS / CERTIFICACIÓN (Sandbox)' : 'PRODUCCIÓN (no conectada al SII)'}</span>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${siiEnvironmentMode === 'SANDBOX' ? 'bg-amber-400/20 text-amber-300 border border-amber-400/30' : 'bg-emerald-400/20 text-emerald-300 border border-emerald-400/30'}`}>
-                        {siiEnvironmentMode === 'SANDBOX' ? 'Sin Folios Reales' : 'Sin conexión al SII'}
-                      </span>
-                    </h4>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      {siiEnvironmentMode === 'SANDBOX'
-                        ? 'Permite emitir, timbrar y probar la contabilización automática sin consumir folios del SII ni afectar el RCV real.'
-                        : 'La transmisión al SII aún no existe: no se emite nada desde aquí.'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 bg-slate-800 p-1.5 rounded-xl border border-slate-700">
-                  <button
-                    type="button"
-                    onClick={() => handleSetEnvironmentMode('SANDBOX')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      siiEnvironmentMode === 'SANDBOX'
-                        ? 'bg-amber-500 text-slate-950 shadow-xs'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                     Modo Pruebas
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSetEnvironmentMode('PRODUCTION')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      siiEnvironmentMode === 'PRODUCTION'
-                        ? 'bg-emerald-500 text-slate-950 shadow-xs'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                     Modo Producción
-                  </button>
-                </div>
-              </div>
-
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 {/* FORMULARIO EMISOR & RECEPTOR & ITEMS */}
                 <div className="lg:col-span-2 space-y-6">
@@ -1376,9 +1003,6 @@ export default function EmisionDteView({
                       <h3 className="text-sm font-bold uppercase tracking-wider text-slate-300">
                         Resumen de Emisión DTE
                       </h3>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${siiEnvironmentMode === 'SANDBOX' ? 'bg-amber-400 text-slate-950 font-extrabold' : 'bg-emerald-400 text-slate-950 font-extrabold'}`}>
-                        {siiEnvironmentMode === 'SANDBOX' ? 'SANDBOX' : 'EN VIVO'}
-                      </span>
                     </div>
 
                     <div className="space-y-2 text-xs">
@@ -1442,7 +1066,7 @@ export default function EmisionDteView({
 
                     <button
                       type="button"
-                      disabled={!EMISION_DIRECTA_CONECTADA || loading || montoTotal <= 0 || !receptorRut}
+                      disabled={!facturador || loading || montoTotal <= 0 || !receptorRut}
                       onClick={handleEmitirDTE}
                       className="w-full bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-700 text-slate-950 font-black py-3 rounded-xl transition-all shadow-lg text-sm flex items-center justify-center gap-2 cursor-pointer"
                     >
@@ -1450,7 +1074,7 @@ export default function EmisionDteView({
                         <span>Procesando Firma y Transmisión...</span>
                       ) : (
                         <>
-                          <span>{EMISION_DIRECTA_CONECTADA ? ' Emitir DTE y Contabilizar' : 'Emisión directa no disponible'}</span>
+                          <span>{facturador ? `Emitir con ${facturador.nombre}` : 'Sin facturador conectado'}</span>
                         </>
                       )}
                     </button>

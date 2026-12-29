@@ -2270,6 +2270,18 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Agentes nuevos: se leen los registros guardados con los nombres anteriores', idAgente('tesoreria') === 'cuadrador' && idAgente('revisor') === 'guardian' && idAgente(undefined) === 'guardian' && idAgente('fiscal') === 'fiscal');
     ok('Sin testimonios inventados', !/DEFAULT_INITIAL_TESTIMONIALS|handleSeedDefaults/.test(readFileSync('src/components/TestimonialManager.tsx', 'utf8')));
   }
+  { // Facturador externo
+    const F = await import('../src/facturador/contrato');
+    const b: any = { idIntento: '1', tipo: '33', fecha: '2026-12-29', emisor: { rut: '1-9', razonSocial: 'E' }, receptor: { rut: '2-7', razonSocial: 'R' }, items: [{ nombre: 'x', cantidad: 1, precio: 10 }] };
+    let llamadas = 0; const f = (r: any): any => ({ id: 'f', nombre: 'Prueba', tiposQueEmite: ['33', '61'], emitir: async () => { llamadas++; return r; }, estado: async () => ({ estado: 'ENVIADO' }) });
+    const falla = async (p: Promise<any>) => { try { await p; return ''; } catch (e: any) { return e.message as string; } };
+    const bien = f({ folio: 5, xml: '<DTE/>', estado: 'ENVIADO' });
+    ok('Facturador: sin conexión, sin confirmación o con datos incompletos no se emite', F.FACTURADORES.length === 0 && /no tiene un facturador/.test(await falla(F.emitirDocumento(null, b, true))) && /confirmación/.test(await falla(F.emitirDocumento(bien, b, false)))
+      && /documento que modifica/.test(await falla(F.emitirDocumento(bien, { ...b, tipo: '61' }, true))) && llamadas === 0);
+    ok('Facturador: solo vale con folio y XML', (await F.emitirDocumento(bien, b, true)).folio === 5 && /no entregó folio y XML/.test(await falla(F.emitirDocumento(f({ folio: 0, xml: '' }), b, true))));
+    const v = readFileSync('src/components/EmisionDteView.tsx', 'utf8');
+    ok('Facturación: ya no hay emisión simulada ni aceptaciones inventadas', !/Aceptado_SII'|SANDBOX-\$|transmitido oficialmente|EMISION_DEMO/.test(v));
+  }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

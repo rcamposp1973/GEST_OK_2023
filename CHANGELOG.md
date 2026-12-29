@@ -559,6 +559,18 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.94.0 — 29/12/2026 · Gestión comercial se une a Ventas y Compras
+
+- Se retiró Gestión comercial: contabilizaba cotizaciones y órdenes como si fueran facturas. Sus registros, si los hubiera, no se borran.
+- Ventas: cotización con número, vigencia e impresión propios. No contabiliza; cuando el cliente acepta, pasa a orden de venta.
+- La entrega baja el stock y registra el costo de venta al costo promedio; la recepción sube el stock y recalcula ese costo. Al anular, todo vuelve a como estaba.
+- Comprobante, stock y orden se graban juntos: si algo no cumple, no se graba nada. Si otra persona cambió la orden, avisa.
+- Bodega, control de stock insuficiente, aviso de stock mínimo, centro de costo e ítem por línea en Ventas y Compras.
+- Kardex: el costo que ya registró una entrega, y los traspasos entre bodegas, no se centralizan otra vez. Usa las cuentas de Parámetros RCV. Un ingreso manual recalcula el costo promedio en vez de reemplazarlo.
+- Las facturas entran por el RCV. Las empresas sin Ventas o Compras las registran directo, como siempre.
+
+---
+
 ## 1.93.1 — 29/12/2026 · Portal del cliente con el mismo cálculo
 
 - Portal del cliente (balance, saldos por cobrar y pagar, cuenta corriente, vencimientos y vitrina): después de una apertura de año los saldos se sumaban dos veces. Ahora parten desde la apertura.

@@ -4,7 +4,7 @@ import { formatearRut } from './rutFormato';
 
 const esc = (s: any) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const clp = (n: number) => '$' + Math.round(n || 0).toLocaleString('es-CL');
-const fecha = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(8, 10) + '-' + d.slice(5, 7) + '-' + d.slice(0, 4) : d || '');
+const fecha = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : d || '');
 
 /** HTML de la Orden de Compra en formato estándar (empresa, proveedor, líneas, totales, condiciones y firmas). */
 export function htmlOrdenCompra(oc: PurchaseOrder, company: Company, cfg: PurchasesConfig, _accounts?: ChartOfAccount[]): string {

@@ -15,6 +15,8 @@ export interface LineaVendida {
   quantity: number;
   unitCostNeto: number;
   type: 'PRODUCT' | 'SERVICE';
+  costCenter?: string;
+  expenseItem?: string;
 }
 
 export interface CuentasInventario {
@@ -49,7 +51,7 @@ export function lineasCostoVentas(
   accounts: Pick<ChartOfAccount, 'id' | 'code' | 'name'>[],
   referencia: string,
 ): VoucherLine[] {
-  const grupos = new Map<string, { costo: string; existencias: string; monto: number }>();
+  const grupos = new Map<string, { costo: string; existencias: string; costCenter?: string; expenseItem?: string; monto: number }>();
   for (const l of lineas) {
     if (l.type !== 'PRODUCT') continue;
     const monto = Math.round((Number(l.quantity) || 0) * (Number(l.unitCostNeto) || 0));
@@ -59,8 +61,8 @@ export function lineasCostoVentas(
     const existencias = p?.inventoryAssetAccountId || params?.inventarioAccountId;
     if (!costo || !accounts.some(a => a.id === costo)) faltaCuenta(`COSTO DE VENTAS (producto ${p?.name || l.productName || l.productId})`);
     if (!existencias || !accounts.some(a => a.id === existencias)) faltaCuenta(`EXISTENCIAS (producto ${p?.name || l.productName || l.productId})`);
-    const k = `${costo}|${existencias}`;
-    const g = grupos.get(k) || { costo: costo!, existencias: existencias!, monto: 0 };
+    const k = `${costo}|${existencias}|${l.costCenter || ''}|${l.expenseItem || ''}`;
+    const g = grupos.get(k) || { costo: costo!, existencias: existencias!, costCenter: l.costCenter, expenseItem: l.expenseItem, monto: 0 };
     g.monto += monto;
     grupos.set(k, g);
   }
@@ -70,7 +72,7 @@ export function lineasCostoVentas(
     const ac = accounts.find(a => a.id === g.costo)!;
     const ae = accounts.find(a => a.id === g.existencias)!;
     i++;
-    out.push({ id: `cv-d${i}`, accountId: ac.id, accountCode: ac.code, accountName: ac.name, debit: g.monto, credit: 0, gloss: `Costo de ventas (PMP) ${referencia}` } as VoucherLine);
+    out.push({ id: `cv-d${i}`, accountId: ac.id, accountCode: ac.code, accountName: ac.name, debit: g.monto, credit: 0, gloss: `Costo de ventas (PMP) ${referencia}`, ...(g.costCenter ? { costCenter: g.costCenter } : {}), ...(g.expenseItem ? { expenseItem: g.expenseItem } : {}) } as VoucherLine);
     out.push({ id: `cv-c${i}`, accountId: ae.id, accountCode: ae.code, accountName: ae.name, debit: 0, credit: g.monto, gloss: `Salida de existencias ${referencia}` } as VoucherLine);
   }
   return out;

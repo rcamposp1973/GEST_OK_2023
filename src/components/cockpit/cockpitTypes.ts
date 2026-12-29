@@ -283,15 +283,6 @@ const CATALOGO_COMPLETO: CockpitModuleItem[] = [
     description: 'Control de viáticos, fondos por rendir y compras menores con centralización contable'
   },
   {
-    id: 'operativaComercial',
-    label: 'Gestión Comercial',
-    shortLabel: 'Comercial',
-    category: 'OPERACIONES',
-    icon: ShoppingCart,
-    colorScheme: 'emerald',
-    description: 'Cotizaciones, órdenes de venta y notas de pedido'
-  },
-  {
     id: 'compras',
     label: 'Compras · Órdenes de Compra',
     shortLabel: 'Compras',
@@ -308,7 +299,7 @@ const CATALOGO_COMPLETO: CockpitModuleItem[] = [
     category: 'OPERACIONES',
     icon: ShoppingCart,
     colorScheme: 'cyan',
-    description: 'Órdenes de venta, entrega y factura por emitir',
+    description: 'Cotizaciones, órdenes de venta, entrega y factura por emitir',
     requiere: 'ventas'
   },
   {

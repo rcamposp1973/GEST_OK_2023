@@ -874,8 +874,6 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     { id: 'e', name: 'E', type: 'SERVICE', currentStock: 0, minStock: 3 },
   ] as any);
   ok('Aviso de compra: productos en o bajo el mínimo, el más urgente primero', bajos.length === 2 && bajos[0].id === 'a' && bajos[1].id === 'b');
-  const vista = readFileSync('src/components/OperativaComercialView.tsx', 'utf8');
-  ok('Operativa comercial: ninguna cuenta "por si acaso" (accounts[0]) en los asientos', !/\|\|\s*accounts\[0\]/.test(vista));
 }
 { // Proyectos: rentabilidad por proyecto / centro de costo con datos reales
   const R = await import('../src/utils/rentabilidad');
@@ -2365,6 +2363,33 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const b27 = O.balanceALaFecha(vs, ac, '2027-01-31'), b26 = O.balanceALaFecha(vs, ac, '2026-12-31');
     ok('Portal del cliente: con la apertura 2027 los saldos no se duplican', b27.totalActivo === 800 && b27.diferencia === 0 && O.saldosPorContraparte('cobrar', vs, ac, '2027-01-31').total === 800 && O.documentosAbiertos(vs, ac, '2027-01-31').length === 1);
     ok('Portal del cliente: el año cerrado sigue mostrando su resultado', b26.resultadoEjercicio === 800 && b26.totalActivo === 800 && b26.diferencia === 0 && O.resultadosAFecha(vs, ac, '2026-12-31').resultado === 800);
+  }
+  { // Ventas y Compras: stock y costo con la entrega y la recepción
+    const S = await import('../src/utils/stockOrdenes'), VT = await import('../src/utils/ventas'), CV = await import('../src/utils/costoVentas'), OI = await import('../src/utils/ordenVentaImpresion');
+    const prod = (x: any = {}) => ({ id: 'p', code: 'P1', name: 'Audífono', type: 'PRODUCT', unitOfMeasure: 'UN', currentStock: 10, purchaseCost: 1000, minStock: 3, stocksByWarehouse: { a: 6, b: 4 }, allowNegativeStock: false, costOfGoodsAccountId: 'cv', inventoryAssetAccountId: 'ex', ...x });
+    const base = { companyId: 'c', fecha: '2027-01-10', documento: 'OV-1-E1', rut: '1-9', nombre: 'Cliente', ahora: 'x', bodega: { id: 'a', name: 'Central' } };
+    const ent = S.planStock({ ...base, sentido: 'OUT', tipoDocumento: 'ENTREGA', productos: [prod()] as any, items: [{ lineId: 'l1', productId: 'p', cantidad: 4 }, { lineId: 'l2', productId: 'p', cantidad: 2 }, { lineId: 'l3', cantidad: 5 }] });
+    ok('Entrega: baja el stock de la bodega y el total, al costo promedio; las líneas libres no mueven stock', !ent.errores.length && ent.movimientos.length === 2 && ent.cambios[0].campos.currentStock === 4 && ent.cambios[0].campos.stocksByWarehouse!.a === 0 && ent.cambios[0].campos.stocksByWarehouse!.b === 4 && ent.movimientos[1].previousStock === 6 && ent.costoPorLinea.l1 === 1000 && ent.cambios[0].campos.purchaseCost === 1000);
+    ok('Entrega: no deja sacar más de lo que hay en la bodega', /Audífono: hay 6 UN en Central y se necesitan 7/.test(S.planStock({ ...base, sentido: 'OUT', tipoDocumento: 'ENTREGA', productos: [prod()] as any, items: [{ lineId: 'l', productId: 'p', cantidad: 7 }] }).errores[0]));
+    ok('Entrega: avisa el stock mínimo y el producto sin costo', S.planStock({ ...base, bodega: undefined, sentido: 'OUT', tipoDocumento: 'ENTREGA', productos: [prod({ stocksByWarehouse: undefined, purchaseCost: 0 })] as any, items: [{ lineId: 'l', productId: 'p', cantidad: 8 }] }).avisos.length === 1 && S.planStock({ ...base, sentido: 'OUT', tipoDocumento: 'ENTREGA', productos: [prod({ purchaseCost: 0 })] as any, items: [{ lineId: 'l', productId: 'p', cantidad: 1 }] }).sinCosto[0] === 'Audífono');
+    const rec = S.planStock({ ...base, sentido: 'IN', tipoDocumento: 'RECEPCION', productos: [prod()] as any, items: [{ lineId: 'l', productId: 'p', cantidad: 10, costo: 2000 }] });
+    const tras = { ...prod(), ...rec.cambios[0].campos };
+    const anu = S.planStock({ ...base, anulacion: true, sentido: 'OUT', tipoDocumento: 'RECEPCION', productos: [tras] as any, items: [{ lineId: 'l', productId: 'p', cantidad: 10, costo: 2000 }] });
+    ok('Recepción: sube el stock y recalcula el costo promedio; al anularla vuelve todo a como estaba', tras.currentStock === 20 && tras.purchaseCost === 1500 && tras.stocksByWarehouse!.a === 16 && anu.cambios[0].campos.currentStock === 10 && anu.cambios[0].campos.purchaseCost === 1000 && anu.cambios[0].campos.stocksByWarehouse!.a === 6);
+    const dev = S.planStock({ ...base, anulacion: true, sentido: 'IN', tipoDocumento: 'ENTREGA', productos: [{ ...prod(), ...ent.cambios[0].campos }] as any, items: [{ lineId: 'l1', productId: 'p', cantidad: 4, costo: 1000 }, { lineId: 'l2', productId: 'p', cantidad: 2, costo: 1000 }] });
+    ok('Anular una entrega devuelve la mercadería a su bodega y a su costo', dev.cambios[0].campos.currentStock === 10 && dev.cambios[0].campos.stocksByWarehouse!.a === 6 && dev.cambios[0].campos.purchaseCost === 1000 && dev.movimientos.every(m => m.movementReason === 'DEVOLUCION'));
+    const ctas: any[] = ['cv', 'ex'].map(id => ({ id, code: id, name: id }));
+    const costo = CV.lineasCostoVentas([{ productId: 'p', quantity: 4, unitCostNeto: 1000, type: 'PRODUCT', costCenter: 'CC1' }, { productId: 'p', quantity: 2, unitCostNeto: 1000, type: 'PRODUCT' }], [prod()] as any, null, ctas, 'OV-1-E1');
+    ok('Entrega: el costo de venta va por centro de costo y cuadra', costo.length === 4 && costo[0].costCenter === 'CC1' && costo.reduce((t, l) => t + l.debit - l.credit, 0) === 0 && costo.reduce((t, l) => t + l.debit, 0) === 6000);
+    const ov: any = { number: 0, quoteNumber: 7, customerName: 'Cliente', customerRut: '1-9', date: '2027-01-02', validUntil: '2027-01-31', status: 'COTIZACION', approvals: [], lines: [{ id: '1', code: '', name: 'Servicio', unit: 'UN', quantity: 1, unitPriceNeto: 100, contabilizaEnEntrega: true, deliveredQty: 0, costCenter: 'CC1', accountId: 'v' }, { id: '2', code: '', name: 'Otro', unit: 'UN', quantity: 1, unitPriceNeto: 50, contabilizaEnEntrega: true, deliveredQty: 0, costCenter: 'CC2', accountId: 'v' }] };
+    const h = OI.htmlOrdenVenta(ov, { name: 'E', rut: '1-9' } as any, {} as any);
+    ok('Cotización: tiene su propio número y se imprime como cotización con su vigencia', VT.referenciaDe(ov) === 'COT-7' && VT.referenciaDe({ ...ov, number: 3 }) === 'OV-3' && /COTIZACIÓN/.test(h) && /31\/01\/2027/.test(h) && !/ORDEN DE VENTA/.test(h));
+    const as = VT.armarAsientoEntrega({ ...ov, number: 3 }, [{ lineId: '1', quantity: 1, amountNeto: 100 }, { lineId: '2', quantity: 1, amountNeto: 50 }], l => l.accountId, 'fxe');
+    ok('Entrega: el ingreso se separa por centro de costo', as.lines.length === 3 && as.lines[1].costCenter === 'CC1' && as.lines.reduce((t, l) => t + l.debit - l.credit, 0) === 0);
+    const mv = (x: any) => ({ type: 'OUT', date: '2027-01-05', movementReason: 'VENTA', totalCost: 1, ...x });
+    ok('Kardex: el costo ya contabilizado con la entrega y los traspasos entre bodegas no se centralizan otra vez', S.salidasSinComprobante([mv({}), mv({ voucherId: 'v' }), mv({ movementReason: 'TRASPASO_BODEGA' }), mv({ date: '2027-02-01' })] as any, '2027-01').length === 1);
+    const vv = readFileSync('src/components/VentasView.tsx', 'utf8'), cc = readFileSync('src/components/ComprasView.tsx', 'utf8'), dd = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
+    ok('Ventas y Compras graban comprobante, stock y orden juntos; Gestión comercial ya no existe', [vv, cc].every(x => (x.match(/moverOrden</g) || []).length === 2 && !/onCreateVoucher/.test(x)) && !/operativaComercial|commercialDocuments/i.test(dd));
   }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');

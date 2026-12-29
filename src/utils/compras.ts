@@ -114,6 +114,8 @@ export interface BorradorLineaAsiento {
   credit: number;
   gloss: string;
   conAuxiliar?: boolean;
+  costCenter?: string;
+  expenseItem?: string;
 }
 
 /** Asiento de una recepción: Debe cuentas de gasto/inventario, Haber Facturas por Recibir (solo neto; el IVA llega con la factura). */
@@ -123,7 +125,8 @@ export function armarAsientoRecepcion(
   cuentaPorLinea: (l: PurchaseOrderLine) => string | undefined,
   cuentaFxr: string
 ): { lines: BorradorLineaAsiento[]; total: number; sinCuenta: string[] } {
-  const porCuenta = new Map<string, number>();
+  // Se agrupa por cuenta, centro de costo e ítem
+  const porCuenta = new Map<string, { accountId: string; costCenter?: string; expenseItem?: string; monto: number }>();
   const sinCuenta: string[] = [];
   let total = 0;
   for (const rl of lineas) {
@@ -131,12 +134,14 @@ export function armarAsientoRecepcion(
     if (!l || !rl.amountNeto) continue;
     const cta = cuentaPorLinea(l);
     if (!cta) { sinCuenta.push(l.name); continue; }
-    porCuenta.set(cta, (porCuenta.get(cta) || 0) + rl.amountNeto);
+    const k = `${cta}|${l.costCenter || ''}|${l.expenseItem || ''}`;
+    const g = porCuenta.get(k) || { accountId: cta, ...(l.costCenter ? { costCenter: l.costCenter } : {}), ...(l.expenseItem ? { expenseItem: l.expenseItem } : {}), monto: 0 };
+    g.monto += rl.amountNeto; porCuenta.set(k, g);
     total += rl.amountNeto;
   }
   const ref = referenciaOC(oc.number);
   const out: BorradorLineaAsiento[] = [];
-  porCuenta.forEach((monto, accountId) => out.push({ accountId, debit: monto, credit: 0, gloss: `Recepción ${ref} - ${oc.supplierName}` }));
+  porCuenta.forEach(({ monto, ...cta }) => out.push({ ...cta, debit: monto, credit: 0, gloss: `Recepción ${ref} - ${oc.supplierName}` }));
   if (total > 0) out.push({ accountId: cuentaFxr, debit: 0, credit: total, gloss: `Factura por recibir ${ref} - ${oc.supplierName}`, conAuxiliar: true });
   return { lines: out, total, sinCuenta };
 }

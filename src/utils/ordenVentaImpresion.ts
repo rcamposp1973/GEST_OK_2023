@@ -1,13 +1,14 @@
 import type { ChartOfAccount, Company, SalesOrder, SalesConfig } from '../types';
-import { calcularTotales, importeLinea, referenciaOV } from './ventas';
+import { calcularTotales, importeLinea, referenciaDe } from './ventas';
 import { formatearRut } from './rutFormato';
 
 const esc = (s: any) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const clp = (n: number) => '$' + Math.round(n || 0).toLocaleString('es-CL');
-const fecha = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(8, 10) + '-' + d.slice(5, 7) + '-' + d.slice(0, 4) : d || '');
+const fecha = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : d || '');
 
 /** HTML de la Orden de Compra en formato estándar (empresa, proveedor, líneas, totales, condiciones y firmas). */
 export function htmlOrdenVenta(oc: SalesOrder, company: Company, cfg: SalesConfig, _accounts?: ChartOfAccount[]): string {
+  const cotizacion = !oc.number;
   const t = calcularTotales(oc.lines);
   const filas = oc.lines.map((l, i) => `
     <tr>
@@ -16,7 +17,7 @@ export function htmlOrdenVenta(oc: SalesOrder, company: Company, cfg: SalesConfi
     </tr>`).join('');
   const aprob = (oc.approvals || []).filter(a => a.decision === 'APROBADA')
     .map(a => `<div class="ap">Aprobada nivel ${a.level}: ${esc(a.by)} · ${esc(a.at.slice(0, 10))}</div>`).join('');
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(referenciaOV(oc.number))}</title>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(referenciaDe(oc))}</title>
 <style>
   @page { size: A4; margin: 14mm; }
   * { box-sizing: border-box; }
@@ -47,7 +48,7 @@ export function htmlOrdenVenta(oc: SalesOrder, company: Company, cfg: SalesConfi
       ${company.giro ? `<div>${esc(company.giro)}</div>` : ''}
       <div>${esc([company.address, company.comuna].filter(Boolean).join(', '))}</div>
       <div>${esc([company.email, company.phone].filter(Boolean).join(' · '))}</div></div>
-    <div class="box"><div class="t">ORDEN DE VENTA</div><div class="n">N° ${esc(oc.number)}</div><div style="margin-top:4px">Fecha: ${esc(fecha(oc.date))}</div></div>
+    <div class="box"><div class="t">${cotizacion ? 'COTIZACIÓN' : 'ORDEN DE VENTA'}</div><div class="n">N° ${esc(cotizacion ? oc.quoteNumber : oc.number)}</div><div style="margin-top:4px">Fecha: ${esc(fecha(oc.date))}</div>${cotizacion && oc.validUntil ? `<div>Válida hasta: ${esc(fecha(oc.validUntil))}</div>` : ''}</div>
   </div>
   <div class="grid">
     <div class="card"><h4>Cliente</h4><div><b>${esc(oc.customerName)}</b></div><div>RUT ${esc(formatearRut(oc.customerRut))}</div>
@@ -70,7 +71,7 @@ export function htmlOrdenVenta(oc: SalesOrder, company: Company, cfg: SalesConfi
     <div class="firma">Aprobado<br>${aprob || '&nbsp;'}</div>
     <div class="firma">Aceptación cliente</div>
   </div>
-  <div class="pie">Documento interno de pedido: no es un documento tributario. La factura se emite por separado y hará referencia a esta orden de venta N° ${esc(oc.number)}.${cfg.footerNotes ? '\n' + esc(cfg.footerNotes) : ''}</div>
+  <div class="pie">${cotizacion ? 'Cotización: no es un documento tributario ni obliga a la compra.' : `Documento interno de pedido: no es un documento tributario. La factura se emite por separado y hará referencia a esta orden de venta N° ${esc(oc.number)}.`}${cfg.footerNotes ? '\n' + esc(cfg.footerNotes) : ''}</div>
 </body></html>`;
 }
 

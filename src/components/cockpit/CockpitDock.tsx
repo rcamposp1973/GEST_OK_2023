@@ -30,7 +30,6 @@ const DEFAULT_DOCK_MODULE_IDS = [
   'estadoResultados',
   'conciliacionBancaria',
   'rcv',
-  'operativaComercial',
   'formulario29',
   'liquidaciones',
   'accounts'

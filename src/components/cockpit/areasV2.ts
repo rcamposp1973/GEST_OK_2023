@@ -9,7 +9,7 @@ export const AREAS: { cat: AreaV2; titulo: string; desc: string; icon: any; tono
   { cat: 'FINANZAS', titulo: 'Finanzas', desc: 'Plan de cuentas, comprobantes, libros, cierres y estados financieros', icon: Landmark, tono: '#4f46e5',
     modulos: ['vouchers', 'libroDiario', 'libroMayor', 'buscadorComprobantes', 'centralizaciones', 'balance8', 'balanceIFRS', 'estadoResultados', 'analisisCuentas', 'analisisAuxiliares', 'cierreAnio', 'accounts', 'periods', 'tablasAnalisis', 'auditorEstadosFinancieros', 'agente', 'calculator'] },
   { cat: 'COMERCIAL', titulo: 'Comercial', desc: 'Compras, ventas, RCV, facturación electrónica y folios', icon: Store, tono: '#059669',
-    modulos: ['rcv', 'rcvParams', 'emisionDte', 'controlFolios', 'ventas', 'compras', 'operativaComercial', 'productsServices'] },
+    modulos: ['rcv', 'rcvParams', 'emisionDte', 'controlFolios', 'ventas', 'compras', 'productsServices'] },
   { cat: 'PERSONAS', titulo: 'Personas', desc: 'Trabajadores, remuneraciones, cuenta del personal y rendiciones', icon: Users, tono: '#2563eb',
     modulos: ['employees', 'liquidaciones', 'cuentaPersonal', 'rendicionGastos'] },
   { cat: 'PPE', titulo: 'Propiedad, planta y equipos', desc: 'Bienes, depreciación financiera y tributaria', icon: Building2, tono: '#7c3aed',

@@ -1,3 +1,4 @@
+import { salidasSinComprobante } from '../utils/stockOrdenes';
 import { faltaCuenta } from '../utils/voucherValidation';
 import { formatearRut } from '../utils/rutFormato';
 import React, { useState, useMemo } from 'react';
@@ -442,8 +443,7 @@ export const StockKardexView: React.FC<StockKardexViewProps> = ({
 
   // Consumos / Salidas del período actual para costo de ventas
   const currentPeriodExitsCost = useMemo(() => {
-    return movements
-      .filter(m => (m.type === 'OUT' || m.movementReason === 'MERMA' || m.movementReason === 'CONSUMO_INTERNO') && m.date.startsWith(periodStr))
+    return salidasSinComprobante(movements, periodStr)
       .reduce((sum, m) => sum + (m.totalCost || 0), 0);
   }, [movements, periodStr]);
 
@@ -460,7 +460,7 @@ export const StockKardexView: React.FC<StockKardexViewProps> = ({
 
   const handleCentralizeInventoryCost = async () => {
     if (currentPeriodExitsCost <= 0) {
-      alert(`No hay consumos o salidas valorizadas en el período ${periodStr} para centralizar.`);
+      alert(`No hay salidas de ${periodStr} por contabilizar. Las entregas de Ventas ya registran su costo.`);
       return;
     }
     if (!onCentralizeVoucher) {
@@ -482,19 +482,9 @@ export const StockKardexView: React.FC<StockKardexViewProps> = ({
 
     try {
       setIsCentralizing(true);
-      const accCosto = accounts.find(a => 
-        a.id === masterParams?.costoVentasAccountId ||
-        a.code.replace(/\./g, '').startsWith('5101') ||
-        a.name.toLowerCase().includes('costo de venta') ||
-        a.name.toLowerCase().includes('costo de mercaderias')
-      ) || faltaCuenta('COSTO DE VENTAS');
-
-      const accExistencias = accounts.find(a => 
-        a.id === masterParams?.inventarioAccountId ||
-        a.code.replace(/\./g, '').startsWith('1106') ||
-        a.name.toLowerCase().includes('mercaderia') ||
-        a.name.toLowerCase().includes('existencia')
-      ) || faltaCuenta('EXISTENCIAS Y MERCADERIAS EN BODEGA');
+      // Las cuentas son las de Parámetros RCV: el sistema no las busca por nombre
+      const accCosto = accounts.find(a => a.id === masterParams?.costoVentasAccountId) || faltaCuenta('COSTO DE VENTAS (Parámetros RCV)');
+      const accExistencias = accounts.find(a => a.id === masterParams?.inventarioAccountId) || faltaCuenta('EXISTENCIAS (Parámetros RCV)');
 
       const voucher = {
         companyId,

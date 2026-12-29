@@ -63,7 +63,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     { type: 'NAV', key: 'FLUJO_CAJA', title: 'Flujo de Caja Real', subtitle: 'Proyección y control de ingresos y egresos de caja', icon: TrendingUp },
 
     // OPERACIONES
-    { type: 'NAV', key: 'OPERATIVA_COMERCIAL', title: 'Gestión Comercial (Compras & Ventas)', subtitle: 'Emisión de notas de venta, órdenes de compra y facturación', icon: ShoppingCart },
+    { type: 'NAV', key: 'VENTAS', title: 'Ventas', subtitle: 'Cotizaciones, órdenes de venta y entregas (si la empresa lo tiene activo)', icon: ShoppingCart },
+    { type: 'NAV', key: 'COMPRAS', title: 'Compras', subtitle: 'Órdenes de compra y recepciones (si la empresa lo tiene activo)', icon: ShoppingCart },
     { type: 'NAV', key: 'EMISION_DTE', title: 'Emisión Directa DTE SII', subtitle: 'Facturador electrónico directo conectado con el SII', icon: FileSpreadsheet },
     { type: 'NAV', key: 'STOCK_KARDEX', title: 'Control de Stock & Kardex', subtitle: 'Movimientos de inventario valorizado por método PMP', icon: Package },
     { type: 'NAV', key: 'WAREHOUSES', title: 'Bodegas y Almacenes', subtitle: 'Gestión multi-bodega y control de existencias', icon: WarehouseIcon },

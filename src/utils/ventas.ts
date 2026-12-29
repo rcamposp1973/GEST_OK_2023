@@ -16,6 +16,7 @@ export const CONFIG_VENTAS_INICIAL: SalesConfig = {
 };
 
 export const ESTADOS_OV: Record<SalesOrderStatus, { label: string; tono: string }> = {
+  COTIZACION: { label: 'Cotización', tono: 'bg-violet-100 text-violet-800' },
   BORRADOR: { label: 'Borrador', tono: 'bg-slate-100 text-slate-700' },
   PENDIENTE_N1: { label: 'Esperando aprobación nivel 1', tono: 'bg-amber-100 text-amber-800' },
   PENDIENTE_N2: { label: 'Esperando aprobación nivel 2', tono: 'bg-orange-100 text-orange-800' },
@@ -108,12 +109,17 @@ export function referenciaOV(numero: number): string {
   return `OV-${numero}`;
 }
 
+/** Cómo se nombra la orden: mientras es cotización, por su número de cotización. */
+export const referenciaDe = (o: Pick<SalesOrder, 'number' | 'quoteNumber'>): string => (o.number ? referenciaOV(o.number) : `COT-${o.quoteNumber || ''}`);
+
 export interface BorradorLineaAsiento {
   accountId: string;
   debit: number;
   credit: number;
   gloss: string;
   conAuxiliar?: boolean;
+  costCenter?: string;
+  expenseItem?: string;
 }
 
 /** Asiento de una entrega: Debe Facturas por Emitir (con auxiliar cliente), Haber cuentas de ingreso (solo neto; el IVA se registra con la factura). */
@@ -123,7 +129,8 @@ export function armarAsientoEntrega(
   cuentaPorLinea: (l: SalesOrderLine) => string | undefined,
   cuentaFxe: string
 ): { lines: BorradorLineaAsiento[]; total: number; sinCuenta: string[] } {
-  const porCuenta = new Map<string, number>();
+  // Se agrupa por cuenta, centro de costo e ítem
+  const porCuenta = new Map<string, { accountId: string; costCenter?: string; expenseItem?: string; monto: number }>();
   const sinCuenta: string[] = [];
   let total = 0;
   for (const rl of lineas) {
@@ -131,12 +138,14 @@ export function armarAsientoEntrega(
     if (!l || !rl.amountNeto) continue;
     const cta = cuentaPorLinea(l);
     if (!cta) { sinCuenta.push(l.name); continue; }
-    porCuenta.set(cta, (porCuenta.get(cta) || 0) + rl.amountNeto);
+    const k = `${cta}|${l.costCenter || ''}|${l.expenseItem || ''}`;
+    const g = porCuenta.get(k) || { accountId: cta, ...(l.costCenter ? { costCenter: l.costCenter } : {}), ...(l.expenseItem ? { expenseItem: l.expenseItem } : {}), monto: 0 };
+    g.monto += rl.amountNeto; porCuenta.set(k, g);
     total += rl.amountNeto;
   }
   const ref = referenciaOV(oc.number);
   const out: BorradorLineaAsiento[] = [];
   if (total > 0) out.push({ accountId: cuentaFxe, debit: total, credit: 0, gloss: `Factura por emitir ${ref} - ${oc.customerName}`, conAuxiliar: true });
-  porCuenta.forEach((monto, accountId) => out.push({ accountId, debit: 0, credit: monto, gloss: `Entrega ${ref} - ${oc.customerName}` }));
+  porCuenta.forEach(({ monto, ...cta }) => out.push({ ...cta, debit: 0, credit: monto, gloss: `Entrega ${ref} - ${oc.customerName}` }));
   return { lines: out, total, sinCuenta };
 }

@@ -1765,6 +1765,8 @@ export interface PurchaseOrderLine {
   exento?: boolean;
   contabilizaEnRecepcion: boolean; // Copiado del producto al crear la línea
   accountId?: string; // Cuenta de débito para la recepción (gasto o inventario)
+  costCenter?: string; // Código del centro de costo
+  expenseItem?: string; // Código del ítem de gasto
   receivedQty: number;
 }
 
@@ -1780,6 +1782,7 @@ export interface PurchaseReceiptLine {
   lineId: string;
   quantity: number;
   amountNeto: number; // Monto contabilizado en esta recepción (0 si la línea no contabiliza)
+  unitCost?: number; // Costo unitario con que movió stock
 }
 
 export interface PurchaseReceipt {
@@ -1789,6 +1792,10 @@ export interface PurchaseReceipt {
   notes?: string;
   lines: PurchaseReceiptLine[];
   totalNeto: number; // Total contabilizado contra Facturas por Recibir
+  /** Movió stock (las anteriores a la versión 1.94 no) */
+  moveStock?: boolean;
+  warehouseId?: string;
+  warehouseName?: string;
   voucherId?: string;
   voucherNumber?: number;
   reversalVoucherId?: string;
@@ -1847,7 +1854,7 @@ export interface SalesConfig {
 }
 
 export type SalesOrderStatus =
-  | 'BORRADOR' | 'PENDIENTE_N1' | 'PENDIENTE_N2' | 'APROBADA' | 'RECHAZADA'
+  | 'COTIZACION' | 'BORRADOR' | 'PENDIENTE_N1' | 'PENDIENTE_N2' | 'APROBADA' | 'RECHAZADA'
   | 'ENTREGADA_PARCIAL' | 'ENTREGADA' | 'CERRADA' | 'ANULADA';
 
 export interface SalesOrderLine {
@@ -1862,6 +1869,8 @@ export interface SalesOrderLine {
   exento?: boolean;
   contabilizaEnEntrega: boolean; // Copiado del producto: true = la entrega devenga el ingreso contra Facturas por Emitir
   accountId?: string; // Cuenta de ingreso que se acredita en la entrega
+  costCenter?: string; // Código del centro de costo
+  expenseItem?: string; // Código del ítem de gasto
   deliveredQty: number;
 }
 
@@ -1877,6 +1886,7 @@ export interface SalesDeliveryLine {
   lineId: string;
   quantity: number;
   amountNeto: number;
+  unitCost?: number; // Costo unitario con que movió stock
 }
 
 export interface SalesDelivery {
@@ -1886,6 +1896,10 @@ export interface SalesDelivery {
   notes?: string; // Guía de despacho u observaciones
   lines: SalesDeliveryLine[];
   totalNeto: number;
+  /** Movió stock (las anteriores a la versión 1.94 no) */
+  moveStock?: boolean;
+  warehouseId?: string;
+  warehouseName?: string;
   voucherId?: string;
   voucherNumber?: number;
   reversalVoucherId?: string;
@@ -1906,6 +1920,10 @@ export interface SalesInvoiceLink {
 export interface SalesOrder {
   id: string;
   number: number;
+  /** N° de la cotización de la que nació; mientras es cotización, `number` es 0 */
+  quoteNumber?: number;
+  /** Hasta cuándo vale la cotización */
+  validUntil?: string;
   date: string;
   customerRut: string;
   customerName: string;

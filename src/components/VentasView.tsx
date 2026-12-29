@@ -5,14 +5,21 @@ import { Plus, Printer, X, CheckCircle2, XCircle, PackageCheck, FileText, Settin
 import { db } from '../lib/firebase';
 import type {
   Auxiliary, ChartOfAccount, Company, ProductService, SalesOrder, SalesOrderLine,
-  SalesDelivery, SalesConfig, RCVDocument, VoucherLine
+  SalesDelivery, SalesConfig, RCVDocument, VoucherLine, Warehouse, CostCenterMaster, ExpenseItemMaster, Voucher
 } from '../types';
 import {
   CONFIG_VENTAS_INICIAL, ESTADOS_OV, armarAsientoEntrega, calcularTotales, cantidadPendiente,
   estadoAlEnviar, nivelesAprobacion, estadoSegunEntrega, estadoTrasAprobar, fxeAbierto, fxeContabilizado, fxeFacturado,
-  importeLinea, montoEntregaLinea, puedeAprobar, referenciaOV, sugerirFxeNeto
+  importeLinea, montoEntregaLinea, puedeAprobar, referenciaDe, referenciaOV, sugerirFxeNeto
 } from '../utils/ventas';
 import { imprimirOrdenVenta } from '../utils/ordenVentaImpresion';
+import { moverOrden } from '../servicios/ordenes';
+import { planStock, stockEn, type ItemStock } from '../utils/stockOrdenes';
+import { lineasCostoVentas } from '../utils/costoVentas';
+import { sanitizeVoucherLines } from '../utils/voucherValidation';
+import { reversarLineas } from '../utils/capaContable';
+import { fechaCL } from '../utils/fechasChile';
+import { hoyISO } from '../utils/observerReports';
 import { formatearRut } from '../utils/rutFormato';
 
 interface Props {
@@ -25,17 +32,24 @@ interface Props {
   currentUserEmail?: string | null;
   isAdmin: boolean;
   isReadOnly: boolean;
-  onCreateVoucher: (v: { date: string; gloss: string; lines: VoucherLine[]; origin?: string }) => Promise<{ id: string; voucherNumber: number }>;
-  onReverseVoucher: (voucherId: string, gloss: string, date: string) => Promise<{ id: string; voucherNumber: number }>;
+  warehouses: Warehouse[];
+  costCenters: CostCenterMaster[];
+  expenseItems: ExpenseItemMaster[];
+  /** Parámetros RCV: cuentas de costo de ventas y existencias por defecto */
+  masterParams?: { costoVentasAccountId?: string; inventarioAccountId?: string } | null;
+  /** Mayor N° de comprobante en pantalla (respaldo del contador) */
+  maxNumeroLocal: number;
   onRefresh: () => void;
 }
 
 const clp = (n: number) => '$' + Math.round(n || 0).toLocaleString('es-CL');
-const hoy = () => new Date().toISOString().slice(0, 10);
+const hoy = hoyISO;
 const nuevoId = () => Math.random().toString(36).slice(2, 10);
 const inputCls = 'border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm w-full focus:ring-2 focus:ring-blue-500 focus:outline-none';
 const btnPri = 'inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-3.5 py-2 rounded-lg disabled:opacity-50';
 const btnSec = 'inline-flex items-center gap-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-semibold px-3.5 py-2 rounded-lg disabled:opacity-50';
+
+const porNumero = (a: SalesOrder, b: SalesOrder) => (b.number || 0) - (a.number || 0) || (b.quoteNumber || 0) - (a.quoteNumber || 0);
 
 function lineaVacia(): SalesOrderLine {
   return { id: nuevoId(), code: '', name: '', type: 'SERVICE', unit: 'UN', quantity: 1, unitPriceNeto: 0, contabilizaEnEntrega: true, deliveredQty: 0 };
@@ -43,7 +57,7 @@ function lineaVacia(): SalesOrderLine {
 
 export default function VentasView({
   studyId, company, accounts, auxiliaries, products, rcvDocuments, currentUserEmail, isAdmin, isReadOnly,
-  onCreateVoucher, onReverseVoucher, onRefresh
+  warehouses, costCenters, expenseItems, masterParams, maxNumeroLocal, onRefresh
 }: Props) {
   const companyRef = useMemo(() => doc(db, 'studies', studyId, 'companies', company.id), [studyId, company.id]);
   const [orders, setOrders] = useState<SalesOrder[]>([]);
@@ -52,7 +66,7 @@ export default function VentasView({
   const [vista, setVista] = useState<'lista' | 'config'>('lista');
   const [abierta, setAbierta] = useState<SalesOrder | null>(null);
   const [esNueva, setEsNueva] = useState(false);
-  const [filtro, setFiltro] = useState<'TODAS' | 'PENDIENTES' | 'POR_RECIBIR' | 'FXR_ABIERTO'>('TODAS');
+  const [filtro, setFiltro] = useState<'TODAS' | 'COTIZACIONES' | 'PENDIENTES' | 'POR_RECIBIR' | 'FXR_ABIERTO'>('TODAS');
   const [aviso, setAviso] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
 
   const email = (currentUserEmail || '').toLowerCase();
@@ -66,7 +80,7 @@ export default function VentasView({
       ]);
       const lista = snap.docs.map(d => ({ ...(d.data() as any), id: d.id } as SalesOrder))
         .map(o => ({ ...o, lines: o.lines || [], approvals: o.approvals || [], deliveries: o.deliveries || [], invoices: o.invoices || [] }));
-      lista.sort((a, b) => b.number - a.number);
+      lista.sort(porNumero);
       setOrders(lista);
       const c = (empresaSnap.data() as any)?.salesConfig;
       if (c) setCfg({ ...CONFIG_VENTAS_INICIAL, ...c });
@@ -78,21 +92,19 @@ export default function VentasView({
   };
   useEffect(() => { cargar(); /* eslint-disable-next-line */ }, [studyId, company.id]);
 
+  const ponerOrden = (o: SalesOrder) => { setOrders(prev => [o, ...prev.filter(x => x.id !== o.id)].sort(porNumero)); setAbierta(o); };
+
   const guardarOrden = async (o: SalesOrder) => {
     const t = calcularTotales(o.lines);
     const limpia: SalesOrder = { ...o, ...t, updatedAt: new Date().toISOString() };
     await setDoc(doc(companyRef, 'salesOrders', limpia.id), JSON.parse(JSON.stringify(limpia, (_k, v) => (v === undefined ? null : v))));
-    setOrders(prev => {
-      const resto = prev.filter(x => x.id !== limpia.id);
-      return [limpia, ...resto].sort((a, b) => b.number - a.number);
-    });
-    setAbierta(limpia);
+    ponerOrden(limpia);
     return limpia;
   };
 
-  const siguienteNumero = async (): Promise<number> => {
-    const ref = doc(companyRef, 'counters', 'salesOrders');
-    const maxLocal = orders.reduce((m, o) => Math.max(m, o.number || 0), 0);
+  const siguienteNumero = async (contador: 'salesOrders' | 'salesQuotes'): Promise<number> => {
+    const ref = doc(companyRef, 'counters', contador);
+    const maxLocal = orders.reduce((m, o) => Math.max(m, (contador === 'salesOrders' ? o.number : o.quoteNumber) || 0), 0);
     return runTransaction(db, async tx => {
       const s = await tx.get(ref);
       const ultimo = s.exists() ? Number((s.data() as any).lastNumber) || 0 : 0;
@@ -102,18 +114,19 @@ export default function VentasView({
     });
   };
 
-  const nuevaOC = () => {
+  const nuevaOC = (status: 'COTIZACION' | 'BORRADOR') => {
     setEsNueva(true);
     setAbierta({
       id: '', number: 0, date: hoy(), customerRut: '', customerName: '',
       paymentTerms: cfg.defaultPaymentTerms || '', deliveryPlace: cfg.defaultDeliveryPlace || '',
       lines: [lineaVacia()], neto: 0, exento: 0, iva: 0, total: 0,
-      status: 'BORRADOR', approvals: [], deliveries: [], invoices: [],
+      status, approvals: [], deliveries: [], invoices: [],
       createdBy: currentUserEmail || '', createdAt: new Date().toISOString()
     });
   };
 
   const visibles = orders.filter(o => {
+    if (filtro === 'COTIZACIONES') return o.status === 'COTIZACION';
     if (filtro === 'PENDIENTES') return o.status === 'PENDIENTE_N1' || o.status === 'PENDIENTE_N2';
     if (filtro === 'POR_RECIBIR') return o.status === 'APROBADA' || o.status === 'ENTREGADA_PARCIAL';
     if (filtro === 'FXR_ABIERTO') return Math.abs(fxeAbierto(o)) > 0 && o.status !== 'ANULADA';
@@ -126,13 +139,14 @@ export default function VentasView({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900" title="Orden de venta → entrega → factura. Lo entregado sin facturar queda en Facturas por Emitir. La factura electrónica se emite fuera del sistema y aquí solo se asocia.">Ventas · Órdenes de Venta</h2>
+          <h2 className="text-xl font-bold text-slate-900" title="Cotización → orden de venta → entrega → factura. Lo entregado sin facturar queda en Facturas por Emitir. La factura electrónica se emite fuera del sistema y aquí solo se asocia.">Ventas · Órdenes de Venta</h2>
         </div>
         <div className="flex gap-2">
           <button className={btnSec} onClick={() => setVista(vista === 'config' ? 'lista' : 'config')}>
             <Settings size={15} /> {vista === 'config' ? 'Volver a órdenes' : 'Configuración'}
           </button>
-          {vista === 'lista' && !isReadOnly && <button className={btnPri} onClick={nuevaOC}><Plus size={15} /> Nueva O/V</button>}
+          {vista === 'lista' && !isReadOnly && <button className={btnSec} onClick={() => nuevaOC('COTIZACION')}><Plus size={15} /> Nueva cotización</button>}
+          {vista === 'lista' && !isReadOnly && <button className={btnPri} onClick={() => nuevaOC('BORRADOR')}><Plus size={15} /> Nueva O/V</button>}
         </div>
       </div>
 
@@ -168,7 +182,7 @@ export default function VentasView({
       {vista === 'lista' && (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            {([['TODAS', 'Todas'], ['PENDIENTES', 'Por aprobar'], ['POR_RECIBIR', 'Por entregar'], ['FXR_ABIERTO', 'Con saldo en Fact. por Emitir']] as const).map(([k, l]) => (
+            {([['TODAS', 'Todas'], ['COTIZACIONES', 'Cotizaciones'], ['PENDIENTES', 'Por aprobar'], ['POR_RECIBIR', 'Por entregar'], ['FXR_ABIERTO', 'Con saldo en Fact. por Emitir']] as const).map(([k, l]) => (
               <button key={k} onClick={() => setFiltro(k)}
                 className={`text-xs font-semibold px-3 py-1.5 rounded-full border ${filtro === k ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-300'}`}>{l}</button>
             ))}
@@ -189,8 +203,8 @@ export default function VentasView({
                 {!cargando && visibles.length === 0 && <tr><td colSpan={6} className="px-3 py-6 text-center text-slate-400">No hay órdenes de venta en esta vista.</td></tr>}
                 {visibles.map(o => (
                   <tr key={o.id} className="border-t border-slate-100 hover:bg-slate-50 cursor-pointer" onClick={() => { setEsNueva(false); setAbierta(o); }}>
-                    <td className="px-3 py-2 font-semibold">{referenciaOV(o.number)}</td>
-                    <td className="px-3 py-2">{o.date}</td>
+                    <td className="px-3 py-2 font-semibold">{referenciaDe(o)}</td>
+                    <td className="px-3 py-2">{fechaCL(o.date)}</td>
                     <td className="px-3 py-2">{o.customerName}<div className="text-xs text-slate-400">{formatearRut(o.customerRut)}</div></td>
                     <td className="px-3 py-2 text-right">{clp(o.total)}</td>
                     <td className="px-3 py-2"><span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${ESTADOS_OV[o.status].tono}`}>{ESTADOS_OV[o.status].label}</span></td>
@@ -211,15 +225,18 @@ export default function VentasView({
           onClose={() => { setAbierta(null); setEsNueva(false); }}
           onSave={async (o) => {
             let obj = o;
-            if (!obj.id) {
-              const n = await siguienteNumero();
-              obj = { ...obj, id: `oc-${n}`, number: n };
-              setEsNueva(false);
+            // La cotización lleva su propio número; el de la orden se asigna cuando el cliente acepta
+            if (obj.status === 'COTIZACION') {
+              if (!obj.id) { const n = await siguienteNumero('salesQuotes'); obj = { ...obj, id: `cot-${n}`, quoteNumber: n }; }
+            } else if (!obj.number && obj.status !== 'ANULADA') {
+              const n = await siguienteNumero('salesOrders');
+              obj = { ...obj, id: obj.id || `oc-${n}`, number: n };
             }
+            setEsNueva(false);
             return guardarOrden(obj);
           }}
-          onCreateVoucher={onCreateVoucher}
-          onReverseVoucher={onReverseVoucher}
+          warehouses={warehouses} costCenters={costCenters} expenseItems={expenseItems} masterParams={masterParams} maxNumeroLocal={maxNumeroLocal}
+          onGuardada={ponerOrden}
           onRefresh={onRefresh}
           onMensaje={(tipo, texto) => setAviso({ tipo, texto })}
         />
@@ -302,8 +319,9 @@ interface ModalProps {
   isAdmin: boolean; isReadOnly: boolean;
   onClose: () => void;
   onSave: (o: SalesOrder) => Promise<SalesOrder>;
-  onCreateVoucher: Props['onCreateVoucher'];
-  onReverseVoucher: Props['onReverseVoucher'];
+  warehouses: Warehouse[]; costCenters: CostCenterMaster[]; expenseItems: ExpenseItemMaster[]; masterParams?: Props['masterParams']; maxNumeroLocal: number;
+  /** La orden ya se grabó junto con su comprobante y su stock: solo se actualiza la lista */
+  onGuardada: (o: SalesOrder) => void;
   onRefresh: () => void;
   onMensaje: (tipo: 'ok' | 'error', texto: string) => void;
 }
@@ -314,7 +332,7 @@ function OrdenModal(p: ModalProps) {
   const [trabajando, setTrabajando] = useState(false);
   const [error, setError] = useState('');
   const [comentario, setComentario] = useState('');
-  const editable = !isReadOnly && (oc.status === 'BORRADOR' || oc.status === 'RECHAZADA');
+  const editable = !isReadOnly && (oc.status === 'COTIZACION' || oc.status === 'BORRADOR' || oc.status === 'RECHAZADA');
   const totales = calcularTotales(oc.lines);
 
   const clientes = useMemo(() => auxiliaries.filter(a => a.rut), [auxiliaries]);
@@ -335,6 +353,7 @@ function OrdenModal(p: ModalProps) {
       productId: pr.id, code: pr.code, name: pr.name, type: pr.type, unit: pr.unitOfMeasure || 'UN',
       unitPriceNeto: pr.salesPrice || 0, exento: !!pr.taxExempt,
       contabilizaEnEntrega: pr.contabilizaEnEntrega !== false,
+      costCenter: pr.defaultCostCenterId || undefined, expenseItem: pr.defaultItemGastoId || undefined,
       accountId: pr.salesAccountId || undefined
     });
   };
@@ -355,7 +374,7 @@ function OrdenModal(p: ModalProps) {
         status: siguienteEstado ? siguienteEstado : (oc.status === 'RECHAZADA' ? 'BORRADOR' : oc.status)
       });
       setOc(guardada);
-      p.onMensaje('ok', `Orden ${referenciaOV(guardada.number)} guardada (${ESTADOS_OV[guardada.status].label}).`);
+      p.onMensaje('ok', `${guardada.number ? 'Orden' : 'Cotización'} ${referenciaDe(guardada)} guardada (${ESTADOS_OV[guardada.status].label}).`);
     });
   };
 
@@ -380,7 +399,19 @@ function OrdenModal(p: ModalProps) {
   const [recFecha, setRecFecha] = useState(hoy());
   const [recNotas, setRecNotas] = useState('');
   const [recQty, setRecQty] = useState<Record<string, number>>({});
+  const bodegas = p.warehouses.filter(w => w.estado !== 'Inactivo');
+  const [bodegaId, setBodegaId] = useState(() => (bodegas.find(w => w.isDefault) || bodegas[0])?.id || '');
+  const bodega = bodegas.find(w => w.id === bodegaId);
+  const producto = (l: SalesOrderLine) => (l.productId ? products.find(x => x.id === l.productId && x.type === 'PRODUCT') : undefined);
+  const mueveStock = oc.lines.some(l => producto(l));
+  const ctx = { studyId: company.studyId || '', companyId: company.id, maxNumeroLocal: p.maxNumeroLocal };
+  const aLinea = (accountId: string, x: Partial<VoucherLine>): VoucherLine => {
+    const a = accounts.find(c => c.id === accountId)!;
+    return { accountId: a.id, accountCode: a.code, accountName: a.name, debit: 0, credit: 0, ...x };
+  };
+  const terminar = (o: SalesOrder): SalesOrder => ({ ...o, ...calcularTotales(o.lines), updatedAt: new Date().toISOString() });
 
+  /** Comprobante, stock y orden se graban en una sola operación */
   const registrarRecepcion = () => run(async () => {
     if (!cuentaFxe) throw new Error('Primero elige la cuenta Facturas por Emitir en Configuración.');
     const sel = oc.lines.filter(l => (recQty[l.id] || 0) > 0);
@@ -388,51 +419,64 @@ function OrdenModal(p: ModalProps) {
     for (const l of sel) {
       if ((recQty[l.id] || 0) > cantidadPendiente(l) + 1e-9) throw new Error(`“${l.name}”: entregas más de lo pendiente (${cantidadPendiente(l)}).`);
     }
-    const lineasRec = sel.map(l => ({ lineId: l.id, quantity: recQty[l.id], amountNeto: montoEntregaLinea(l, recQty[l.id]) }));
-    const asiento = armarAsientoEntrega(oc, lineasRec, l => l.accountId, cuentaFxe.id);
-    if (asiento.sinCuenta.length) throw new Error('Falta la cuenta de ingreso (en el producto o en la línea) de: ' + asiento.sinCuenta.join(', '));
-
-    const nRec = oc.deliveries.length + 1;
-    let voucher: { id: string; voucherNumber: number } | undefined;
-    if (asiento.total > 0) {
-      const ref = referenciaOV(oc.number);
-      const lines: VoucherLine[] = asiento.lines.map(l => {
-        const cta = accounts.find(a => a.id === l.accountId)!;
+    const ref = referenciaDe(oc), numero = `${ref}-E${oc.deliveries.length + 1}`, ahora = new Date().toISOString();
+    const items: ItemStock[] = sel.map(l => ({ lineId: l.id, productId: producto(l)?.id, cantidad: recQty[l.id] }));
+    const r = await moverOrden<SalesOrder>(ctx, {
+      coleccion: 'salesOrders', id: oc.id, updatedAt: oc.updatedAt, productoIds: items.flatMap(i => (i.productId ? [i.productId] : [])),
+      preparar: frescos => {
+        const stock = planStock({ sentido: 'OUT', items, productos: frescos, bodega, companyId: company.id, fecha: recFecha, documento: numero, tipoDocumento: 'ENTREGA', rut: formatearRut(oc.customerRut), nombre: oc.customerName, usuario: email, ahora });
+        const lineasRec = sel.map(l => ({ lineId: l.id, quantity: recQty[l.id], amountNeto: montoEntregaLinea(l, recQty[l.id]), unitCost: stock.costoPorLinea[l.id] }));
+        const asiento = armarAsientoEntrega(oc, lineasRec, l => l.accountId, cuentaFxe.id);
+        if (asiento.sinCuenta.length) throw new Error('Falta la cuenta de ingreso (en el producto o en la línea) de: ' + asiento.sinCuenta.join(', '));
+        const lines: VoucherLine[] = asiento.lines.map(({ accountId, conAuxiliar, ...x }) => aLinea(accountId, { ...x, ...(conAuxiliar ? { auxiliaryRut: formatearRut(oc.customerRut), auxiliaryName: oc.customerName, documentRef: ref, documentType: 'OV' } : {}) }));
+        if (!stock.errores.length) lines.push(...lineasCostoVentas(sel.filter(l => stock.costoPorLinea[l.id] > 0).map(l => ({ productId: l.productId!, productName: l.name, quantity: recQty[l.id], unitCostNeto: stock.costoPorLinea[l.id], type: 'PRODUCT' as const, costCenter: l.costCenter, expenseItem: l.expenseItem })), frescos, p.masterParams, accounts, numero));
+        const nuevas = oc.lines.map(l => ({ ...l, deliveredQty: (l.deliveredQty || 0) + (recQty[l.id] || 0) }));
         return {
-          accountId: cta.id, accountCode: cta.code, accountName: cta.name,
-          debit: l.debit, credit: l.credit, gloss: l.gloss,
-          ...(l.conAuxiliar ? { auxiliaryRut: formatearRut(oc.customerRut), auxiliaryName: oc.customerName, documentRef: ref, documentType: 'OV' } : {})
+          stock,
+          ...(lines.length ? { comprobante: { date: recFecha, gloss: `Entrega ${numero} - ${oc.customerName}`, lines: sanitizeVoucherLines(lines, accounts), origin: 'VENTAS' as const } } : {}),
+          orden: c => {
+            const mov: SalesDelivery = { id: nuevoId(), number: numero, date: recFecha, notes: recNotas.trim() || undefined, lines: lineasRec, totalNeto: asiento.total, moveStock: stock.movimientos.length > 0,
+              warehouseId: stock.movimientos.length ? bodega?.id : undefined, warehouseName: stock.movimientos.length ? bodega?.name : undefined,
+              ...(c ? { voucherId: c.id, voucherNumber: c.voucherNumber } : {}), createdBy: email, createdAt: ahora };
+            return terminar({ ...oc, lines: nuevas, deliveries: [...oc.deliveries, mov], status: estadoSegunEntrega(nuevas) });
+          },
         };
-      });
-      voucher = await p.onCreateVoucher({ date: recFecha, gloss: `Entrega ${ref}-E${nRec} - ${oc.customerName}`, lines, origin: 'VENTAS' });
-    }
-    const receipt: SalesDelivery = {
-      id: nuevoId(), number: `${referenciaOV(oc.number)}-E${nRec}`, date: recFecha, notes: recNotas.trim() || undefined,
-      lines: lineasRec, totalNeto: asiento.total,
-      ...(voucher ? { voucherId: voucher.id, voucherNumber: voucher.voucherNumber } : {}),
-      createdBy: email, createdAt: new Date().toISOString()
-    };
-    const lines = oc.lines.map(l => ({ ...l, deliveredQty: (l.deliveredQty || 0) + (recQty[l.id] || 0) }));
-    const g = await p.onSave({ ...oc, lines, deliveries: [...oc.deliveries, receipt], status: estadoSegunEntrega(lines) });
-    setOc(g); setRecQty({}); setRecNotas('');
+      },
+    });
+    setOc(r.orden); p.onGuardada(r.orden); setRecQty({}); setRecNotas('');
     p.onRefresh();
-    p.onMensaje('ok', voucher
-      ? `Entrega ${receipt.number} registrada. Comprobante N° ${voucher.voucherNumber} contra Facturas por Emitir por ${clp(asiento.total)}.`
-      : `Entrega ${receipt.number} registrada (sin movimiento contable: los productos se contabilizan con la factura).`);
+    p.onMensaje('ok', [
+      `Entrega ${numero} registrada${r.comprobante ? `, comprobante N° ${r.comprobante.voucherNumber}` : ' sin comprobante: se contabiliza con la factura'}.`,
+      r.stock.movimientos.length ? `Stock actualizado en ${r.stock.movimientos.length} producto(s).` : '',
+      r.stock.sinCosto.length ? `Sin costo de venta, porque su costo promedio es cero: ${r.stock.sinCosto.join(', ')}.` : '',
+      r.stock.avisos.length ? `En o bajo el stock mínimo: ${r.stock.avisos.join('; ')}.` : '',
+    ].filter(Boolean).join(' '));
   });
 
   const anularRecepcion = (r: SalesDelivery) => run(async () => {
     if (oc.invoices.length) throw new Error('Esta orden ya tiene facturas asociadas; quita la factura antes de anular la entrega.');
-    let rev: { id: string; voucherNumber: number } | undefined;
-    if (r.voucherId) rev = await p.onReverseVoucher(r.voucherId, `Anulación entrega ${r.number} - ${oc.customerName}`, hoy());
-    const lines = oc.lines.map(l => {
-      const rl = r.lines.find(x => x.lineId === l.id);
-      return rl ? { ...l, deliveredQty: Math.max(0, (l.deliveredQty || 0) - rl.quantity) } : l;
+    if (!window.confirm(`¿Anular la entrega ${r.number}?${r.voucherId ? '\nSe hará un comprobante de reverso con fecha de hoy.' : ''}${r.moveStock ? '\nEl stock vuelve a como estaba.' : ''}`)) return;
+    let original: Voucher | undefined;
+    if (r.voucherId) {
+      const s = await getDoc(doc(db, 'studies', ctx.studyId, 'companies', ctx.companyId, 'vouchers', r.voucherId));
+      if (!s.exists()) throw new Error('No se encontró el comprobante original.');
+      original = s.data() as Voucher;
+    }
+    const items: ItemStock[] = r.moveStock ? r.lines.filter(x => x.unitCost !== undefined).map(x => ({ lineId: x.lineId, productId: oc.lines.find(l => l.id === x.lineId)?.productId, cantidad: x.quantity, costo: x.unitCost })) : [];
+    const g = await moverOrden<SalesOrder>(ctx, {
+      coleccion: 'salesOrders', id: oc.id, updatedAt: oc.updatedAt, productoIds: items.flatMap(i => (i.productId ? [i.productId] : [])),
+      preparar: frescos => ({
+        stock: planStock({ sentido: 'IN', anulacion: true, items, productos: frescos, bodega: r.warehouseId ? { id: r.warehouseId, name: r.warehouseName || '' } : undefined, companyId: company.id, fecha: hoy(), documento: r.number, tipoDocumento: 'ENTREGA', rut: formatearRut(oc.customerRut), nombre: oc.customerName, usuario: email, ahora: new Date().toISOString() }),
+        // Si el comprobante ya estaba anulado, no hay nada que reversar
+        ...(original && original.status !== 'Anulado' ? { comprobante: { date: hoy(), gloss: `Anulación entrega ${r.number} - ${oc.customerName}`, lines: reversarLineas(original.lines || []), origin: 'VENTAS' as const } } : {}),
+        orden: c => {
+          const lines = oc.lines.map(l => { const rl = r.lines.find(x => x.lineId === l.id); return rl ? { ...l, deliveredQty: Math.max(0, (l.deliveredQty || 0) - rl.quantity) } : l; });
+          return terminar({ ...oc, lines, deliveries: oc.deliveries.map(x => (x.id === r.id ? { ...x, anulada: true, reversalVoucherId: c?.id } : x)), status: estadoSegunEntrega(lines) });
+        },
+      }),
     });
-    const deliveries = oc.deliveries.map(x => (x.id === r.id ? { ...x, anulada: true, reversalVoucherId: rev?.id } : x));
-    const g = await p.onSave({ ...oc, lines, deliveries, status: estadoSegunEntrega(lines) });
-    setOc(g); p.onRefresh();
-    p.onMensaje('ok', `Entrega ${r.number} anulada${rev ? ` (comprobante de reverso N° ${rev.voucherNumber})` : ''}.`);
+    setOc(g.orden); p.onGuardada(g.orden); p.onRefresh();
+    p.onMensaje('ok', `Entrega ${r.number} anulada${g.comprobante ? `, comprobante de reverso N° ${g.comprobante.voucherNumber}` : ''}${g.stock.movimientos.length ? '; stock devuelto' : ''}.`);
   });
 
   /* ── Facturas ── */
@@ -484,17 +528,17 @@ function OrdenModal(p: ModalProps) {
         <div className="flex items-center justify-between px-5 py-3 border-b border-slate-200">
           <div className="flex items-center gap-3">
             <FileText size={18} className="text-blue-600" />
-            <h3 className="font-bold text-slate-900">{oc.number ? `Orden de Venta ${referenciaOV(oc.number)}` : 'Nueva Orden de Venta'}</h3>
+            <h3 className="font-bold text-slate-900">{oc.number ? `Orden de Venta ${referenciaOV(oc.number)}` : oc.quoteNumber ? `Cotización ${referenciaDe(oc)}` : oc.status === 'COTIZACION' ? 'Nueva cotización' : 'Nueva Orden de Venta'}</h3>
             <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${ESTADOS_OV[oc.status].tono}`}>{ESTADOS_OV[oc.status].label}</span>
           </div>
           <div className="flex items-center gap-2">
-            {oc.number > 0 && <button className={btnSec} onClick={() => imprimirOrdenVenta(oc, company, cfg, accounts)}><Printer size={15} /> Imprimir / PDF</button>}
+            {oc.id && <button className={btnSec} onClick={() => imprimirOrdenVenta(oc, company, cfg, accounts)}><Printer size={15} /> Imprimir / PDF</button>}
             <button onClick={p.onClose} className="p-1.5 rounded-lg hover:bg-slate-100"><X size={18} /></button>
           </div>
         </div>
 
         <div className="p-5 space-y-5">
-          {error && <div className="rounded-lg px-3 py-2 text-sm bg-rose-50 border border-rose-200 text-rose-800">{error}</div>}
+          {error && <div className="rounded-lg px-3 py-2 text-sm bg-rose-50 border border-rose-200 text-rose-800 whitespace-pre-line">{error}</div>}
 
           {/* Cliente y condiciones */}
           <div className="grid md:grid-cols-3 gap-3">
@@ -516,6 +560,8 @@ function OrdenModal(p: ModalProps) {
             </div>
             <div><label className="text-xs font-semibold text-slate-600">Fecha</label>
               <input disabled={!editable} type="date" className={inputCls} value={oc.date} onChange={e => setOc({ ...oc, date: e.target.value })} /></div>
+            {!oc.number && oc.status === 'COTIZACION' && <div><label className="text-xs font-semibold text-slate-600">Válida hasta</label>
+              <input disabled={!editable} type="date" className={inputCls} value={oc.validUntil || ''} onChange={e => setOc({ ...oc, validUntil: e.target.value || undefined })} /></div>}
             <div><label className="text-xs font-semibold text-slate-600">Condición de pago</label>
               <input disabled={!editable} className={inputCls} value={oc.paymentTerms || ''} onChange={e => setOc({ ...oc, paymentTerms: e.target.value })} /></div>
             <div><label className="text-xs font-semibold text-slate-600">Fecha de entrega</label>
@@ -558,6 +604,14 @@ function OrdenModal(p: ModalProps) {
                     </td>
                     <td className="px-2 py-1.5">
                       <input disabled={!editable} className={inputCls} value={l.name} onChange={e => setLinea(l.id, { name: e.target.value })} placeholder="Descripción" />
+                      {(p.costCenters.length > 0 || p.expenseItems.length > 0) && (editable ? (
+                        <div className="flex gap-1 mt-1">
+                          {p.costCenters.length > 0 && <select aria-label="Centro de costo" className={inputCls + ' text-xs'} value={l.costCenter || ''} onChange={e => setLinea(l.id, { costCenter: e.target.value || undefined })}>
+                            <option value="">Centro de costo…</option>{p.costCenters.map(c => <option key={c.id} value={c.code}>{c.code} · {c.name}</option>)}</select>}
+                          {p.expenseItems.length > 0 && <select aria-label="Ítem de gasto" className={inputCls + ' text-xs'} value={l.expenseItem || ''} onChange={e => setLinea(l.id, { expenseItem: e.target.value || undefined })}>
+                            <option value="">Ítem…</option>{p.expenseItems.map(c => <option key={c.id} value={c.code}>{c.code} · {c.name}</option>)}</select>}
+                        </div>
+                      ) : (l.costCenter || l.expenseItem) ? <div className="text-[11px] text-slate-500 mt-0.5">{[l.costCenter && `CC ${l.costCenter}`, l.expenseItem && `Ítem ${l.expenseItem}`].filter(Boolean).join(' · ')}</div> : null)}
                       {editable && (
                         <label className="flex items-center gap-1.5 text-[11px] text-slate-500 mt-1">
                           <input type="checkbox" className="accent-blue-600" checked={l.contabilizaEnEntrega} onChange={e => setLinea(l.id, { contabilizaEnEntrega: e.target.checked })} />
@@ -589,11 +643,11 @@ function OrdenModal(p: ModalProps) {
           {/* Acciones de borrador */}
           {editable && (
             <div className="flex flex-wrap gap-2">
-              <button className={btnSec} disabled={trabajando} onClick={() => guardar()}>Guardar borrador</button>
+              <button className={btnSec} disabled={trabajando} onClick={() => guardar()}>{oc.status === 'COTIZACION' ? 'Guardar cotización' : 'Guardar borrador'}</button>
               <button className={btnPri} disabled={trabajando} onClick={enviar}>
-                <Send size={15} /> {estadoAlEnviar(cfg) === 'APROBADA' ? 'Aprobar y emitir' : 'Enviar a aprobación'}
+                <Send size={15} /> {oc.status === 'COTIZACION' ? 'Cliente aceptó: pasar a orden' : estadoAlEnviar(cfg) === 'APROBADA' ? 'Aprobar y emitir' : 'Enviar a aprobación'}
               </button>
-              {oc.number > 0 && <button className={btnSec} disabled={trabajando} onClick={anularOC}>Anular O/V</button>}
+              {oc.id && <button className={btnSec} disabled={trabajando} onClick={anularOC}>{oc.number ? 'Anular O/V' : 'Anular cotización'}</button>}
             </div>
           )}
 
@@ -601,7 +655,7 @@ function OrdenModal(p: ModalProps) {
           {oc.approvals.length > 0 && (
             <div className="text-xs text-slate-600 bg-slate-50 rounded-lg p-3 space-y-1">
               {oc.approvals.map((a, i) => (
-                <div key={i}>Nivel {a.level}: <b>{a.decision === 'APROBADA' ? 'aprobada' : 'rechazada'}</b> por {a.by} · {a.at.slice(0, 16).replace('T', ' ')}{a.comment ? ` — “${a.comment}”` : ''}</div>
+                <div key={i}>Nivel {a.level}: <b>{a.decision === 'APROBADA' ? 'aprobada' : 'rechazada'}</b> por {a.by} · {fechaCL(a.at)}{a.comment ? ` — “${a.comment}”` : ''}</div>
               ))}
             </div>
           )}
@@ -627,12 +681,13 @@ function OrdenModal(p: ModalProps) {
               <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm"><PackageCheck size={16} className="text-emerald-600" /> Registrar entrega (total o parcial)</div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead className="text-xs text-slate-500"><tr><th className="text-left py-1">Línea</th><th className="text-right">Pendiente</th><th className="text-right w-28">Entrego ahora</th><th className="text-right w-28">Contabiliza</th></tr></thead>
+                  <thead className="text-xs text-slate-500"><tr><th className="text-left py-1">Línea</th><th className="text-right">Pendiente</th>{mueveStock && <th className="text-right">Stock</th>}<th className="text-right w-28">Entrego ahora</th><th className="text-right w-28">Contabiliza</th></tr></thead>
                   <tbody>
                     {oc.lines.filter(l => cantidadPendiente(l) > 0).map(l => (
                       <tr key={l.id} className="border-t border-slate-100">
                         <td className="py-1">{l.name}</td>
                         <td className="text-right">{cantidadPendiente(l)}</td>
+                        {mueveStock && <td className="text-right">{producto(l) ? stockEn(producto(l)!, bodegaId).toLocaleString('es-CL') : '—'}</td>}
                         <td className="text-right"><InputNumeroEvento min={0} max={cantidadPendiente(l)} className={inputCls + ' text-right'} value={recQty[l.id] ?? ''} onChange={e => setRecQty({ ...recQty, [l.id]: Number(e.target.value) || 0 })} decimales={4} /></td>
                         <td className="text-right text-slate-500">{l.contabilizaEnEntrega ? clp(montoEntregaLinea(l, recQty[l.id] || 0)) : 'con factura'}</td>
                       </tr>
@@ -640,11 +695,16 @@ function OrdenModal(p: ModalProps) {
                   </tbody>
                 </table>
               </div>
+              {mueveStock && (bodegas.length > 0 ? (
+                <label className="block text-xs font-semibold text-slate-600 max-w-xs">Bodega
+                  <select className={inputCls} value={bodegaId} onChange={e => setBodegaId(e.target.value)}>{bodegas.map(w => <option key={w.id} value={w.id}>{w.code} · {w.name}</option>)}</select>
+                </label>
+              ) : <p className="text-xs text-slate-600">La empresa no tiene bodegas creadas: el stock se mueve en el total del producto.</p>)}
               <div className="grid md:grid-cols-3 gap-2">
                 <div><label className="text-xs font-semibold text-slate-600">Fecha de entrega</label><input type="date" className={inputCls} value={recFecha} onChange={e => setRecFecha(e.target.value)} /></div>
                 <div className="md:col-span-2"><label className="text-xs font-semibold text-slate-600">Guía de despacho / observaciones</label><input className={inputCls} value={recNotas} onChange={e => setRecNotas(e.target.value)} /></div>
               </div>
-              <button className={btnPri} disabled={trabajando} onClick={registrarRecepcion}>Registrar entrega y contabilizar</button>
+              <button className={btnPri} disabled={trabajando} onClick={registrarRecepcion}>Registrar entrega</button>
             </div>
           )}
 
@@ -656,8 +716,8 @@ function OrdenModal(p: ModalProps) {
                 {oc.deliveries.map(r => (
                   <div key={r.id} className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm ${r.anulada ? 'opacity-50' : ''}`}>
                     <div>
-                      <b>{r.number}</b> · {r.date} {r.anulada && <span className="text-rose-600 text-xs font-semibold">ANULADA</span>}
-                      <div className="text-xs text-slate-500">{r.lines.length} línea(s) · {r.totalNeto ? `${clp(r.totalNeto)} en Facturas por Emitir (comprobante N° ${r.voucherNumber})` : 'sin contabilización'}{r.notes ? ` · ${r.notes}` : ''}</div>
+                      <b>{r.number}</b> · {fechaCL(r.date)} {r.anulada && <span className="text-rose-600 text-xs font-semibold">ANULADA</span>}
+                      <div className="text-xs text-slate-500">{r.lines.length} línea(s) · {r.totalNeto ? `${clp(r.totalNeto)} en Facturas por Emitir (comprobante N° ${r.voucherNumber})` : 'sin contabilización'}{r.moveStock ? ` · stock ${r.warehouseName ? `en ${r.warehouseName}` : 'actualizado'}` : ''}{r.notes ? ` · ${r.notes}` : ''}</div>
                     </div>
                     {!r.anulada && !isReadOnly && <button className={btnSec} disabled={trabajando} onClick={() => anularRecepcion(r)}><Undo2 size={14} /> Anular</button>}
                   </div>
@@ -672,7 +732,7 @@ function OrdenModal(p: ModalProps) {
               <div className="flex items-center gap-2 text-sm font-semibold text-slate-800"><Link2 size={15} className="text-blue-600" /> Facturas emitidas al cliente</div>
               {oc.invoices.map(i => (
                 <div key={i.rcvId} className="flex items-center justify-between gap-2 border border-slate-200 rounded-lg px-3 py-2 text-sm">
-                  <span>Doc {i.tipoDoc} N° {i.folio} · {i.date} · neto {clp(i.montoNeto)} · contra Fact. por Emitir <b>{clp(i.fxeNeto)}</b>
+                  <span>Doc {i.tipoDoc} N° {i.folio} · {fechaCL(i.date)} · neto {clp(i.montoNeto)} · contra Fact. por Emitir <b>{clp(i.fxeNeto)}</b>
                     {rcvDocuments.find(d => d.id === i.rcvId)?.estadoContabilizado ? <span className="ml-2 text-emerald-700 text-xs font-semibold">contabilizada</span> : <span className="ml-2 text-amber-700 text-xs font-semibold">pendiente de contabilizar en RCV</span>}</span>
                   {!isReadOnly && <button className="text-slate-400 hover:text-rose-600" disabled={trabajando} onClick={() => quitarFactura(i.rcvId)}><X size={15} /></button>}
                 </div>
@@ -683,7 +743,7 @@ function OrdenModal(p: ModalProps) {
                     <label className="text-xs font-semibold text-slate-600">Asociar factura de venta (cargada en RCV de ventas, aún no contabilizada)</label>
                     <select className={inputCls} value={facSel} onChange={e => setFacSel(e.target.value)}>
                       <option value="">{facturasDisponibles.length ? 'Seleccionar factura…' : 'No hay facturas disponibles de este cliente'}</option>
-                      {facturasDisponibles.map(d => <option key={d.id} value={d.id}>Doc {d.tipoDoc} N° {d.folio} · {d.fechaEmision} · neto {clp(Number(d.montoNeto) || 0)}</option>)}
+                      {facturasDisponibles.map(d => <option key={d.id} value={d.id}>Doc {d.tipoDoc} N° {d.folio} · {fechaCL(d.fechaEmision)} · neto {clp(Number(d.montoNeto) || 0)}</option>)}
                     </select>
                   </div>
                   <div>

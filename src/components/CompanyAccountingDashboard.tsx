@@ -55,7 +55,6 @@ import FormattedAmountInput from './FormattedAmountInput';
 import SiiFolioControlView from './SiiFolioControlView';
 import AuditorEstadosFinancierosView from './AuditorEstadosFinancierosView';
 import { ProductsServicesView } from './ProductsServicesView';
-import { OperativaComercialView } from './OperativaComercialView';
 import ComprasView from './ComprasView';
 import VentasView from './VentasView';
 import { getNextVoucherNumber } from '../utils/voucherCounter';
@@ -165,7 +164,6 @@ const QUICK_ACCESS_TODOS = [
   { id: 'gestRta', label: 'Gest_Rta · Renta anual (base imponible, CPT, F22)', group: 'IMPUESTOS', icon: ShieldCheck, tab: 'gestRta' },
   { id: 'controlFolios', label: 'Timbraje y Folios SII', group: 'IMPUESTOS', icon: Printer, tab: 'controlFolios' },
   { id: 'rendicionGastos', label: 'Rendición de Gastos & Viáticos', group: 'OPERACIONES', icon: Receipt, tab: 'rendicionGastos' },
-  { id: 'operativaComercial', label: 'Gestión Comercial', group: 'OPERACIONES', icon: ShoppingCart, tab: 'operativaComercial' },
   { id: 'compras', label: 'Compras · Órdenes de Compra', group: 'OPERACIONES', icon: ShoppingBag, tab: 'compras' },
   { id: 'ventas', label: 'Ventas · Órdenes de Venta', group: 'OPERACIONES', icon: ShoppingCart, tab: 'ventas' },
   { id: 'agente', label: 'Upgrade contable', group: 'FINANZAS', icon: Sparkles, tab: 'agente' },
@@ -268,7 +266,7 @@ export default function CompanyAccountingDashboard({
   const [respuestaCuentaId, setRespuestaCuentaId] = useState('');
   const [verTodasCuentas, setVerTodasCuentas] = useState(false);
   const reintentoPendiente = useRef<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'gestRta' | 'rentaAnual' | 'registrosRes19' | 'informeCentroCosto' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'operativaComercial' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'alertas' | 'rentabilidadProyectos' | 'pagoRemuneraciones' | 'presupuesto' | 'vitrinaInformes' | 'equipoAgentes' | 'consolidacion' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
+  const [activeTab, setActiveTab] = useState<'gestRta' | 'rentaAnual' | 'registrosRes19' | 'informeCentroCosto' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'alertas' | 'rentabilidadProyectos' | 'pagoRemuneraciones' | 'presupuesto' | 'vitrinaInformes' | 'equipoAgentes' | 'consolidacion' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
   const [auxSubTab, setAuxSubTab] = useState<'deudores' | 'acreedores'>('deudores');
   const [employeeSubTab, setEmployeeSubTab] = useState<'employees' | 'contracts' | 'attendance' | 'advances' | 'severance' | 'certificates'>('employees');
   const [payrollTab, setPayrollTab] = useState<'NOMINA' | 'LIQUIDACION_INDIVIDUAL' | 'LRD_DT' | 'PREVIRED' | 'PARAMETROS' | 'CONCEPTOS' | 'RELIQUIDACIONES'>('NOMINA');
@@ -298,7 +296,7 @@ export default function CompanyAccountingDashboard({
       'vouchers', 'libroDiario', 'libroMayor', 'balance8', 'balanceIFRS', 
       'estadoResultados', 'analisisAuxiliares', 'analisisCuentas', 'planillaConsultas',
       'conciliacionBancaria', 'rcv', 'formulario29', 'liquidaciones', 
-      'operativaComercial', 'calculator'
+      'calculator'
     ];
   });
 
@@ -488,7 +486,6 @@ export default function CompanyAccountingDashboard({
   const [projects, setProjects] = useState<ProjectMaster[]>([]);
   const [products, setProducts] = useState<ProductService[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [commercialDocuments, setCommercialDocuments] = useState<CommercialDocument[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [payrollSlips, setPayrollSlips] = useState<PayrollSlip[]>([]);
   // Base común · Alertas de la empresa (lo pendiente, desde sus propios datos)
@@ -645,100 +642,6 @@ export default function CompanyAccountingDashboard({
     }
   };
 
-  const handleSaveCommercialDocument = async (
-    docData: CommercialDocument,
-    movements: InventoryMovement[],
-    vouchersToCreate: Voucher[]
-  ) => {
-    if (isReadOnly) {
-      alert('Modo Solo Lectura: El perfil Observador no puede registrar operaciones comerciales ni generar comprobantes.');
-      return;
-    }
-
-    try {
-      // 1. Comprobantes primero y en UNA operación: Finanzas valida todos; si uno no cumple, no se graba nada
-      const pedidos = vouchersToCreate.map(v => {
-        const { id: _sinId, voucherNumber: _sinNumero, ...resto } = v as any;
-        return { comprobante: { ...resto, lines: sanitizeVoucherLines(v.lines || [], accounts), creationMode: 'AUTOMATICO' as const, createdAt: new Date().toISOString() } };
-      });
-      const registrados = await registrarAsientos({ studyId, companyId: company.id, maxNumeroLocal: vouchers.reduce((m, x) => Math.max(m, x.voucherNumber || 0), 0) }, pedidos);
-      const idReal = new Map<string, string>();
-      vouchersToCreate.forEach((v, i) => idReal.set(v.id, registrados[i].id));
-
-      // 2. Documento comercial, enlazado a los comprobantes reales
-      const docPayload: any = {
-        ...docData,
-        createdAt: docData.createdAt || new Date().toISOString()
-      };
-      if (docPayload.voucherIdVentaCompra) docPayload.voucherIdVentaCompra = idReal.get(docPayload.voucherIdVentaCompra) || docPayload.voucherIdVentaCompra;
-      if (docPayload.voucherIdCostoVentas) docPayload.voucherIdCostoVentas = idReal.get(docPayload.voucherIdCostoVentas) || docPayload.voucherIdCostoVentas;
-      const savedDocRef = await addDoc(collection(companyRef, 'commercialDocuments'), docPayload);
-
-      // 3. Movimientos de inventario; stock por bodega y costo promedio ponderado (PMP) en el producto
-      const voucherStock = docPayload.voucherIdCostoVentas || docPayload.voucherIdVentaCompra;
-      for (const mov of movements) {
-        const movPayload = {
-          ...mov,
-          documentId: savedDocRef.id,
-          ...(voucherStock ? { voucherId: voucherStock } : {}),
-          createdAt: mov.createdAt || new Date().toISOString()
-        };
-        await addDoc(collection(companyRef, 'inventoryMovements'), movPayload);
-
-        if (mov.productId) {
-          const productRef = doc(companyRef, 'products', mov.productId);
-          const productSnap = await getDoc(productRef);
-          if (productSnap.exists()) {
-            const currentData = productSnap.data() as ProductService;
-            const currentStocksByWh = { ...(currentData.stocksByWarehouse || {}) };
-            const whKey = mov.warehouseId || currentData.defaultWarehouseId || 'wh-central';
-            const oldWhStock = currentStocksByWh[whKey] ?? currentData.currentStock ?? 0;
-            const newWhStock = mov.type === 'IN' ? (oldWhStock + mov.quantity) : (oldWhStock - mov.quantity);
-            currentStocksByWh[whKey] = newWhStock;
-            const stockAntes = Number(currentData.currentStock) || 0;
-            const pmp = mov.type === 'IN' && mov.unitCost > 0
-              ? nuevoPmp(stockAntes, Number(currentData.purchaseCost) || 0, mov.quantity, mov.unitCost)
-              : (Number(currentData.purchaseCost) || 0);
-
-            await setDoc(productRef, {
-              currentStock: mov.type === 'IN' ? stockAntes + mov.quantity : stockAntes - mov.quantity,
-              stocksByWarehouse: currentStocksByWh,
-              purchaseCost: pmp,
-              updatedAt: new Date().toISOString()
-            }, { merge: true });
-          }
-        }
-      }
-
-      for (const r of registrados) {
-        logAuditEvent({
-          userId: auth.currentUser?.uid || 'anon',
-          userEmail: auth.currentUser?.email || '',
-          studyId,
-          companyId: company.id,
-          action: 'CREAR',
-          module: 'COMPROBANTES',
-          details: `Comprobante comercial #${r.voucherNumber} generado automáticamente (${docData.documentType} #${docData.folio})`
-        });
-      }
-
-      logAuditEvent({
-        userId: auth.currentUser?.uid || 'anon',
-        userEmail: auth.currentUser?.email || '',
-        studyId,
-        companyId: company.id,
-        action: 'CONTABILIZAR',
-        module: 'COMPROBANTES',
-        details: `Documento Operativo ${docData.documentType} #${docData.folio} registrado. Total: $${docData.totalAmount}`
-      });
-
-      await fetchData();
-    } catch (err: any) {
-      console.error('Error al guardar documento comercial:', err);
-      throw err;
-    }
-  };
-
   // HANDLERS PARA MAESTRO DE BODEGAS (ERP FASE 1)
   const handleSaveWarehouse = async (whData: Partial<Warehouse>) => {
     if (isReadOnly) {
@@ -887,9 +790,51 @@ export default function CompanyAccountingDashboard({
     }
 
     try {
+      // Comprobante automático por merma, consumo o ajuste: primero, para que el movimiento quede enlazado y su costo no se contabilice otra vez
+      let voucherId: string | undefined;
+      if (autoVoucher && autoVoucher.lines && autoVoucher.lines.length > 0) {
+        const nextVNum = await siguienteNumeroComprobante();
+        const vLines = autoVoucher.lines as VoucherLine[];
+        const totDeb = vLines.reduce((acc, l) => acc + (Number(l.debit) || 0), 0);
+        const totCred = vLines.reduce((acc, l) => acc + (Number(l.credit) || 0), 0);
+
+        const newVoucher: Voucher = {
+          id: `vouch-${Date.now()}`,
+          companyId: company.id,
+          voucherNumber: nextVNum,
+          date: autoVoucher.date || mov.date || new Date().toISOString().split('T')[0],
+          period: (autoVoucher.date || mov.date || '').slice(0, 7),
+          type: autoVoucher.type || 'Traspaso',
+          gloss: autoVoucher.gloss || `Ajuste Kardex ${mov.movementReason}: ${mov.productName}`,
+          lines: vLines,
+          totalDebit: totDeb,
+          totalCredit: totCred,
+          status: 'Valido',
+          origin: 'Kardex',
+          creationMode: 'AUTOMATICO',
+          createdAt: new Date().toISOString()
+        };
+        // Finanzas valida y graba
+        const { id: _idLocal, ...kardexSinId } = newVoucher;
+        const reg = await registrarAsiento({ studyId, companyId: company.id }, { comprobante: { ...kardexSinId, lines: sanitizeVoucherLines(vLines, accounts) } });
+        voucherId = reg.id;
+        setVouchers(prev => [{ ...newVoucher, id: reg.id }, ...prev]);
+
+        logAuditEvent({
+          userId: auth.currentUser?.uid || 'anon',
+          userEmail: auth.currentUser?.email || '',
+          studyId,
+          companyId: company.id,
+          action: 'CREAR',
+          module: 'COMPROBANTES',
+          details: `Comprobante automático de ajuste de inventario #${reg.voucherNumber} generado.`
+        });
+      }
+
       const movId = `mov-${Date.now()}`;
       const mainMov: InventoryMovement = {
         ...mov,
+        ...(voucherId ? { voucherId } : {}),
         id: movId,
         companyId: company.id,
         createdAt: new Date().toISOString()
@@ -932,51 +877,12 @@ export default function CompanyAccountingDashboard({
           ...prod,
           currentStock: mov.movementReason === 'TRASPASO_BODEGA' ? prod.currentStock : (mov.resultingStock ?? prod.currentStock),
           stocksByWarehouse: currentStocksByWh,
-          purchaseCost: mov.type === 'IN' && (mov.unitCost || 0) > 0 ? (mov.unitCost as number) : prod.purchaseCost,
+          purchaseCost: mov.type === 'IN' && (mov.unitCost || 0) > 0 && mov.movementReason !== 'TRASPASO_BODEGA' ? nuevoPmp(Number(prod.currentStock) || 0, Number(prod.purchaseCost) || 0, Number(mov.quantity) || 0, mov.unitCost as number) : prod.purchaseCost,
           updatedAt: new Date().toISOString()
         };
 
         await setDoc(doc(companyRef, 'products', prod.id), updatedProduct);
         setProducts(prev => prev.map(p => p.id === prod.id ? updatedProduct : p));
-      }
-
-      // Si se solicitó comprobante contable automático por merma, consumo o ajuste
-      if (autoVoucher && autoVoucher.lines && autoVoucher.lines.length > 0) {
-        const nextVNum = await siguienteNumeroComprobante();
-        const vLines = autoVoucher.lines as VoucherLine[];
-        const totDeb = vLines.reduce((acc, l) => acc + (Number(l.debit) || 0), 0);
-        const totCred = vLines.reduce((acc, l) => acc + (Number(l.credit) || 0), 0);
-
-        const newVoucher: Voucher = {
-          id: `vouch-${Date.now()}`,
-          companyId: company.id,
-          voucherNumber: nextVNum,
-          date: autoVoucher.date || mov.date || new Date().toISOString().split('T')[0],
-          period: (autoVoucher.date || mov.date || '').slice(0, 7),
-          type: autoVoucher.type || 'Traspaso',
-          gloss: autoVoucher.gloss || `Ajuste Kardex ${mov.movementReason}: ${mov.productName}`,
-          lines: vLines,
-          totalDebit: totDeb,
-          totalCredit: totCred,
-          status: 'Valido',
-          origin: 'Kardex',
-          creationMode: 'AUTOMATICO',
-          createdAt: new Date().toISOString()
-        };
-        // Finanzas valida y graba
-        const { id: _idLocal, ...kardexSinId } = newVoucher;
-        const reg = await registrarAsiento({ studyId, companyId: company.id }, { comprobante: { ...kardexSinId, lines: sanitizeVoucherLines(vLines, accounts) } });
-        setVouchers(prev => [{ ...newVoucher, id: reg.id }, ...prev]);
-
-        logAuditEvent({
-          userId: auth.currentUser?.uid || 'anon',
-          userEmail: auth.currentUser?.email || '',
-          studyId,
-          companyId: company.id,
-          action: 'CREAR',
-          module: 'COMPROBANTES',
-          details: `Comprobante automático de ajuste de inventario #${nextVNum} generado.`
-        });
       }
 
       // Recargar movimientos de inventario
@@ -1425,7 +1331,6 @@ export default function CompanyAccountingDashboard({
         prodSnap,
         customItemsSnap,
         rcvParamsSnap,
-        commDocsSnap,
         empSnap,
         slipsSnap,
         invMovSnap
@@ -1442,7 +1347,6 @@ export default function CompanyAccountingDashboard({
         getDocs(collection(companyRef, 'products')),
         getDocs(collection(companyRef, 'customAnalysisItems')),
         getDoc(doc(companyRef, 'config', 'rcvParams')),
-        getDocs(collection(companyRef, 'commercialDocuments')),
         getDocs(collection(companyRef, 'employees')),
         getDocs(collection(companyRef, 'payrollSlips')),
         getDocs(collection(companyRef, 'inventoryMovements'))
@@ -1529,10 +1433,6 @@ export default function CompanyAccountingDashboard({
       if (rcvParamsSnap.exists()) {
         setRcvParams(rcvParamsSnap.data() as RCVAccountingParams);
       }
-
-      const fetchedCommDocs = commDocsSnap.docs.map(d => ({ ...d.data(), id: d.id } as CommercialDocument));
-      fetchedCommDocs.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-      setCommercialDocuments(fetchedCommDocs);
 
       setEmployees(empSnap.docs.map(d => ({ ...d.data(), id: d.id } as Employee)));
 
@@ -3996,16 +3896,6 @@ export default function CompanyAccountingDashboard({
     guardar: async (v) => (await registrarAsiento({ studyId, companyId: company.id }, { comprobante: v })).id,
     usuario: () => ({ uid: auth.currentUser?.uid || 'sistema', email: auth.currentUser?.email || '' }),
   });
-
-  const crearComprobanteCompras = async (v: { date: string; gloss: string; lines: VoucherLine[]; origin?: string }): Promise<{ id: string; voucherNumber: number }> =>
-    crearComprobante(contextoContable(), { date: v.date, gloss: v.gloss, lines: sanitizeVoucherLines(v.lines, accounts), origin: v.origin || 'COMPRAS' });
-
-  const reversarComprobanteCompras = async (voucherId: string, gloss: string, date: string): Promise<{ id: string; voucherNumber: number }> => {
-    const snap = await getDoc(doc(companyRef, 'vouchers', voucherId));
-    if (!snap.exists()) throw new Error('No se encontró el comprobante original de la recepción.');
-    const orig = snap.data() as Voucher;
-    return crearComprobanteCompras({ date, gloss, lines: reversarLineas(orig.lines || []) });
-  };
 
   // Comprobante que respalda a un documento del RCV (por enlace directo o por origen)
   const findVoucherForRcv = (docItem: RCVDocument): Voucher | undefined =>
@@ -6615,7 +6505,6 @@ export default function CompanyAccountingDashboard({
           vouchers={vouchers}
           rcvDocuments={rcvDocuments}
           payrollSlips={payrollSlips}
-          commercialDocuments={commercialDocuments}
           auxiliaries={auxiliaries}
           selectedPeriod={selectedRcvPeriod}
           onChangePeriod={(p) => setSelectedRcvPeriod(p)}
@@ -10733,25 +10622,6 @@ export default function CompanyAccountingDashboard({
         />
       )}</PestanaViva>}
 
-      {/* TAB: OPERATIVA COMERCIAL ERP (COMPRAS & VENTAS) */}
-      {pestanaViva('operativaComercial') && <PestanaViva visible={activeTab === 'operativaComercial'}>{(
-        <OperativaComercialView
-          companyId={company.id}
-          companyName={company.name}
-          companyRut={company.rut}
-          products={products}
-          accounts={accounts}
-          auxiliaries={auxiliaries}
-          costCenters={costCenters}
-          expenseItems={expenseItems}
-          commercialDocs={commercialDocuments}
-          warehouses={warehouses}
-          onSaveDocument={(docData, movements, newVouchers) => handleSaveCommercialDocument(docData, movements, newVouchers)}
-          masterParams={rcvParams as any}
-          isReadOnly={isAnalyst || isReadOnly}
-        />
-      )}</PestanaViva>}
-
       {/* TAB: COMPRAS (módulo opcional) */}
       {pestanaViva('compras') && <PestanaViva visible={activeTab === 'compras'}>{(
         comprasActivo ? (
@@ -10765,8 +10635,10 @@ export default function CompanyAccountingDashboard({
             currentUserEmail={currentUserEmail}
             isAdmin={isSuperUser || currentUserRole === UserRole.STUDY_ADMIN}
             isReadOnly={isAnalyst || isReadOnly}
-            onCreateVoucher={crearComprobanteCompras}
-            onReverseVoucher={reversarComprobanteCompras}
+            warehouses={warehouses}
+            costCenters={costCenters}
+            expenseItems={expenseItems}
+            maxNumeroLocal={vouchers.reduce((m, v) => Math.max(m, Number(v.voucherNumber) || 0), 0)}
             onRefresh={fetchData}
           />
         ) : (
@@ -10805,8 +10677,11 @@ export default function CompanyAccountingDashboard({
             currentUserEmail={currentUserEmail}
             isAdmin={isSuperUser || currentUserRole === UserRole.STUDY_ADMIN}
             isReadOnly={isAnalyst || isReadOnly}
-            onCreateVoucher={crearComprobanteCompras}
-            onReverseVoucher={reversarComprobanteCompras}
+            warehouses={warehouses}
+            costCenters={costCenters}
+            expenseItems={expenseItems}
+            masterParams={rcvParams as any}
+            maxNumeroLocal={vouchers.reduce((m, v) => Math.max(m, Number(v.voucherNumber) || 0), 0)}
             onRefresh={fetchData}
           />
         ) : (
@@ -11007,7 +10882,8 @@ export default function CompanyAccountingDashboard({
           else if (viewKey === 'NOMINAS_PAGO') handleOpenModuleInTab('nominasPago');
           else if (viewKey === 'COBRANZA') handleOpenModuleInTab('cobranza');
           else if (viewKey === 'FLUJO_CAJA') handleOpenModuleInTab('flujoDeCaja');
-          else if (viewKey === 'OPERATIVA_COMERCIAL') handleOpenModuleInTab('operativaComercial');
+          else if (viewKey === 'VENTAS' && ventasActivo) handleOpenModuleInTab('ventas');
+          else if (viewKey === 'COMPRAS' && comprasActivo) handleOpenModuleInTab('compras');
           else if (viewKey === 'EMISION_DTE') handleOpenModuleInTab('emisionDte');
           else if (viewKey === 'STOCK_KARDEX') handleOpenModuleInTab('stockKardex');
           else if (viewKey === 'WAREHOUSES') handleOpenModuleInTab('warehouses');

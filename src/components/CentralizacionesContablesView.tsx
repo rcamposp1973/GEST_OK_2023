@@ -37,7 +37,6 @@ import {
   VoucherLine,
   RCVDocument,
   PayrollSlip,
-  CommercialDocument,
   MasterAccountingParameters,
   ExchangeRate,
   Auxiliary
@@ -56,7 +55,6 @@ interface CentralizacionesContablesViewProps {
   vouchers: Voucher[];
   rcvDocuments: RCVDocument[];
   payrollSlips?: PayrollSlip[];
-  commercialDocuments?: CommercialDocument[];
   auxiliaries?: Auxiliary[];
   selectedPeriod: string; // e.g. '2026-10'
   onChangePeriod: (period: string) => void;
@@ -89,7 +87,6 @@ export const CentralizacionesContablesView: React.FC<CentralizacionesContablesVi
   vouchers,
   rcvDocuments,
   payrollSlips = [],
-  commercialDocuments = [],
   auxiliaries = [],
   selectedPeriod,
   onChangePeriod,

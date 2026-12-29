@@ -535,6 +535,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Compensar detalle se puede restringir a una vista. Las pantallas anteriores siguen disponibles desde el módulo nuevo.
 - Cobranza y Nóminas: el calce de notas de crédito guarda la posición correcta de la línea.
 
+## 1.89.1 — 29/12/2026
+- Auxiliares: los movimientos se ven de entrada, una línea cada uno (fecha, comprobante, glosa, cargo, abono), sin abrir documento por documento. "Ver movimientos" permite dejar solo los saldos. El PDF sale igual que la pantalla y el Excel agrega la hoja Movimientos.
+
 ---
 
 ## 1.42.2 — 2026-12-05

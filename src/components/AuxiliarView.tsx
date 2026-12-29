@@ -42,7 +42,7 @@ export default function AuxiliarView({ studyId, company, accounts: cuentasPlan, 
   const [texto, setTexto] = useState('');
   const [soloVencidos, setSoloVencidos] = useState(false);
   const [cerrados, setCerrados] = useState<Record<string, boolean>>({});
-  const [abiertos, setAbiertos] = useState<Record<string, boolean>>({});
+  const [conMovs, setConMovs] = useState(true); // los movimientos se ven de entrada, sin abrir nada
   const [marcados, setMarcados] = useState<string[]>([]);
   const [fechaComp, setFechaComp] = useState('');
   const [trabajando, setTrabajando] = useState(false);
@@ -161,11 +161,14 @@ export default function AuxiliarView({ studyId, company, accounts: cuentasPlan, 
   const tituloInforme = `Auxiliar de ${nombreClase.toLowerCase()}`;
   const alCorte = `Al ${fechaCL(corte || hoyChile())}`;
   const pdf = () => {
-    const fila = (cls: string, a: string, b: string, c: string) => `<tr class="${cls}"><td>${a}</td>${muestraVence ? `<td>${b}</td>` : ''}<td class="n">${c}</td></tr>`;
-    const cuerpo = grupos.map(g => fila('g1', `${esc(g.detalle)} ${esc(g.titulo)}`, '', saldoGrupo(g)) + g.hijos.map(h =>
-      (h.clave ? fila('g2', `${esc(h.titulo)} <span>${esc(h.detalle)}</span>`, '', saldoGrupo(h)) : '') + h.documentos.filter(d => cuentaDe.get(d.cuentaId)?.requiereDocumento).map(d => fila('d', esc(d.etiqueta), d.vence ? fechaCL(d.vence) : '', pesos(d.saldo))).join('')).join('')).join('');
-    triggerIframePrint({ title: `${tituloInforme} - ${company.name}`, styles: 'table{border-collapse:collapse;width:100%}th,td{border:0;padding:3px 4px}th{border-bottom:1px solid #334155;background:none}.n{text-align:right;white-space:nowrap}.g1 td{font-weight:bold;border-top:1px solid #334155;padding-top:9px}.g2 td{padding-left:14px;border-top:1px solid #e2e8f0}.g2 td.n,.d td.n{padding-left:4px}.g2 span{color:#64748b}.d td{color:#475569}.d td:first-child{padding-left:30px}.t td{font-weight:bold;border-top:2px solid #0f172a}',
-      htmlContent: `<h2>${tituloInforme}</h2><p>${esc(company.name)} · RUT ${esc(formatearRut(company.rut))}<br>${alCorte} · ${estado === 'PENDIENTES' ? 'Documentos pendientes' : estado === 'COMPENSADOS' ? 'Documentos compensados' : 'Todos los documentos'}</p><table><thead><tr><th>${orden === 'CUENTA' ? 'Cuenta / auxiliar / documento' : 'Auxiliar / cuenta / documento'}</th>${muestraVence ? '<th>Vence</th>' : ''}<th class="n">Saldo</th></tr></thead><tbody>${cuerpo}${fila('t', 'Total', '', saldoGrupo(total))}</tbody></table>` });
+    const medias = (conMovs ? 5 : 0) + (muestraVence ? 1 : 0);
+    const titulo = (cls: string, a: string, c: string) => `<tr class="${cls}"><td colspan="${1 + medias}">${a}</td><td class="n">${c}</td></tr>`;
+    const doc = (d: DocumentoAux) => (!conMovs ? `<tr class="d"><td>${esc(d.etiqueta)}</td>${muestraVence ? `<td>${fechaCL(d.vence)}</td>` : ''}<td class="n">${pesos(d.saldo)}</td></tr>`
+      : d.movimientos.map((m, i) => `<tr class="d"><td>${i ? '' : esc(d.numero ? d.etiqueta : d.etiqueta.replace(/ · comprobante \d+$/, ''))}</td><td>${fechaCL(m.fecha)}</td><td>${m.numero}</td><td>${esc(m.glosa.slice(0, 60))}</td>${muestraVence ? `<td>${i ? '' : fechaCL(d.vence)}</td>` : ''}<td class="n">${m.debe ? pesos(m.debe) : ''}</td><td class="n">${m.haber ? pesos(m.haber) : ''}</td><td class="n">${i === d.movimientos.length - 1 ? pesos(d.saldo) : ''}</td></tr>`).join(''));
+    const cuerpo = grupos.map(g => titulo('g1', `${esc(g.detalle)} ${esc(g.titulo)}`, saldoGrupo(g)) + g.hijos.map(h =>
+      (h.clave ? titulo('g2', `${esc(h.titulo)} <span>${esc(h.detalle)}</span>`, saldoGrupo(h)) : '') + h.documentos.filter(d => conMovs || cuentaDe.get(d.cuentaId)?.requiereDocumento).map(doc).join('')).join('')).join('');
+    triggerIframePrint({ title: `${tituloInforme} - ${company.name}`, styles: 'table{border-collapse:collapse;width:100%}th,td{border:0;padding:3px 4px}th{border-bottom:1px solid #334155;background:none}.n{text-align:right;white-space:nowrap}.g1 td{font-weight:bold;border-top:1px solid #334155;padding-top:9px}.g2 td{padding-left:14px;border-top:1px solid #e2e8f0}.g2 td.n,.d td.n{padding-left:4px}.g2 span{color:#64748b}.d td{color:#334155;vertical-align:top}.d td:first-child{padding-left:30px}.t td{font-weight:bold;border-top:2px solid #0f172a}',
+      htmlContent: `<h2>${tituloInforme}</h2><p>${esc(company.name)} · RUT ${esc(formatearRut(company.rut))}<br>${alCorte} · ${estado === 'PENDIENTES' ? 'Documentos pendientes' : estado === 'COMPENSADOS' ? 'Documentos compensados' : 'Todos los documentos'}</p><table><thead><tr><th>${orden === 'CUENTA' ? 'Cuenta / auxiliar / documento' : 'Auxiliar / cuenta / documento'}</th>${conMovs ? '<th>Fecha</th><th>Comprob.</th><th>Glosa</th>' : ''}${muestraVence ? '<th>Vence</th>' : ''}${conMovs ? '<th class="n">Cargo</th><th class="n">Abono</th>' : ''}<th class="n">Saldo</th></tr></thead><tbody>${cuerpo}${titulo('t', 'Total', saldoGrupo(total))}</tbody></table>` });
   };
   const excel = () => {
     const filas: (string | number)[][] = [[tituloInforme], [`${company.name} · RUT ${formatearRut(company.rut)}`], [alCorte], [],
@@ -176,6 +179,12 @@ export default function AuxiliarView({ studyId, company, accounts: cuentasPlan, 
     ws['!cols'] = [10, 28, 13, 32, 16, 12, 11, 11, 14, 14, 14, 14, 18].map(wch => ({ wch }));
     ws['!autofilter'] = { ref: `A5:M${filas.length}` };
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, nombreClase);
+    // Segunda hoja: un renglón por movimiento
+    const movs: (string | number)[][] = [['Cuenta', 'Nombre cuenta', 'RUT', 'Auxiliar', 'Documento', 'Vence', 'Fecha', 'Comprobante', 'Glosa', 'Cargo', 'Abono']];
+    grupos.forEach(g => g.hijos.forEach(h => h.documentos.forEach(d => d.movimientos.forEach(m => movs.push([d.cuenta, d.cuentaNombre, d.rut ? rutDe(d.rut, d.rutTexto) : '', d.rut ? nombreDe(d.rut, d.nombre) : '', d.etiqueta, fechaCL(d.vence), fechaCL(m.fecha), m.numero, m.glosa, Math.round(m.debe), Math.round(m.haber)])))));
+    const wm = XLSX.utils.aoa_to_sheet(movs);
+    wm['!cols'] = [10, 28, 13, 32, 18, 11, 11, 12, 50, 14, 14].map(wch => ({ wch })); wm['!autofilter'] = { ref: `A1:K${movs.length}` };
+    XLSX.utils.book_append_sheet(wb, wm, 'Movimientos');
     XLSX.writeFile(wb, `Auxiliar_${nombreClase}_${corte || hoyChile()}.xlsx`);
   };
   const guardarClase = async (a: ChartOfAccount, v: string) => {
@@ -192,7 +201,7 @@ export default function AuxiliarView({ studyId, company, accounts: cuentasPlan, 
     </div>
   );
 
-  const cols = muestraVence ? 5 : 4;
+  const cols = (muestraVence ? 5 : 4) + (conMovs ? 5 : 0);
   const marca = (d: DocumentoAux) => {
     if (d.neto === 0) return <MarcaCompensada letra={letraAuxiliar(clase, d.automatica)} tenue={d.cerrado.slice(0, 7) !== d.fecha.slice(0, 7)} titulo={`Compensado el ${fechaCL(d.cerrado)}${d.automatica ? ' (automático)' : ''}`} />;
     if (d.despues) return <MarcaCompensada letra={letraAuxiliar(clase, d.despues.automatica)} tenue={d.despues.fecha.slice(0, 7) !== d.fecha.slice(0, 7)} texto={`${d.despues.completa ? '' : 'parte '}${fechaCL(d.despues.fecha)}`}
@@ -200,47 +209,40 @@ export default function AuxiliarView({ studyId, company, accounts: cuentasPlan, 
     return null;
   };
 
+  const calcesDeMov = (m: DocumentoAux['movimientos'][number], conLetra: boolean) => m.calces.map(c => (
+    <span key={c.id} className="inline-flex items-center gap-1.5 mr-1.5">
+      {conLetra && <MarcaCompensada letra={letraAuxiliar(clase, c.automatica)} tenue={c.fecha.slice(0, 7) !== m.fecha.slice(0, 7)} titulo={`Compensado el ${fechaCL(c.fecha)}`} texto={c.con ? `con N° ${c.con}` : ''} />}
+      {!soloLectura && esCalceManual(c.id) && <button type="button" disabled={trabajando} className="text-[11px] text-red-700 font-semibold hover:underline" onClick={() => deshacerCalce(c.id)}>Deshacer</button>}
+    </span>
+  ));
+  // Una línea por movimiento: el documento y su vencimiento van solo en la primera, y el saldo en la última
   const filaDocumento = (d: DocumentoAux) => {
-    const abierto = !!abiertos[d.id], puede = !soloLectura && sePuedeCompensar(d);
+    const puede = !soloLectura && sePuedeCompensar(d);
+    const casilla = puede && <input type="checkbox" aria-label={`Marcar ${d.etiqueta}`} checked={marcados.includes(d.id)} onChange={e => setMarcados(p => (e.target.checked ? [...p, d.id] : p.filter(x => x !== d.id)))} />;
+    const vence = <td className={`py-1 px-2 whitespace-nowrap ${vencido(d) ? 'text-red-700 font-semibold' : ''}`} title={vencido(d) ? 'Vencido' : undefined}>{fechaCL(d.vence)}</td>;
+    const cerradoODespues = d.neto === 0 || !!d.despues;
+    if (!conMovs) return (
+      <tr key={d.id} className="hover:bg-slate-50 text-slate-700" data-doc={d.etiqueta}>
+        <td className="py-1 pl-2 w-8">{casilla}</td><td className="py-1 pl-8">{d.etiqueta}</td>{muestraVence && vence}
+        <td className="py-1 px-2">{marca(d)}</td><td className="py-1 px-3 text-right tabular-nums">{pesos(d.saldo)}</td>
+      </tr>);
+    const usado = d.neto !== 0 && !d.despues && !sePuedeCompensar(d);
     return (
       <React.Fragment key={d.id}>
-        <tr className="hover:bg-slate-50 text-slate-700" data-doc={d.etiqueta}>
-          <td className="py-1 pl-2 w-8">{puede && <input type="checkbox" aria-label={`Marcar ${d.etiqueta}`} checked={marcados.includes(d.id)} onChange={e => setMarcados(p => (e.target.checked ? [...p, d.id] : p.filter(x => x !== d.id)))} />}</td>
-          <td className="py-1 pl-8">
-            <button type="button" aria-expanded={abierto} className="inline-flex items-center gap-1 text-left hover:text-indigo-700" onClick={() => setAbiertos(p => ({ ...p, [d.id]: !abierto }))}>
-              {abierto ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}{d.etiqueta}
-            </button>
-          </td>
-          {muestraVence && <td className={`py-1 px-2 whitespace-nowrap ${vencido(d) ? 'text-red-700 font-semibold' : ''}`} title={vencido(d) ? 'Vencido' : undefined}>{fechaCL(d.vence)}</td>}
-          <td className="py-1 px-2">{marca(d)}</td>
-          <td className="py-1 px-3 text-right tabular-nums">{pesos(d.saldo)}</td>
-        </tr>
-        {abierto && (
-          <tr><td /><td colSpan={cols - 1} className="pb-2 pl-8 pr-3">
-            <table className="w-full text-[11px] bg-slate-50 rounded">
-              <thead className="text-slate-500"><tr><th className="text-left font-medium p-1.5">Fecha</th><th className="text-left font-medium p-1.5">Comprobante</th><th className="text-left font-medium p-1.5">Glosa</th><th className="text-right font-medium p-1.5">Cargo</th><th className="text-right font-medium p-1.5">Abono</th><th className="text-left font-medium p-1.5">Compensación</th></tr></thead>
-              <tbody>{d.movimientos.map(m => (
-                <tr key={`${m.voucherId}_${m.lineIndex}`} className="border-t border-slate-200">
-                  <td className="p-1.5 whitespace-nowrap">{fechaCL(m.fecha)}</td>
-                  <td className="p-1.5"><button type="button" className="text-indigo-700 font-semibold hover:underline" onClick={() => onOpenVoucher?.(m.voucherId)}>N° {m.numero}</button></td>
-                  <td className="p-1.5 max-w-[280px] truncate" title={m.glosa}>{m.glosa}</td>
-                  <td className="p-1.5 text-right tabular-nums">{m.debe ? pesos(m.debe) : ''}</td>
-                  <td className="p-1.5 text-right tabular-nums">{m.haber ? pesos(m.haber) : ''}</td>
-                  <td className="p-1.5">{m.calces.map(c => (
-                    <span key={c.id} className="inline-flex items-center gap-1.5 mr-2">
-                      <MarcaCompensada letra={letraAuxiliar(clase, c.automatica)} tenue={c.fecha.slice(0, 7) !== m.fecha.slice(0, 7)} titulo={`Compensado el ${fechaCL(c.fecha)}`} texto={c.con ? `con N° ${c.con}` : ''} />
-                      {!soloLectura && esCalceManual(c.id) && <button type="button" disabled={trabajando} className="text-red-700 font-semibold hover:underline" onClick={() => deshacerCalce(c.id)}>Deshacer</button>}
-                    </span>
-                  ))}</td>
-                </tr>))}
-                {(d.cruce !== 0 || (d.neto !== 0 && !d.despues && !sePuedeCompensar(d))) && <tr className="border-t border-slate-200"><td colSpan={6} className="p-1.5 text-slate-600">
-                  {d.cruce !== 0 && `Cargos ${pesos(d.cargos)}, abonos ${pesos(d.abonos)}, compensado con otros documentos ${pesos(Math.abs(d.cruce))}. `}
-                  {d.neto !== 0 && !d.despues && !sePuedeCompensar(d) && 'Una de sus partidas se usó en otra compensación: deshazla antes de compensar este documento.'}
-                </td></tr>}
-              </tbody>
-            </table>
-          </td></tr>
-        )}
+        {d.movimientos.map((m, i) => { const ultimo = i === d.movimientos.length - 1; return (
+          <tr key={`${m.voucherId}_${m.lineIndex}`} className={`hover:bg-slate-50 text-slate-700 ${i === 0 ? 'border-t border-slate-100' : ''}`} data-doc={i === 0 ? d.etiqueta : undefined} data-mov>
+            <td className="py-1 pl-2 w-8">{i === 0 && casilla}</td>
+            <td className="py-1 pl-8 whitespace-nowrap font-medium">{i === 0 ? (d.numero ? d.etiqueta : d.etiqueta.replace(/ · comprobante \d+$/, '')) : ''}</td>
+            <td className="py-1 px-2 whitespace-nowrap">{fechaCL(m.fecha)}</td>
+            <td className="py-1 px-2 whitespace-nowrap"><button type="button" className="text-indigo-700 font-semibold hover:underline" title="Abrir comprobante" onClick={() => onOpenVoucher?.(m.voucherId)}>{m.numero}</button></td>
+            <td className="py-1 px-2 max-w-[340px] truncate" title={m.glosa}>{m.glosa}</td>
+            {muestraVence && (i === 0 ? vence : <td />)}
+            <td className="py-1 px-2 text-right tabular-nums whitespace-nowrap">{m.debe ? pesos(m.debe) : ''}</td>
+            <td className="py-1 px-2 text-right tabular-nums whitespace-nowrap">{m.haber ? pesos(m.haber) : ''}</td>
+            <td className="py-1 px-2 whitespace-nowrap">{cerradoODespues && i === 0 && <span className="mr-1.5">{marca(d)}</span>}{calcesDeMov(m, !cerradoODespues)}</td>
+            <td className="py-1 px-3 text-right tabular-nums whitespace-nowrap font-semibold">{ultimo ? pesos(d.saldo) : ''}</td>
+          </tr>); })}
+        {usado && <tr><td /><td colSpan={cols - 1} className="pb-1 pl-8 text-[11px] text-slate-600">Una de sus partidas se usó en otra compensación: deshazla antes de compensar este documento.</td></tr>}
       </React.Fragment>
     );
   };
@@ -266,6 +268,7 @@ export default function AuxiliarView({ studyId, company, accounts: cuentasPlan, 
           <select aria-label="Estado" value={estado} onChange={e => setEstado(e.target.value as Estado)} className="border border-slate-300 rounded-lg px-2 py-1.5 bg-white"><option value="PENDIENTES">Pendientes</option><option value="COMPENSADOS">Compensados</option><option value="TODOS">Todos</option></select>
           <select aria-label="Cuenta" value={cuentaSel} onChange={e => setCuentaSel(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1.5 bg-white max-w-[260px]"><option value="">Todas las cuentas ({cuentas.length})</option>{cuentas.map(a => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select>
           <span className="relative flex-1 min-w-[180px]"><Search className="w-3.5 h-3.5 absolute left-2 top-2 text-slate-400" /><input aria-label="Buscar" value={texto} onChange={e => setTexto(e.target.value)} placeholder="Nombre, RUT, documento o monto" className="w-full border border-slate-300 rounded-lg pl-7 pr-2 py-1.5" /></span>
+          <label className="flex items-center gap-1.5"><input type="checkbox" checked={conMovs} onChange={e => setConMovs(e.target.checked)} />Ver movimientos</label>
           {muestraVence && <label className="flex items-center gap-1.5"><input type="checkbox" checked={soloVencidos} onChange={e => setSoloVencidos(e.target.checked)} />Solo vencidos</label>}
           {!soloLectura && <button type="button" className={boton} onClick={() => setVerPropuestas(v => !v)} aria-expanded={verPropuestas}><Sparkles className="w-3.5 h-3.5" />Proponer compensaciones</button>}
         </div>
@@ -297,23 +300,25 @@ export default function AuxiliarView({ studyId, company, accounts: cuentasPlan, 
         <table className="w-full text-xs" data-auxiliar>
           <thead className="text-slate-500 border-b border-slate-300"><tr>
             <th className="w-8" /><th className="text-left font-semibold p-2">{orden === 'CUENTA' ? 'Cuenta, auxiliar y documento' : 'Auxiliar, cuenta y documento'}</th>
+            {conMovs && <><th className="text-left font-semibold p-2">Fecha</th><th className="text-left font-semibold p-2">Comprob.</th><th className="text-left font-semibold p-2">Glosa</th></>}
             {muestraVence && <th className="text-left font-semibold p-2">Vence</th>}
+            {conMovs && <><th className="text-right font-semibold p-2">Cargo</th><th className="text-right font-semibold p-2">Abono</th></>}
             <th className="text-left font-semibold p-2" title="D clientes, A proveedores, H honorarios: compensado automáticamente. C: el resto o hecho a mano. Más tenue: en otro mes. Con fecha: se compensó después de la fecha consultada.">Comp.</th>
             <th className="text-right font-semibold p-2 pr-3">Saldo</th></tr></thead>
           <tbody>
             {grupos.map(g => { const c1 = !!cerrados[g.clave]; return (
               <React.Fragment key={g.clave}>
                 <tr className="border-t border-slate-300 bg-slate-50 font-bold" data-grupo={g.clave}>
-                  <td /><td className="py-2"><button type="button" aria-expanded={!c1} className="inline-flex items-center gap-1 text-left" onClick={() => setCerrados(p => ({ ...p, [g.clave]: !c1 }))}>{c1 ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}<span className="font-mono font-normal text-slate-500">{g.detalle}</span>{g.titulo}</button></td>
-                  {muestraVence && <td />}<td /><td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">{saldoGrupo(g)}</td>
+                  <td /><td colSpan={cols - 2} className="py-2"><button type="button" aria-expanded={!c1} className="inline-flex items-center gap-1 text-left" onClick={() => setCerrados(p => ({ ...p, [g.clave]: !c1 }))}>{c1 ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}<span className="font-mono font-normal text-slate-500">{g.detalle}</span>{g.titulo}</button></td>
+                  <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">{saldoGrupo(g)}</td>
                 </tr>
                 {!c1 && g.hijos.map(h => {
                   const k = `${g.clave}|${h.clave}`, detalla = !!cuentaDe.get(h.documentos[0].cuentaId)?.requiereDocumento;
-                  const cerrado = cerrados[k] ?? !detalla;
+                  const cerrado = cerrados[k] ?? (!detalla && !conMovs);
                   return <React.Fragment key={k}>
                     {(h.clave || orden === 'CUENTA') && <tr className="border-t border-slate-100" data-hijo={h.titulo}>
-                      <td /><td className="py-1.5 pl-4"><button type="button" aria-expanded={!cerrado} className="inline-flex items-center gap-1 text-left font-semibold" onClick={() => setCerrados(p => ({ ...p, [k]: !cerrado }))}>{cerrado ? <ChevronRight className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}{h.titulo}<span className="font-mono font-normal text-slate-500 ml-1">{h.detalle}</span></button></td>
-                      {muestraVence && <td />}<td /><td className="py-1.5 px-3 text-right tabular-nums font-semibold whitespace-nowrap">{saldoGrupo(h)}</td>
+                      <td /><td colSpan={cols - 2} className="py-1.5 pl-4"><button type="button" aria-expanded={!cerrado} className="inline-flex items-center gap-1 text-left font-semibold" onClick={() => setCerrados(p => ({ ...p, [k]: !cerrado }))}>{cerrado ? <ChevronRight className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}{h.titulo}<span className="font-mono font-normal text-slate-500 ml-1">{h.detalle}</span></button></td>
+                      <td className="py-1.5 px-3 text-right tabular-nums font-semibold whitespace-nowrap">{saldoGrupo(h)}</td>
                     </tr>}
                     {!cerrado && h.documentos.map(filaDocumento)}
                   </React.Fragment>;
@@ -321,7 +326,7 @@ export default function AuxiliarView({ studyId, company, accounts: cuentasPlan, 
               </React.Fragment>); })}
             {!grupos.length && <tr><td colSpan={cols} className="p-6 text-center text-slate-500">{calces === null ? 'Leyendo compensaciones…' : !cuentas.length ? `Ninguna cuenta del plan que exija RUT o documento está en ${nombreClase}. Revísalo en "Cuentas de cada vista".` : 'No hay documentos con estos filtros.'}</td></tr>}
           </tbody>
-          {grupos.length > 0 && <tfoot><tr className="border-t-2 border-slate-900 font-bold" data-total><td /><td className="p-2">Total: {enPlural(visibles.length, 'documento', 'documentos')}{totalVencido.length > 0 && <span className="font-normal text-red-700 ml-2">{enPlural(totalVencido.length, 'vencido', 'vencidos')}</span>}</td>{muestraVence && <td />}<td /><td className="p-2 px-3 text-right tabular-nums whitespace-nowrap">{saldoGrupo(total)}</td></tr></tfoot>}
+          {grupos.length > 0 && <tfoot><tr className="border-t-2 border-slate-900 font-bold" data-total><td /><td colSpan={cols - 2} className="p-2">Total: {enPlural(visibles.length, 'documento', 'documentos')}{totalVencido.length > 0 && <span className="font-normal text-red-700 ml-2">{enPlural(totalVencido.length, 'vencido', 'vencidos')}</span>}</td><td className="p-2 px-3 text-right tabular-nums whitespace-nowrap">{saldoGrupo(total)}</td></tr></tfoot>}
         </table>
       </div>
 

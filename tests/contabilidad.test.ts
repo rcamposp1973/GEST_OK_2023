@@ -2239,6 +2239,7 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Auxiliar único: pago sin documento aparece aparte, sin inventar número', hoy.ds.some(d => d.numero === '' && d.saldo === -100 && d.etiqueta === 'Sin documento · comprobante 9'));
     const g = AU.agruparAuxiliar(hoy.ds, 'CUENTA', (_r, n) => n, r => r), g2 = AU.agruparAuxiliar(hoy.ds, 'AUXILIAR', (_r, n) => n, r => r);
     ok('Auxiliar único: cuenta y auxiliar aparecen una sola vez, por ambos órdenes', g.length === 1 && g[0].titulo === 'CLIENTES' && g[0].hijos.length === 1 && g[0].hijos[0].documentos.length === hoy.ds.length && g2[0].titulo === 'METLIFE' && g2[0].hijos[0].titulo === 'CLIENTES' && g2[0].neto === g[0].neto);
+    ok('Auxiliares: los movimientos se ven de entrada, sin abrir cada documento', /\[conMovs, setConMovs\] = useState\(true\)/.test(readFileSync('src/components/AuxiliarView.tsx', 'utf8')));
     for (const f of ['CobranzaView', 'NominasPagoView']) ok(`${f}: el calce guarda la posición real de la línea en el comprobante`, /\.map\(\(l, lIdx\) => \(\{ l, lIdx \}\)\)/.test(readFileSync(`src/components/${f}.tsx`, 'utf8')));
   }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');

@@ -2202,6 +2202,19 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const vista = readFileSync('src/components/AnalisisAuxiliaresView.tsx', 'utf8');
     ok('Auxiliares: usa las compensaciones verificadas y muestra lo compensado con otro documento', /calcesVigentes\(matches, vouchers\)/.test(vista) && /Compensado con otro doc/.test(vista) && !/Falta por cerrar/.test(vista));
   }
+  {
+    const AC = await import('../src/utils/analisisCuenta');
+    const li = (doc: string, d: number, c: number) => ({ accountId: 'cli', accountCode: '1104001', debit: d, credit: c, auxiliaryRut: '99289000-2', documentRef: doc, documentType: '33' });
+    const v = (id: string, n: number, date: string, lines: any[], x: any = {}) => ({ id, voucherNumber: n, date, status: 'Valido', type: 'Traspaso', lines, ...x });
+    const vs: any[] = [v('f', 2636, '2026-01-21', [li('2474', 2134860, 0)]), v('p', 131, '2026-02-05', [li('2474', 0, 2134860)]),
+      v('g', 2637, '2026-01-22', [li('2475', 1000, 0)]), v('q', 90, '2026-01-25', [li('2475', 0, 300)]), v('r', 140, '2026-03-02', [li('2475', 0, 500)]), v('h', 2638, '2026-01-23', [li('2476', 700, 0)]),
+      v('ap', 1, '2027-01-01', [li('2475', 200, 0), li('2476', 700, 0)], { origin: 'APERTURA_ANIO' })];
+    const marca = (corte: string) => { const d = { vouchers: vs, matches: [], accountId: 'cli', corte }; const c = AC.componerCuenta(d); return { c, m: AC.compensadasDespues(d, c) }; };
+    const e = marca('2026-01-31');
+    ok('Compensar: factura de enero pagada en febrero sigue abierta al 31/01 y avisa cuándo se cerró', e.c.abierto === 2134860 + 700 + 700 && e.m.get('f_0')?.fecha === '2026-02-05' && e.m.get('f_0')?.comprobantes.join() === '131' && !!e.m.get('f_0')?.completa);
+    ok('Compensar: pago parcial posterior informa solo esa parte; lo no pagado queda sin marca', e.m.get('g_0')?.monto === 500 && !e.m.get('g_0')?.completa && e.m.get('g_0')?.comprobantes.join() === '140' && !e.m.has('h_0'));
+    ok('Compensar: al mes del pago ya no hay marca posterior', !marca('2026-02-28').m.has('f_0'));
+  }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

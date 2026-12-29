@@ -264,6 +264,40 @@ export function componerCuenta(d: {
   return { lineas, inicio, pareosAntesDeApertura, automaticos: autos, saldo, abierto, compensado: Math.round(compensadoD), diferencia: saldo - abierto };
 }
 
+/** Compensación posterior a la fecha de corte de una partida que a esa fecha estaba abierta. */
+export interface CompensadaDespues { fecha: string; comprobantes: number[]; monto: number; completa: boolean }
+
+/**
+ * Partidas abiertas al corte que hoy ya están compensadas (p. ej. la factura de enero pagada en febrero), por clave de línea.
+ * No cambia el saldo a la fecha: solo informa cuándo y con qué comprobante se cerraron.
+ */
+export function compensadasDespues(d: Parameters<typeof componerCuenta>[0], alCorte: ComposicionCuenta): Map<string, CompensadaDespues> {
+  const out = new Map<string, CompensadaDespues>();
+  const corte = d.corte;
+  if (!corte) return out;
+  // Sin las aperturas posteriores, que harían desaparecer las partidas de este año
+  const hoy = componerCuenta({ ...d, corte: undefined, vouchers: d.vouchers.filter(v => !(v.origin === ORIGEN_APERTURA && (v.date || '') > corte)) });
+  const porLinea = new Map<string, LineaAnalisis[]>();
+  hoy.lineas.forEach(l => { const k = `${l.voucherId}_${l.lineIndex}`; porLinea.set(k, [...(porLinea.get(k) || []), l]); });
+  alCorte.lineas.filter(l => !l.matchId).forEach(l => {
+    const k = `${l.voucherId}_${l.lineIndex}`, partes = porLinea.get(k);
+    if (!partes) return;
+    const lado = l.debit > 0 ? 'debit' : 'credit', otro = lado === 'debit' ? 'credit' : 'debit';
+    const queda = partes.filter(x => !x.matchId).reduce((t, x) => t + x[lado], 0);
+    const monto = Math.round(l[lado] - queda);
+    if (monto < 1) return;
+    const refs = partes.flatMap(x => (x.matchGroup ? x.matchGroup.matchedLines : [])).filter(r => (r.voucherDate || '') > corte);
+    if (!refs.length) return;
+    const cierran = refs.some(r => r[otro] > 0) ? refs.filter(r => r[otro] > 0) : refs;
+    out.set(k, {
+      fecha: cierran.reduce((mx, r) => (r.voucherDate > mx ? r.voucherDate : mx), ''),
+      comprobantes: Array.from(new Set(cierran.map(r => Number(r.voucherNumber || 0)))).filter(Boolean),
+      monto, completa: queda < 1,
+    });
+  });
+  return out;
+}
+
 /** Último día del mes 'AAAA-MM' en texto, sin zona horaria (misma función que analisisMensual.finDeMes). */
 export function finDeMes(periodo: string): string {
   const [a, m] = periodo.split('-').map(Number);

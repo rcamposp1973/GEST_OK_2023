@@ -1,3 +1,5 @@
+import { compensadasDespues, fechaDePareo as fechaDelPareo, type CompensadaDespues } from '../utils/analisisCuenta';
+import { fechaCL as fechaChile } from '../utils/fechasChile';
 import { calcesVigentes } from '../utils/calcesVigentes';
 import { formatearRut } from '../utils/rutFormato';
 import { registrarAsiento, anularAsiento } from '../servicios/finanzas';
@@ -95,6 +97,21 @@ export interface ExtVoucherLine {
   origDebit?: number;
   origCredit?: number;
 }
+
+/** Letra C: partida compensada. Si se compensó después de la fecha consultada, lleva la fecha al lado. Sin C: abierta. */
+const MarcaCompensada: React.FC<{ l: ExtVoucherLine; despues?: CompensadaDespues }> = ({ l, despues }) => {
+  if (!l.matchGroup && !despues) return null;
+  const otros = l.matchGroup ? Array.from(new Set(l.matchGroup.matchedLines.filter(r => r.voucherId !== l.voucherId).map(r => r.voucherNumber))) : despues!.comprobantes;
+  const con = otros.length ? ` con comprobante N° ${otros.join(', ')}` : '';
+  const titulo = l.matchGroup ? `Compensada el ${fechaChile(fechaDelPareo(l.matchGroup))}${con}`
+    : `Abierta a la fecha consultada. ${despues!.completa ? 'Se compensó' : `Se compensaron $${despues!.monto.toLocaleString('es-CL')}`} el ${fechaChile(despues!.fecha)}${con}`;
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap" title={titulo}>
+      <span aria-label={titulo} className="inline-flex items-center justify-center w-5 h-5 rounded text-xs font-black" style={{ backgroundColor: '#0B3D2E', color: '#FF9F1C' }}>C</span>
+      {!l.matchGroup && <span className="text-[10px] font-semibold text-slate-600">{despues!.completa ? '' : 'parte '}{fechaChile(despues!.fecha)}</span>}
+    </span>
+  );
+};
 
 export default function AnalisisCuentasView({
   studyId,
@@ -236,6 +253,12 @@ export default function AnalisisCuentasView({
       corte: fechaCorte || undefined,
     });
   }, [selectedAccountId, selectedAccount, vouchers, matches, fechaCorte]);
+  // Abiertas al corte que se compensaron después (factura de enero pagada en febrero)
+  const despues = useMemo(() => (composicion && selectedAccountId
+    ? compensadasDespues({ vouchers, matches, accountId: selectedAccountId, accountCode: selectedAccount?.code, accountName: selectedAccount?.name, corte: fechaCorte || undefined }, composicion)
+    : new Map<string, CompensadaDespues>()), [composicion, vouchers, matches, selectedAccountId, selectedAccount, fechaCorte]);
+  const despuesDe = (l: { voucherId: string; lineIndex: number; matchId?: string | null }) => (l.matchId ? undefined : despues.get(`${l.voucherId}_${l.lineIndex}`));
+  const textoDespues = (l: ExtVoucherLine) => { const c = despuesDe(l); return c ? `${c.completa ? '' : `$${c.monto.toLocaleString('es-CL')} el `}${fechaChile(c.fecha)}${c.comprobantes.length ? ` (N° ${c.comprobantes.join(', ')})` : ''}` : ''; };
   const accountLines: ExtVoucherLine[] = useMemo(() => (composicion?.lineas || []) as ExtVoucherLine[], [composicion]);
 
   // --- TRABAJO MES A MES: estado de cada mes de la cuenta y marca de "mes compuesto" ---
@@ -1367,6 +1390,7 @@ export default function AnalisisCuentasView({
             <th>Glosa / Detalle</th>
             <th class="text-right">Cargo (Debe)</th>
             <th class="text-right">Abono (Haber)</th>
+            <th>Compensada después</th>
           </tr>
         </thead>
         <tbody>
@@ -1380,6 +1404,7 @@ export default function AnalisisCuentasView({
               <td>${l.gloss}</td>
               <td class="text-right">${l.debit > 0 ? '$' + l.debit.toLocaleString('es-CL') : '-'}</td>
               <td class="text-right">${l.credit > 0 ? '$' + l.credit.toLocaleString('es-CL') : '-'}</td>
+              <td>${textoDespues(l) || '-'}</td>
             </tr>
           `).join('')}
         </tbody>
@@ -1404,19 +1429,19 @@ export default function AnalisisCuentasView({
       [`${company.name} · RUT ${formatearRut(company.rut)}`],
       [`Saldo al ${fechaCorte ? fechaCorte.split('-').reverse().join('-') : 'día de hoy'}${composicion.inicio ? ` (desde la apertura del ${composicion.inicio.split('-').reverse().join('-')})` : ''}`],
       [],
-      ['Fecha', 'Comprobante', 'Tipo', 'RUT', 'Nombre', 'Documento', 'Glosa', 'Debe', 'Haber', 'Saldo'],
+      ['Fecha', 'Comprobante', 'Tipo', 'RUT', 'Nombre', 'Documento', 'Glosa', 'Debe', 'Haber', 'Saldo', 'Compensada después'],
     ];
     let acumulado = 0;
     abiertas.forEach(l => {
       acumulado += l.debit - l.credit;
-      filas.push([l.voucherDate, l.voucherNumber, l.voucherType, l.auxiliaryRut ? formatearRut(l.auxiliaryRut) : '', l.auxiliaryName || '', l.documentRef || '', l.gloss, Math.round(l.debit), Math.round(l.credit), Math.round(acumulado)]);
+      filas.push([fechaChile(l.voucherDate), l.voucherNumber, l.voucherType, l.auxiliaryRut ? formatearRut(l.auxiliaryRut) : '', l.auxiliaryName || '', l.documentRef || '', l.gloss, Math.round(l.debit), Math.round(l.credit), Math.round(acumulado), textoDespues(l)]);
     });
     filas.push([]);
     filas.push(['', '', '', '', '', '', 'Total partidas abiertas', '', '', composicion.abierto]);
     filas.push(['', '', '', '', '', '', 'Saldo según libro mayor', '', '', composicion.saldo]);
     if (composicion.diferencia !== 0) filas.push(['', '', '', '', '', '', 'Diferencia (pareos descuadrados)', '', '', composicion.diferencia]);
     const ws = XLSX.utils.aoa_to_sheet(filas);
-    ws['!cols'] = [{ wch: 11 }, { wch: 11 }, { wch: 9 }, { wch: 13 }, { wch: 28 }, { wch: 14 }, { wch: 40 }, { wch: 14 }, { wch: 14 }, { wch: 14 }];
+    ws['!cols'] = [{ wch: 11 }, { wch: 11 }, { wch: 9 }, { wch: 13 }, { wch: 28 }, { wch: 14 }, { wch: 40 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 24 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Composición');
     XLSX.writeFile(wb, `Analisis_${selectedAccount.code}_${fechaCorte || new Date().toISOString().slice(0, 10)}.xlsx`);
@@ -2333,6 +2358,7 @@ export default function AnalisisCuentasView({
                     <th className="p-2">RUT / Auxiliar</th>
                     <th className="p-2">Doc</th>
                     <th className="p-2">Glosa</th>
+                    <th className="p-2" title="C = compensada. Con fecha al lado: se compensó después de la fecha consultada. Sin C: abierta.">Comp.</th>
                     <th className="p-2 text-right">Monto Cargo</th>
                     <th className="p-2 text-center w-12">Parear</th>
                   </tr>
@@ -2340,7 +2366,7 @@ export default function AnalisisCuentasView({
                 <tbody className="divide-y divide-slate-100">
                   {debitLines.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="p-8 text-center text-slate-400 text-xs">
+                      <td colSpan={9} className="p-8 text-center text-slate-400 text-xs">
                         No hay movimientos de cargo con los filtros actuales.
                       </td>
                     </tr>
@@ -2424,6 +2450,7 @@ export default function AnalisisCuentasView({
                           <td className="px-2 py-0.5 max-w-[160px] truncate text-[11px] text-slate-700" title={l.gloss}>
                             {l.gloss}
                           </td>
+                          <td className="px-2 py-0.5"><MarcaCompensada l={l} despues={despuesDe(l)} /></td>
                           <td className="px-2 py-0.5 text-right font-mono font-bold text-slate-900">
                             ${l.debit.toLocaleString('es-CL')}
                           </td>
@@ -2515,6 +2542,7 @@ export default function AnalisisCuentasView({
                     <th className="p-2">RUT / Auxiliar</th>
                     <th className="p-2">Doc</th>
                     <th className="p-2">Glosa</th>
+                    <th className="p-2" title="C = compensada. Con fecha al lado: se compensó después de la fecha consultada. Sin C: abierta.">Comp.</th>
                     <th className="p-2 text-right">Monto Abono</th>
                     <th className="p-2 text-center w-12">Parear</th>
                   </tr>
@@ -2522,7 +2550,7 @@ export default function AnalisisCuentasView({
                 <tbody className="divide-y divide-slate-100">
                   {creditLines.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="p-8 text-center text-slate-400 text-xs">
+                      <td colSpan={9} className="p-8 text-center text-slate-400 text-xs">
                         No hay movimientos de abono con los filtros actuales.
                       </td>
                     </tr>
@@ -2606,6 +2634,7 @@ export default function AnalisisCuentasView({
                           <td className="px-2 py-0.5 max-w-[160px] truncate text-[11px] text-slate-700" title={l.gloss}>
                             {l.gloss}
                           </td>
+                          <td className="px-2 py-0.5"><MarcaCompensada l={l} despues={despuesDe(l)} /></td>
                           <td className="px-2 py-0.5 text-right font-mono font-bold text-slate-900">
                             ${l.credit.toLocaleString('es-CL')}
                           </td>

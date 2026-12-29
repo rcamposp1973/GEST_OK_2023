@@ -521,6 +521,9 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - Auxiliares: el Excel sale con fechas dd/mm/aaaa y la fecha de corte es la de Chile.
 - Auxiliares: nueva columna "Compensado con otro documento" (también en Excel y PDF), para que cargos, abonos y saldo siempre se expliquen. "Falta por cerrar" ahora se llama "Saldo".
 
+## 1.88.0 — 28/12/2026
+- Compensar: marca "C" (naranja sobre verde botella) en cargos y abonos compensados. Si a la fecha consultada estaba abierta y se compensó después, lleva la fecha al lado. Sin C: abierta. El saldo a la fecha no cambia. El Excel y el informe de partidas abiertas traen la fecha y el comprobante de la compensación posterior.
+
 ---
 
 ## 1.42.2 — 2026-12-05

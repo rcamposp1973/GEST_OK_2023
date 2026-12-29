@@ -2,7 +2,7 @@ import { salidasSinComprobante } from '../utils/stockOrdenes';
 import { faltaCuenta } from '../utils/voucherValidation';
 import { formatearRut } from '../utils/rutFormato';
 import React, { useState, useMemo } from 'react';
-import { InputNumeroEvento } from './ui/NumeroCL';
+import MovimientoKardexModal from './MovimientoKardexModal';
 import {
   Boxes,
   Package,
@@ -28,7 +28,7 @@ import {
   X,
   FileSpreadsheet
 } from 'lucide-react';
-import { ProductService, InventoryMovement, ChartOfAccount, Warehouse, Voucher, MasterAccountingParameters } from '../types';
+import { CostCenterMaster, ExpenseItemMaster, ProductService, InventoryMovement, ChartOfAccount, Warehouse, Voucher, MasterAccountingParameters } from '../types';
 import { StandardModuleHeader } from './StandardModuleHeader';
 
 interface StockKardexViewProps {
@@ -39,11 +39,11 @@ interface StockKardexViewProps {
   accounts: ChartOfAccount[];
   warehouses?: Warehouse[];
   vouchers?: Voucher[];
-  onSaveMovement?: (
-    mov: Partial<InventoryMovement>,
-    targetMov?: Partial<InventoryMovement>,
-    autoVoucher?: Partial<Voucher>
-  ) => Promise<void>;
+  studyId: string;
+  costCenters?: CostCenterMaster[];
+  expenseItems?: ExpenseItemMaster[];
+  /** Tras registrar un movimiento: recarga productos, movimientos y comprobantes */
+  onRegistrado?: () => void;
   onCentralizeVoucher?: (voucher: Omit<Voucher, 'id' | 'createdAt'>) => Promise<string>;
   onNavigateToLibroDiario?: (voucherId?: string) => void;
   onNavigateToVoucher?: (voucherId: string) => void;
@@ -60,7 +60,10 @@ export const StockKardexView: React.FC<StockKardexViewProps> = ({
   accounts,
   warehouses = [],
   vouchers = [],
-  onSaveMovement,
+  studyId,
+  costCenters = [],
+  expenseItems = [],
+  onRegistrado,
   onCentralizeVoucher,
   onNavigateToLibroDiario,
   onNavigateToVoucher,
@@ -96,21 +99,7 @@ export const StockKardexView: React.FC<StockKardexViewProps> = ({
 
   // Modal para Nuevo Movimiento / Ajuste Manual
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  // Form State para Movimiento Manual
-  const [formProdId, setFormProdId] = useState<string>('');
-  const [formReason, setFormReason] = useState<
-    'APERTURA' | 'AJUSTE_INVENTARIO' | 'MERMA' | 'CONSUMO_INTERNO' | 'TRASPASO_BODEGA' | 'COMPRA' | 'DEVOLUCION'
-  >('AJUSTE_INVENTARIO');
-  const [formWhId, setFormWhId] = useState<string>('');
-  const [formTargetWhId, setFormTargetWhId] = useState<string>('');
-  const [formQty, setFormQty] = useState<number>(1);
-  const [formUnitCost, setFormUnitCost] = useState<number>(0);
-  const [formDate, setFormDate] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [formDocRef, setFormDocRef] = useState<string>('');
-  const [formObservations, setFormObservations] = useState<string>('');
-  const [generateVoucher, setGenerateVoucher] = useState<boolean>(true);
+  const [aviso, setAviso] = useState('');
 
   // Filtrar solo productos físicos para Kardex
   const physicalProducts = useMemo(() => {
@@ -157,230 +146,6 @@ export const StockKardexView: React.FC<StockKardexViewProps> = ({
   };
 
   const selectedProductObj = physicalProducts.find(p => p.id === selectedProductId);
-
-  // Abrir modal de nuevo movimiento
-  const handleOpenModal = () => {
-    const defaultWh = warehouses.find(w => w.isDefault)?.id || (warehouses.length > 0 ? warehouses[0].id : '');
-    const defaultProd = selectedProductId !== 'ALL' ? selectedProductId : (physicalProducts.length > 0 ? physicalProducts[0].id : '');
-    const prodObj = physicalProducts.find(p => p.id === defaultProd);
-
-    setFormProdId(defaultProd);
-    setFormWhId(defaultWh);
-    setFormTargetWhId(warehouses.find(w => w.id !== defaultWh)?.id || '');
-    setFormQty(1);
-    setFormUnitCost(prodObj ? prodObj.purchaseCost : 0);
-    setFormReason('AJUSTE_INVENTARIO');
-    setFormDocRef(`AJUSTE-${Date.now().toString().slice(-4)}`);
-    setFormObservations('');
-    setGenerateVoucher(true);
-    setIsModalOpen(true);
-  };
-
-  // Al cambiar el producto en el form, actualizar el costo sugerido
-  const handleProductFormChange = (prodId: string) => {
-    setFormProdId(prodId);
-    const prod = physicalProducts.find(p => p.id === prodId);
-    if (prod) {
-      setFormUnitCost(prod.purchaseCost || 0);
-    }
-  };
-
-  // Enviar movimiento manual
-  const handleFormSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formProdId) {
-      alert('Selecciona un producto para el movimiento.');
-      return;
-    }
-    if (formQty <= 0) {
-      alert('La cantidad debe ser mayor a 0.');
-      return;
-    }
-    if (formReason === 'TRASPASO_BODEGA' && (!formWhId || !formTargetWhId || formWhId === formTargetWhId)) {
-      alert('Para un traspaso debes seleccionar una bodega de origen y una bodega de destino distintas.');
-      return;
-    }
-
-    const prod = physicalProducts.find(p => p.id === formProdId);
-    if (!prod) return;
-
-    const sourceWh = warehouses.find(w => w.id === formWhId);
-    const targetWh = warehouses.find(w => w.id === formTargetWhId);
-
-    // Determinar tipo de movimiento físico
-    let movType: 'IN' | 'OUT' | 'ADJUSTMENT' = 'ADJUSTMENT';
-    if (formReason === 'COMPRA' || formReason === 'APERTURA') {
-      movType = 'IN';
-    } else if (formReason === 'MERMA' || formReason === 'CONSUMO_INTERNO') {
-      movType = 'OUT';
-    } else if (formReason === 'TRASPASO_BODEGA') {
-      movType = 'OUT'; // Para la bodega origen es salida
-    }
-
-    // Calcular nuevo stock consolidado
-    const prevStock = prod.currentStock || 0;
-    const qtyChange = movType === 'IN' ? formQty : (movType === 'OUT' ? -formQty : formQty);
-    const resultingStock = Math.max(0, prevStock + qtyChange);
-
-    // Calcular nuevo PMP si es entrada valorizada
-    let resultingUnitCost = prod.purchaseCost || 0;
-    if (movType === 'IN' && formUnitCost > 0) {
-      const prevTotalVal = prevStock * (prod.purchaseCost || 0);
-      const addedVal = formQty * formUnitCost;
-      const newTotalQty = prevStock + formQty;
-      resultingUnitCost = newTotalQty > 0 ? Math.round((prevTotalVal + addedVal) / newTotalQty) : formUnitCost;
-    }
-
-    const mainMovement: Partial<InventoryMovement> = {
-      companyId,
-      productId: prod.id,
-      productCode: prod.code,
-      productName: prod.name,
-      date: formDate,
-      type: movType,
-      movementReason: formReason,
-      quantity: formQty,
-      unitCost: formUnitCost > 0 ? formUnitCost : (prod.purchaseCost || 0),
-      totalCost: formQty * (formUnitCost > 0 ? formUnitCost : (prod.purchaseCost || 0)),
-      previousStock: prevStock,
-      resultingStock,
-      warehouseId: sourceWh?.id || formWhId || undefined,
-      warehouseName: sourceWh?.name || 'Bodega Central',
-      documentNumber: formDocRef,
-      documentType: formReason,
-      observations: formObservations || `Registro manual de inventario: ${formReason}`,
-      createdAt: new Date().toISOString()
-    };
-
-    // Movimiento complementario de entrada para la bodega de destino si es traspaso
-    let targetMovement: Partial<InventoryMovement> | undefined = undefined;
-    if (formReason === 'TRASPASO_BODEGA' && targetWh) {
-      targetMovement = {
-        companyId,
-        productId: prod.id,
-        productCode: prod.code,
-        productName: prod.name,
-        date: formDate,
-        type: 'IN',
-        movementReason: 'TRASPASO_BODEGA',
-        quantity: formQty,
-        unitCost: mainMovement.unitCost || 0,
-        totalCost: mainMovement.totalCost || 0,
-        previousStock: prevStock,
-        resultingStock: prevStock, // el total consolidado no cambia
-        warehouseId: targetWh.id,
-        warehouseName: targetWh.name,
-        targetWarehouseId: sourceWh?.id,
-        targetWarehouseName: sourceWh?.name,
-        documentNumber: formDocRef,
-        documentType: 'TRASPASO_BODEGA',
-        observations: `Entrada por traspaso desde ${sourceWh?.name || 'Bodega Origen'}`,
-        createdAt: new Date().toISOString()
-      };
-    }
-
-    // Preparar asiento contable automático si está activado
-    let autoVoucher: Partial<Voucher> | undefined = undefined;
-    if (generateVoucher && formReason !== 'TRASPASO_BODEGA') {
-      const invAcc = accounts.find(a => a.code.startsWith('1106') || a.name.toLowerCase().includes('mercader')) || accounts[0];
-      const costTotal = (mainMovement.totalCost || 0);
-
-      if (formReason === 'MERMA') {
-        const mermaAcc = accounts.find(a => a.code.startsWith('52') || a.name.toLowerCase().includes('merma') || a.name.toLowerCase().includes('extraord')) || accounts.find(a => a.type === 'Gasto') || accounts[0];
-        autoVoucher = {
-          date: formDate,
-          type: 'Traspaso',
-          gloss: `Merma de Inventario SKU ${prod.code} (${formQty} ${prod.unitOfMeasure}) - Doc ${formDocRef}`,
-          lines: [
-            {
-              id: 'l1',
-              accountId: mermaAcc.id,
-              accountCode: mermaAcc.code,
-              accountName: mermaAcc.name,
-              debit: costTotal,
-              credit: 0,
-              gloss: `Pérdida por merma/deterioro de existencias`
-            },
-            {
-              id: 'l2',
-              accountId: invAcc.id,
-              accountCode: invAcc.code,
-              accountName: invAcc.name,
-              debit: 0,
-              credit: costTotal,
-              gloss: `Rebaja inventario por merma`
-            }
-          ]
-        };
-      } else if (formReason === 'CONSUMO_INTERNO') {
-        const expenseAcc = accounts.find(a => a.code.startsWith('51') || a.name.toLowerCase().includes('insumo') || a.name.toLowerCase().includes('operac')) || accounts.find(a => a.type === 'Gasto') || accounts[0];
-        autoVoucher = {
-          date: formDate,
-          type: 'Traspaso',
-          gloss: `Consumo Interno de Existencias SKU ${prod.code} (${formQty} ${prod.unitOfMeasure})`,
-          lines: [
-            {
-              id: 'l1',
-              accountId: expenseAcc.id,
-              accountCode: expenseAcc.code,
-              accountName: expenseAcc.name,
-              debit: costTotal,
-              credit: 0,
-              gloss: `Gasto por consumo interno de materiales`
-            },
-            {
-              id: 'l2',
-              accountId: invAcc.id,
-              accountCode: invAcc.code,
-              accountName: invAcc.name,
-              debit: 0,
-              credit: costTotal,
-              gloss: `Rebaja inventario por consumo`
-            }
-          ]
-        };
-      } else if (formReason === 'APERTURA') {
-        const capitalAcc = accounts.find(a => a.code.startsWith('3101') || a.name.toLowerCase().includes('capital') || a.name.toLowerCase().includes('patrimonio')) || accounts[0];
-        autoVoucher = {
-          date: formDate,
-          type: 'Traspaso',
-          gloss: `Inventario Inicial Apertura SKU ${prod.code} (${formQty} ${prod.unitOfMeasure})`,
-          lines: [
-            {
-              id: 'l1',
-              accountId: invAcc.id,
-              accountCode: invAcc.code,
-              accountName: invAcc.name,
-              debit: costTotal,
-              credit: 0,
-              gloss: `Carga inventario inicial`
-            },
-            {
-              id: 'l2',
-              accountId: capitalAcc.id,
-              accountCode: capitalAcc.code,
-              accountName: capitalAcc.name,
-              debit: 0,
-              credit: costTotal,
-              gloss: `Aporte inicial existencias`
-            }
-          ]
-        };
-      }
-    }
-
-    setIsSubmitting(true);
-    try {
-      if (onSaveMovement) {
-        await onSaveMovement(mainMovement, targetMovement, autoVoucher);
-      }
-      setIsModalOpen(false);
-    } catch (err: any) {
-      alert(`Error al registrar movimiento: ${err.message || err}`);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
 
   // Exportar Kardex a CSV
   const handleExportKardexCSV = () => {
@@ -482,9 +247,9 @@ export const StockKardexView: React.FC<StockKardexViewProps> = ({
 
     try {
       setIsCentralizing(true);
-      // Las cuentas son las de Parámetros RCV: el sistema no las busca por nombre
-      const accCosto = accounts.find(a => a.id === masterParams?.costoVentasAccountId) || faltaCuenta('COSTO DE VENTAS (Parámetros RCV)');
-      const accExistencias = accounts.find(a => a.id === masterParams?.inventarioAccountId) || faltaCuenta('EXISTENCIAS (Parámetros RCV)');
+      // Las cuentas son las de Parametrización Maestra: el sistema no las busca por nombre
+      const accCosto = accounts.find(a => a.id === masterParams?.costoVentasAccountId) || faltaCuenta('COSTO DE VENTAS (Centralizaciones › Parametrización Maestra)');
+      const accExistencias = accounts.find(a => a.id === masterParams?.inventarioAccountId) || faltaCuenta('EXISTENCIAS (Centralizaciones › Parametrización Maestra)');
 
       const voucher = {
         companyId,
@@ -531,6 +296,7 @@ export const StockKardexView: React.FC<StockKardexViewProps> = ({
 
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6 animate-fadeIn">
+      {aviso && <p className="rounded-lg px-3 py-2 text-sm bg-emerald-50 border border-emerald-200 text-emerald-900">{aviso}</p>}
       {/* HEADER ESTANDARIZADO DE MÓDULO */}
       <StandardModuleHeader
         title="Kardex de Inventario & Bodegas"
@@ -603,7 +369,7 @@ export const StockKardexView: React.FC<StockKardexViewProps> = ({
 
             {!isReadOnly && (
               <button
-                onClick={handleOpenModal}
+                onClick={() => setIsModalOpen(true)}
                 className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-semibold shadow-2xs transition-all active:scale-95 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -833,7 +599,7 @@ export const StockKardexView: React.FC<StockKardexViewProps> = ({
                             Voucher #{mov.voucherId.slice(-4)}
                           </span>
                         ) : (
-                          <span className="text-[10px] text-slate-400 italic">Automático</span>
+                          <span className="text-[10px] text-slate-400 italic">Sin comprobante</span>
                         )}
                       </td>
                     </tr>
@@ -847,203 +613,13 @@ export const StockKardexView: React.FC<StockKardexViewProps> = ({
 
       {/* MODAL REGISTRO DE MOVIMIENTO / AJUSTE DE STOCK */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl animate-scaleIn max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
-              <div className="flex items-center gap-2">
-                <Boxes className="w-5 h-5 text-indigo-600" />
-                <h2 className="font-bold text-slate-800 text-base">Registrar Movimiento / Ajuste de Inventario</h2>
-              </div>
-              <button
-                onClick={() => setIsModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleFormSubmit} className="space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Motivo del Movimiento *</label>
-                  <select
-                    value={formReason}
-                    onChange={e => setFormReason(e.target.value as any)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold text-slate-800 focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="AJUSTE_INVENTARIO">Ajuste por Toma Física (Inventario)</option>
-                    <option value="MERMA">Merma, Daño o Vencimiento (Pérdida)</option>
-                    <option value="CONSUMO_INTERNO">Consumo Interno / Uso Operacional</option>
-                    <option value="TRASPASO_BODEGA">Traspaso entre Bodegas</option>
-                    <option value="APERTURA">Apertura Inicial de Inventario</option>
-                    <option value="COMPRA">Recepción Manual de Mercaderías</option>
-                    <option value="DEVOLUCION">Devolución de Existencias</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Fecha del Movimiento *</label>
-                  <input
-                    type="date"
-                    required
-                    value={formDate}
-                    onChange={e => setFormDate(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono font-medium focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Producto / Artículo *</label>
-                <select
-                  required
-                  value={formProdId}
-                  onChange={e => handleProductFormChange(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold text-slate-800 focus:ring-2 focus:ring-indigo-500"
-                >
-                  <option value="">-- Seleccionar Producto Físico --</option>
-                  {physicalProducts.map(p => (
-                    <option key={p.id} value={p.id}>
-                      {p.code} - {p.name} (Stock Actual: {p.currentStock} {p.unitOfMeasure} | PMP: {formatCLP(p.purchaseCost)})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    {formReason === 'TRASPASO_BODEGA' ? 'Bodega Origen *' : 'Bodega Asignada *'}
-                  </label>
-                  <select
-                    required
-                    value={formWhId}
-                    onChange={e => setFormWhId(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold text-slate-800 focus:ring-2 focus:ring-indigo-500"
-                  >
-                    {warehouses.map(w => (
-                      <option key={w.id} value={w.id}>
-                        {w.code} - {w.name} {w.isDefault ? '(Principal)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {formReason === 'TRASPASO_BODEGA' && (
-                  <div>
-                    <label className="block font-semibold text-indigo-900 mb-1">Bodega Destino *</label>
-                    <select
-                      required
-                      value={formTargetWhId}
-                      onChange={e => setFormTargetWhId(e.target.value)}
-                      className="w-full px-3 py-2 border border-indigo-300 bg-indigo-50/50 rounded-lg font-semibold text-indigo-900 focus:ring-2 focus:ring-indigo-500"
-                    >
-                      <option value="">-- Seleccionar Destino --</option>
-                      {warehouses
-                        .filter(w => w.id !== formWhId)
-                        .map(w => (
-                          <option key={w.id} value={w.id}>
-                            {w.code} - {w.name}
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Cantidad *</label>
-                  <InputNumeroEvento
-                    min="1"
-                    required
-                    value={formQty}
-                    onChange={e => setFormQty(Math.max(1, parseInt(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono font-bold text-slate-800 focus:ring-2 focus:ring-indigo-500"
-  decimales={0}
-/>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Costo Unitario ($)</label>
-                  <InputNumeroEvento
-                    min="0"
-                    value={formUnitCost}
-                    onChange={e => setFormUnitCost(Math.max(0, parseInt(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono font-bold text-slate-800 focus:ring-2 focus:ring-indigo-500"
-  decimales={0}
-/>
-                  <p className="text-[10px] text-slate-500 mt-0.5">Sugerido según PMP actual</p>
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">N° Documento / Folio de Respaldo</label>
-                <input
-                  type="text"
-                  placeholder="Ej: Acta de Merma #04, Guía de Traslado #102, Acta Toma Física"
-                  value={formDocRef}
-                  onChange={e => setFormDocRef(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Observaciones / Justificación</label>
-                <textarea
-                  rows={2}
-                  placeholder="Detalles sobre el motivo o estado del producto..."
-                  value={formObservations}
-                  onChange={e => setFormObservations(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              {formReason !== 'TRASPASO_BODEGA' && (
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                  <label className="flex items-center gap-2 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={generateVoucher}
-                      onChange={e => setGenerateVoucher(e.target.checked)}
-                      className="rounded text-indigo-600 focus:ring-indigo-500 w-4 h-4"
-                    />
-                    <div>
-                      <span className="font-semibold text-slate-800 block">
-                        Generar Asiento Contable Automático en Libro Diario
-                      </span>
-                      <span className="text-[11px] text-slate-500">
-                        {formReason === 'MERMA' && 'Gasto Pérdida por Mermas (Debe) / Mercaderías en Bodega (Haber)'}
-                        {formReason === 'CONSUMO_INTERNO' && 'Gasto Consumo Interno (Debe) / Mercaderías en Bodega (Haber)'}
-                        {formReason === 'APERTURA' && 'Mercaderías en Bodega (Debe) / Capital Inicial (Haber)'}
-                        {formReason === 'AJUSTE_INVENTARIO' && 'Ajuste valorizado automático en cuenta de inventarios'}
-                        {formReason === 'COMPRA' && 'Mercaderías en Bodega (Debe) / Cuenta por Pagar (Haber)'}
-                        {formReason === 'DEVOLUCION' && 'Regularización automática'}
-                      </span>
-                    </div>
-                  </label>
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 text-slate-600 hover:text-slate-800 font-semibold"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-5 py-2 rounded-xl shadow-xs disabled:opacity-50"
-                >
-                  {isSubmitting ? 'Procesando...' : 'Confirmar & Guardar Movimiento'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <MovimientoKardexModal
+          studyId={studyId} companyId={companyId} productos={physicalProducts} bodegas={warehouses} cuentas={accounts} movimientos={movements}
+          centrosCosto={costCenters} items={expenseItems} parametros={masterParams} maxNumeroLocal={vouchers.reduce((m, v) => Math.max(m, Number(v.voucherNumber) || 0), 0)}
+          productoInicial={selectedProductId !== 'ALL' ? selectedProductId : ''}
+          onCerrar={() => setIsModalOpen(false)}
+          onRegistrado={texto => { setIsModalOpen(false); setAviso(texto); onRegistrado?.(); }}
+        />
       )}
     </div>
   );

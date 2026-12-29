@@ -1353,6 +1353,8 @@ export interface InventoryMovement {
   targetWarehouseName?: string;
   voucherId?: string;
   commercialDocId?: string;
+  /** Cuenta que eligió el usuario como contrapartida: se propone la próxima vez */
+  contraAccountId?: string;
   documentNumber?: string;
   documentType?: string;
   rutContraparte?: string;

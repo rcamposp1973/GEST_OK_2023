@@ -2391,6 +2391,24 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const vv = readFileSync('src/components/VentasView.tsx', 'utf8'), cc = readFileSync('src/components/ComprasView.tsx', 'utf8'), dd = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
     ok('Ventas y Compras graban comprobante, stock y orden juntos; Gestión comercial ya no existe', [vv, cc].every(x => (x.match(/moverOrden</g) || []).length === 2 && !/onCreateVoucher/.test(x)) && !/operativaComercial|commercialDocuments/i.test(dd));
   }
+  { // Kardex: movimientos manuales sin cuentas adivinadas
+    const S = await import('../src/utils/stockOrdenes');
+    const producto: any = { id: 'p', code: 'P1', name: 'Audífono', type: 'PRODUCT', unitOfMeasure: 'UN', currentStock: 10, purchaseCost: 1000, stocksByWarehouse: { a: 6, b: 4 }, allowNegativeStock: false };
+    const M = (motivo: any, cantidad: number, x: any = {}) => S.planManual({ motivo, producto, cantidad, bodega: { id: 'a', name: 'Central' }, companyId: 'c', fecha: '2027-01-10', ahora: 'x', ...x });
+    const st = (r: any) => [r.cambios[0].campos.currentStock, r.cambios[0].campos.stocksByWarehouse.a, r.cambios[0].campos.stocksByWarehouse.b, r.cambios[0].campos.purchaseCost].join();
+    const falta = M('CONTEO', 4), sobra = M('CONTEO', 9);
+    ok('Kardex: la toma física calcula si falta o sobra, en la bodega y en el total', falta.sentido === 'OUT' && falta.valor === 2000 && st(falta) === '8,4,4,1000' && sobra.sentido === 'IN' && st(sobra) === '13,9,4,1000' && M('CONTEO', 0).cantidad === 6 && M('CONTEO', 6).errores.length === 1);
+    ok('Kardex: una merma no puede superar lo que hay en la bodega y sale al costo promedio', st(M('MERMA', 2, { costo: 99999 })) === '8,4,4,1000' && M('MERMA', 2, { costo: 99999 }).valor === 2000 && /hay 6 UN en Central/.test(M('MERMA', 7).errores[0]));
+    const tr = M('TRASPASO_BODEGA', 5, { destino: { id: 'b', name: 'Norte' } });
+    ok('Kardex: el traspaso no cambia el total ni el costo', st(tr) === '10,1,9,1000' && tr.movimientos.length === 2 && tr.movimientos[1].type === 'IN' && M('TRASPASO_BODEGA', 5).errores.length === 1);
+    ok('Kardex: la devolución de un cliente entra y la hecha a un proveedor sale', st(M('DEVOLUCION_CLIENTE', 2, { costo: 1000 })) === '12,8,4,1000' && st(M('DEVOLUCION_PROVEEDOR', 2)) === '8,4,4,1000');
+    ok('Kardex: un ingreso recalcula el costo promedio y exige su costo', st(M('COMPRA', 10, { costo: 2000 })) === '20,16,4,1500' && M('COMPRA', 1, { costo: 0 }).errores.length === 1);
+    const A = (id: string) => ({ id, code: id, name: id } as any);
+    const l1 = S.lineasMovimientoManual({ sentido: 'OUT', valor: 2000, existencias: A('ex'), contra: A('mer'), glosa: 'g', costCenter: 'CC1' }), l2 = S.lineasMovimientoManual({ sentido: 'IN', valor: 500, existencias: A('ex'), contra: A('sob'), glosa: 'g' });
+    ok('Kardex: el comprobante va contra la cuenta elegida y cuadra', l1[0].accountId === 'mer' && l1[0].debit === 2000 && l1[0].costCenter === 'CC1' && l1[1].accountId === 'ex' && l1[1].credit === 2000 && l2[0].accountId === 'ex' && l2[1].credit === 500);
+    const kv = readFileSync('src/components/StockKardexView.tsx', 'utf8') + readFileSync('src/components/MovimientoKardexModal.tsx', 'utf8');
+    ok('Kardex: ninguna cuenta se busca por código o nombre', !/accounts\[0\]|startsWith\('\d|name\.toLowerCase\(\)\.includes\('(merma|capital|insumo)/.test(kv));
+  }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

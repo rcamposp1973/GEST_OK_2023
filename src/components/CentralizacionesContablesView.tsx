@@ -1123,7 +1123,7 @@ export const CentralizacionesContablesView: React.FC<CentralizacionesContablesVi
                     Gestiona fichas de activos, cálculo de depreciación tributaria lineal/acelerada y financiera bajo norma IFRS.
                   </p>
                   <div className="pt-2 text-indigo-700 font-semibold text-xs flex items-center gap-1.5">
-                    <span>✓ Cuenta Gasto y Dep. Acumulada parametrizadas</span>
+                    <span>La depreciación se calcula y contabiliza en Activo fijo.</span>
                   </div>
                 </div>
               </div>

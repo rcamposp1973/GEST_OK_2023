@@ -59,8 +59,8 @@ export function lineasCostoVentas(
     const p = productos.find(x => x.id === l.productId);
     const costo = p?.costOfGoodsAccountId || params?.costoVentasAccountId;
     const existencias = p?.inventoryAssetAccountId || params?.inventarioAccountId;
-    if (!costo || !accounts.some(a => a.id === costo)) faltaCuenta(`COSTO DE VENTAS (producto ${p?.name || l.productName || l.productId})`);
-    if (!existencias || !accounts.some(a => a.id === existencias)) faltaCuenta(`EXISTENCIAS (producto ${p?.name || l.productName || l.productId})`);
+    if (!costo || !accounts.some(a => a.id === costo)) faltaCuenta(`COSTO DE VENTAS (en el producto ${p?.name || l.productName || l.productId} o en Centralizaciones › Parametrización Maestra)`);
+    if (!existencias || !accounts.some(a => a.id === existencias)) faltaCuenta(`EXISTENCIAS (en el producto ${p?.name || l.productName || l.productId} o en Centralizaciones › Parametrización Maestra)`);
     const k = `${costo}|${existencias}|${l.costCenter || ''}|${l.expenseItem || ''}`;
     const g = grupos.get(k) || { costo: costo!, existencias: existencias!, costCenter: l.costCenter, expenseItem: l.expenseItem, monto: 0 };
     g.monto += monto;

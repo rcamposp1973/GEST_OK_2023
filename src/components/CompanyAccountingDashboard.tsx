@@ -70,7 +70,6 @@ import { RentaAnualView } from './RentaAnualView';
 import { RegistrosRes19View } from './RegistrosRes19View';
 import { validarNaturalezaParametros } from '../utils/validarParametros';
 import { crearComprobante, reversarLineas, type ContextoContable } from '../utils/capaContable';
-import { nuevoPmp } from '../utils/costoVentas';
 import { abrirDocumento } from '../utils/visorDocumentos';
 import { archivoXmlDte, NOMBRE_DTE } from '../utils/dteRepresentacion';
 import { nuevoIdAsiento, registrarAsiento, registrarAsientos, actualizarAsiento, anularAsiento, anularAsientos, reactivarAsiento, eliminarAsientos, exigirPeriodosAbiertos } from '../servicios/finanzas';
@@ -779,135 +778,6 @@ export default function CompanyAccountingDashboard({
   };
 
   // HANDLER PARA MOVIMIENTOS MANUALES Y TRASPASOS DE KARDEX
-  const handleSaveInventoryMovement = async (
-    mov: Partial<InventoryMovement>,
-    targetMov?: Partial<InventoryMovement>,
-    autoVoucher?: Partial<Voucher>
-  ) => {
-    if (isReadOnly) {
-      alert('Modo Solo Lectura: No tienes permisos para registrar movimientos de inventario.');
-      return;
-    }
-
-    try {
-      // Comprobante automático por merma, consumo o ajuste: primero, para que el movimiento quede enlazado y su costo no se contabilice otra vez
-      let voucherId: string | undefined;
-      if (autoVoucher && autoVoucher.lines && autoVoucher.lines.length > 0) {
-        const nextVNum = await siguienteNumeroComprobante();
-        const vLines = autoVoucher.lines as VoucherLine[];
-        const totDeb = vLines.reduce((acc, l) => acc + (Number(l.debit) || 0), 0);
-        const totCred = vLines.reduce((acc, l) => acc + (Number(l.credit) || 0), 0);
-
-        const newVoucher: Voucher = {
-          id: `vouch-${Date.now()}`,
-          companyId: company.id,
-          voucherNumber: nextVNum,
-          date: autoVoucher.date || mov.date || new Date().toISOString().split('T')[0],
-          period: (autoVoucher.date || mov.date || '').slice(0, 7),
-          type: autoVoucher.type || 'Traspaso',
-          gloss: autoVoucher.gloss || `Ajuste Kardex ${mov.movementReason}: ${mov.productName}`,
-          lines: vLines,
-          totalDebit: totDeb,
-          totalCredit: totCred,
-          status: 'Valido',
-          origin: 'Kardex',
-          creationMode: 'AUTOMATICO',
-          createdAt: new Date().toISOString()
-        };
-        // Finanzas valida y graba
-        const { id: _idLocal, ...kardexSinId } = newVoucher;
-        const reg = await registrarAsiento({ studyId, companyId: company.id }, { comprobante: { ...kardexSinId, lines: sanitizeVoucherLines(vLines, accounts) } });
-        voucherId = reg.id;
-        setVouchers(prev => [{ ...newVoucher, id: reg.id }, ...prev]);
-
-        logAuditEvent({
-          userId: auth.currentUser?.uid || 'anon',
-          userEmail: auth.currentUser?.email || '',
-          studyId,
-          companyId: company.id,
-          action: 'CREAR',
-          module: 'COMPROBANTES',
-          details: `Comprobante automático de ajuste de inventario #${reg.voucherNumber} generado.`
-        });
-      }
-
-      const movId = `mov-${Date.now()}`;
-      const mainMov: InventoryMovement = {
-        ...mov,
-        ...(voucherId ? { voucherId } : {}),
-        id: movId,
-        companyId: company.id,
-        createdAt: new Date().toISOString()
-      } as InventoryMovement;
-
-      await addDoc(collection(companyRef, 'inventoryMovements'), mainMov);
-
-      if (targetMov) {
-        const targetId = `mov-${Date.now()}-target`;
-        const tMov: InventoryMovement = {
-          ...targetMov,
-          id: targetId,
-          companyId: company.id,
-          createdAt: new Date().toISOString()
-        } as InventoryMovement;
-        await addDoc(collection(companyRef, 'inventoryMovements'), tMov);
-      }
-
-      // Actualizar stock del producto
-      const prod = products.find(p => p.id === mov.productId);
-      if (prod) {
-        const currentStocksByWh = { ...(prod.stocksByWarehouse || {}) };
-        
-        if (mov.movementReason === 'TRASPASO_BODEGA' && targetMov) {
-          // Disminuir de bodega origen y aumentar en bodega destino
-          if (mov.warehouseId) {
-            const oldSourceStock = currentStocksByWh[mov.warehouseId] ?? prod.currentStock ?? 0;
-            currentStocksByWh[mov.warehouseId] = Math.max(0, oldSourceStock - (mov.quantity || 0));
-          }
-          if (targetMov.warehouseId) {
-            const oldTargetStock = currentStocksByWh[targetMov.warehouseId] ?? 0;
-            currentStocksByWh[targetMov.warehouseId] = oldTargetStock + (targetMov.quantity || 0);
-          }
-        } else if (mov.warehouseId) {
-          const oldStock = currentStocksByWh[mov.warehouseId] ?? prod.currentStock ?? 0;
-          currentStocksByWh[mov.warehouseId] = mov.type === 'IN' ? (oldStock + (mov.quantity || 0)) : (oldStock - (mov.quantity || 0));
-        }
-
-        const updatedProduct: ProductService = {
-          ...prod,
-          currentStock: mov.movementReason === 'TRASPASO_BODEGA' ? prod.currentStock : (mov.resultingStock ?? prod.currentStock),
-          stocksByWarehouse: currentStocksByWh,
-          purchaseCost: mov.type === 'IN' && (mov.unitCost || 0) > 0 && mov.movementReason !== 'TRASPASO_BODEGA' ? nuevoPmp(Number(prod.currentStock) || 0, Number(prod.purchaseCost) || 0, Number(mov.quantity) || 0, mov.unitCost as number) : prod.purchaseCost,
-          updatedAt: new Date().toISOString()
-        };
-
-        await setDoc(doc(companyRef, 'products', prod.id), updatedProduct);
-        setProducts(prev => prev.map(p => p.id === prod.id ? updatedProduct : p));
-      }
-
-      // Recargar movimientos de inventario
-      const invMovSnap = await getDocs(collection(companyRef, 'inventoryMovements'));
-      const fetchedInvMov = invMovSnap.docs.map(d => ({ ...d.data(), id: d.id } as InventoryMovement));
-      fetchedInvMov.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-      setInventoryMovements(fetchedInvMov);
-
-      logAuditEvent({
-        userId: auth.currentUser?.uid || 'anon',
-        userEmail: auth.currentUser?.email || '',
-        studyId,
-        companyId: company.id,
-        action: 'CREAR',
-        module: 'INVENTARIOS',
-        details: `Movimiento de Kardex registrado: ${mov.type} ${mov.quantity} ${prod?.unitOfMeasure || 'UN'} (${mov.movementReason})`
-      });
-    } catch (err: any) {
-      console.error('Error al guardar movimiento de inventario:', err);
-      alert(`Error al guardar movimiento de inventario: ${err.message || err}`);
-    }
-  };
-
-
-
   // UI states for vouchers
   const [selectedVoucher, setSelectedVoucher] = useState<Voucher | null>(null);
   const [selectedVoucherIds, setSelectedVoucherIds] = useState<string[]>([]);
@@ -10703,7 +10573,10 @@ export default function CompanyAccountingDashboard({
           vouchers={vouchers}
           masterParams={rcvParams as any}
           selectedPeriod={selectedRcvPeriod}
-          onSaveMovement={handleSaveInventoryMovement}
+          studyId={studyId}
+          costCenters={costCenters}
+          expenseItems={expenseItems}
+          onRegistrado={fetchData}
           onCentralizeVoucher={async (voucherData) => {
             const creado = await crearComprobante(contextoContable(), {
               date: voucherData.date, gloss: voucherData.gloss, lines: voucherData.lines as VoucherLine[],

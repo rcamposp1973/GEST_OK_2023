@@ -559,6 +559,16 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.95.0 — 29/12/2026 · Kardex: sin cuentas adivinadas
+
+- Movimientos manuales: la contrapartida la elige el usuario y el sistema propone la última que usó. Antes la buscaba por código o nombre, y podía caer en cualquier cuenta.
+- Toma física: se escribe lo contado y el sistema calcula si sobra o falta. Antes solo sumaba, y en la bodega restaba.
+- Devolución de cliente (entra) y a proveedor (sale) por separado. Las compras y devoluciones a proveedor se contabilizan con su documento del RCV.
+- No se puede sacar ni traspasar más de lo que hay en la bodega. Lo que sale va al costo promedio.
+- Movimiento, stock y comprobante se graban juntos.
+
+---
+
 ## 1.94.0 — 29/12/2026 · Gestión comercial se une a Ventas y Compras
 
 - Se retiró Gestión comercial: contabilizaba cotizaciones y órdenes como si fueran facturas. Sus registros, si los hubiera, no se borran.

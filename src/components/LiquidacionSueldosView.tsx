@@ -1050,7 +1050,8 @@ export const LiquidacionSueldosView: React.FC<LiquidacionSueldosViewProps> = ({
       alert(`No se generó el LRE de ${periodStr}: falta completar lo siguiente.\n\n• ` + r.errores.join('\n• '));
       return;
     }
-    if (r.avisos.length) alert('Revisa antes de cargar en la DT:\n\n• ' + r.avisos.join('\n• '));
+    // Un dato supuesto no se declara sin que el contador lo acepte
+    if (r.avisos.length && !window.confirm('Revisa antes de cargar en la DT:\n\n• ' + r.avisos.join('\n• ') + '\n\n¿Descargar el archivo así? Con Cancelar puedes corregir primero la ficha.')) return;
     const blob = new Blob([aAnsi(r.texto)], { type: 'text/csv;charset=windows-1252;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

@@ -60,12 +60,12 @@ export default function Login({ onBackToLanding, initialEmail = '' }: LoginProps
         details: `Solicitud de restablecimiento de clave para ${cleanEmail}`
       });
 
-      setResetSuccess(`Se ha enviado un enlace con las instrucciones para restablecer tu contraseña a ${cleanEmail}. Por favor revisa tu bandeja de entrada o carpeta de spam.`);
+setResetSuccess(`Si ${cleanEmail} está registrado, recibirás un correo con el enlace para cambiar tu clave. Revisa también la carpeta de spam.`);
     } catch (err: any) {
       console.error("Forgot password error:", err);
       const code = err?.code || '';
       if (code.includes('auth/user-not-found')) {
-        setError('El correo electrónico ingresado no se encuentra registrado en la plataforma.');
+        setResetSuccess(`Si ${cleanEmail} está registrado, recibirás un correo con el enlace para cambiar tu clave. Revisa también la carpeta de spam.`); // no se revela si el correo existe
       } else if (code.includes('auth/invalid-email')) {
         setError('El correo electrónico no tiene un formato válido.');
       } else {

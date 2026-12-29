@@ -11057,6 +11057,7 @@ export default function CompanyAccountingDashboard({
       {/* TAB: AGING DE DEUDAS & CARTERA GERENCIAL (CAPA 4) */}
       {pestanaViva('agingDeudas') && <PestanaViva visible={activeTab === 'agingDeudas'}>{(
         <AgingDeudasView
+          studyId={studyId}
           company={company}
           rcvDocuments={rcvDocuments}
           vouchers={vouchers}

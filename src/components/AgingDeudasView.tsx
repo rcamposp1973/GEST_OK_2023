@@ -1,5 +1,9 @@
 import { formatearRut } from '../utils/rutFormato';
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
+import { collection, getDocs } from 'firebase/firestore';
+import { db } from '../lib/firebase';
+import { agingDesdeLibros } from '../utils/aging';
+import type { AccountMatch } from '../types';
 import {
   Clock,
   DollarSign,
@@ -33,6 +37,7 @@ import * as XLSX from 'xlsx';
 import { StandardModuleHeader } from './StandardModuleHeader';
 
 interface AgingDeudasViewProps {
+  studyId: string;
   company: Company;
   rcvDocuments: RCVDocument[];
   vouchers: Voucher[];
@@ -77,6 +82,7 @@ interface InvoiceAgingItem {
 }
 
 export const AgingDeudasView: React.FC<AgingDeudasViewProps> = ({
+  studyId,
   company,
   rcvDocuments,
   vouchers,
@@ -120,67 +126,26 @@ export const AgingDeudasView: React.FC<AgingDeudasViewProps> = ({
     return new Date(y, m, 0); // Último día del mes
   }, [periodStr]);
 
+  // Los saldos salen de los libros (auxiliar único): una factura pagada o compensada no se lista
+  const [calces, setCalces] = useState<AccountMatch[] | null>(null);
+  const [errorCalces, setErrorCalces] = useState('');
+  useEffect(() => {
+    let vivo = true;
+    getDocs(collection(db, 'studies', studyId, 'companies', company.id, 'accountMatches'))
+      .then(s => { if (vivo) { setCalces(s.docs.map(d => ({ ...(d.data() as AccountMatch), id: d.id })).filter(m => m.status !== 'DESCALZADO')); setErrorCalces(''); } })
+      .catch(e => { if (vivo) setErrorCalces(e?.message || 'sin conexión'); });
+    return () => { vivo = false; };
+  }, [studyId, company.id, vouchers]);
+  const libros = useMemo(() => {
+    if (!calces) return { cobrar: [], pagar: [], sinContabilizar: 0 };
+    const corte = `${cutOffDate.getFullYear()}-${String(cutOffDate.getMonth() + 1).padStart(2, '0')}-${String(cutOffDate.getDate()).padStart(2, '0')}`;
+    return agingDesdeLibros({ vouchers, matches: calces, accounts, corte, rcv: rcvDocuments });
+  }, [calces, vouchers, accounts, cutOffDate, rcvDocuments]);
+
   // 1. Procesar Documentos con cálculo de Aging
   const { receivablesList, payablesList, buckets } = useMemo(() => {
-    const recList: InvoiceAgingItem[] = [];
-    const payList: InvoiceAgingItem[] = [];
-
-    // Helper para clasificar tramo
-    const getBucket = (days: number): 'AL_DIA' | '1_30' | '31_60' | '61_90' | 'MAS_90' => {
-      if (days <= 0) return 'AL_DIA';
-      if (days <= 30) return '1_30';
-      if (days <= 60) return '31_60';
-      if (days <= 90) return '61_90';
-      return 'MAS_90';
-    };
-
-    rcvDocuments.forEach(doc => {
-      const isVenta = doc.tipoRegistro === 'Venta';
-      const isCompra = doc.tipoRegistro === 'Compra';
-      if (!isVenta && !isCompra) return;
-
-      const fechaEmisionStr = doc.fechaEmision || doc.date || `${periodStr}-01`;
-      // Calcular fecha de vencimiento (por defecto 30 días tras emisión si no viene especificada)
-      const emision = new Date(fechaEmisionStr);
-      const vencimiento = doc.fechaVencimiento
-        ? new Date(doc.fechaVencimiento)
-        : new Date(emision.getTime() + 30 * 24 * 60 * 60 * 1000);
-
-      const diffTime = cutOffDate.getTime() - vencimiento.getTime();
-      const diasMora = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-      const bucket = getBucket(diasMora);
-
-      const tipoDocStr = String(doc.tipoDoc || '33');
-      const isCancelled = tipoDocStr === '61'; // Nota de Crédito
-      const montoTotal = doc.montoTotal || 0;
-      const montoPendiente = isCancelled ? -montoTotal : montoTotal;
-
-      const rutContraparte = isVenta ? (doc.rutReceptor || doc.rutEmisor || '') : (doc.rutEmisor || '');
-      const razonSocialContraparte = isVenta ? (doc.razonSocialReceptor || doc.razonSocialEmisor || 'Cliente') : (doc.razonSocialEmisor || 'Proveedor');
-
-      const item: InvoiceAgingItem = {
-        id: doc.id,
-        tipoDoc: tipoDocStr,
-        tipoDocName: tipoDocStr === '33' ? 'Factura Electrónica' : tipoDocStr === '34' ? 'Factura Exenta' : tipoDocStr === '61' ? 'Nota Crédito' : `DTE ${tipoDocStr}`,
-        folio: doc.folio,
-        rut: rutContraparte,
-        razonSocial: razonSocialContraparte,
-        fechaEmision: fechaEmisionStr,
-        fechaVencimiento: vencimiento.toISOString().slice(0, 10),
-        diasMora,
-        bucket,
-        montoTotal,
-        montoPendiente,
-        status: isCancelled ? 'ANULADO' : 'PENDIENTE',
-        isVenta
-      };
-
-      if (isVenta && montoPendiente !== 0) {
-        recList.push(item);
-      } else if (isCompra && montoPendiente !== 0) {
-        payList.push(item);
-      }
-    });
+    const recList: InvoiceAgingItem[] = libros.cobrar;
+    const payList: InvoiceAgingItem[] = libros.pagar;
 
     // Calcular montos por tramo
     const bucketDefs: AgingBucket[] = [
@@ -260,7 +225,7 @@ export const AgingDeudasView: React.FC<AgingDeudasViewProps> = ({
       payablesList: payList,
       buckets: bucketDefs
     };
-  }, [rcvDocuments, cutOffDate]);
+  }, [libros]);
 
   // Totales globales
   const totals = useMemo(() => {
@@ -408,6 +373,11 @@ export const AgingDeudasView: React.FC<AgingDeudasViewProps> = ({
           </div>
         }
       />
+
+      <p className="text-xs text-slate-600 px-1" data-aging-nota>
+        {errorCalces ? <span className="text-red-700 font-semibold">No se pudieron leer las compensaciones ({errorCalces}): no se muestran saldos. Vuelve a abrir la pestaña.</span> : !calces ? 'Leyendo compensaciones…'
+          : <>Saldos según los libros al corte. Los días se cuentan desde el vencimiento o, si el documento no lo trae, desde su fecha.{libros.sinContabilizar > 0 && <b className="text-amber-800"> Hay {libros.sinContabilizar} documento(s) del RCV sin contabilizar que no están incluidos.</b>}</>}
+      </p>
 
       {/* TABS DE NAVEGACIÓN */}
       <div className="flex border-b border-slate-200 bg-white px-4 rounded-xl shadow-xs gap-3">
@@ -596,7 +566,7 @@ export const AgingDeudasView: React.FC<AgingDeudasViewProps> = ({
                         <td className="p-2.5 text-slate-600">{item.tipoDocName}</td>
                         <td className="p-2.5 font-mono font-semibold text-indigo-900">#{item.folio}</td>
                         <td className="p-2.5 font-mono text-slate-600">{item.fechaEmision}</td>
-                        <td className="p-2.5 font-mono text-slate-600">{item.fechaVencimiento}</td>
+                        <td className="p-2.5 font-mono text-slate-600">{item.fechaVencimiento || 'Sin vencimiento'}</td>
                         <td className={`p-2.5 font-mono font-bold text-center ${item.diasMora > 60 ? 'text-rose-700' : item.diasMora > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
                           {item.diasMora > 0 ? `+${item.diasMora}d` : `${item.diasMora}d`}
                         </td>
@@ -681,7 +651,7 @@ export const AgingDeudasView: React.FC<AgingDeudasViewProps> = ({
                         <td className="p-2.5 text-slate-600">{item.tipoDocName}</td>
                         <td className="p-2.5 font-mono font-semibold text-amber-900">#{item.folio}</td>
                         <td className="p-2.5 font-mono text-slate-600">{item.fechaEmision}</td>
-                        <td className="p-2.5 font-mono text-slate-600">{item.fechaVencimiento}</td>
+                        <td className="p-2.5 font-mono text-slate-600">{item.fechaVencimiento || 'Sin vencimiento'}</td>
                         <td className={`p-2.5 font-mono font-bold text-center ${item.diasMora > 60 ? 'text-rose-700' : item.diasMora > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
                           {item.diasMora > 0 ? `+${item.diasMora}d` : `${item.diasMora}d`}
                         </td>

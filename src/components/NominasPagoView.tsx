@@ -1,6 +1,7 @@
 import { cuentaPorPagarDocumento } from '../utils/cuentaPorPagar';
 import { registrarAsiento, anularAsiento } from '../servicios/finanzas';
 import { formatearRut } from '../utils/rutFormato';
+import { pagosParaBanco } from '../utils/archivoBanco';
 import { getNextVoucherNumber } from '../utils/voucherCounter';
 import { exigirCuadre } from '../utils/capaContable';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -76,7 +77,7 @@ export default function NominasPagoView({
   const [manualTipoDoc, setManualTipoDoc] = useState<string>('33');
   const [manualFolio, setManualFolio] = useState<string>('');
   const [manualMonto, setManualMonto] = useState<number>(0);
-  const [manualBanco, setManualBanco] = useState<string>('Banco de Chile');
+  const [manualBanco, setManualBanco] = useState<string>('');
   const [manualTipoCta, setManualTipoCta] = useState<string>('Corriente');
   const [manualNumCta, setManualNumCta] = useState<string>('');
   const [manualEmail, setManualEmail] = useState<string>('');
@@ -280,8 +281,8 @@ export default function NominasPagoView({
           folio: inv.folio,
           montoTotal: inv.montoTotal,
           montoPagar: payAmount,
-          bancoDestino: aux?.banco || 'Banco de Chile',
-          tipoCuentaDestino: aux?.tipoCuenta || 'Corriente',
+          bancoDestino: aux?.banco || '',
+          tipoCuentaDestino: aux?.tipoCuenta || '',
           numeroCuentaDestino: aux?.numeroCuenta || '',
           emailAviso: aux?.email || ''
         });
@@ -578,49 +579,29 @@ export default function NominasPagoView({
       return;
     }
 
+    // Sin datos supuestos: si falta la cuenta de un proveedor, no hay archivo. Las notas de crédito rebajan su pago.
+    const { pagos, faltan, sinPago, total } = pagosParaBanco(batch.items, auxiliaries);
+    if (faltan.length) {
+      alert(`No se generó el archivo: faltan datos bancarios.\n\n• ${faltan.join('\n• ')}\n\nComplétalos en el Maestro de RUT y vuelve a intentarlo.`);
+      return;
+    }
+    if (!pagos.length) { alert('No hay montos por pagar: las notas de crédito cubren las facturas de esta nómina.'); return; }
+    if (!window.confirm(`Archivo con ${pagos.length} pago(s) por $${total.toLocaleString('es-CL')}.${sinPago.length ? `\n\nNo llevan pago, porque sus notas de crédito cubren las facturas: ${sinPago.join(', ')}.` : ''}\n\nEl formato aún no está validado con el banco: antes de autorizar, revisa que el banco muestre la misma cantidad y el mismo total.\n\n¿Descargar?`)) return;
+
     let fileContent = '';
     let fileName = `Nomina_${batch.batchNumber}_${format}_${batch.date}.txt`;
 
     if (format === 'BancoDeChile') {
       // Formato Banco de Chile / Edwards TXT: RUT;Nombre;Banco;TipoCta;NumCta;Monto;Email;Glosa
-      const rows = batch.items.map(it => [
-        it.rut.replace(/[^0-9kK]/g, ''),
-        it.razonSocial.substring(0, 30),
-        it.bancoDestino || 'Banco de Chile',
-        it.tipoCuentaDestino || 'Corriente',
-        it.numeroCuentaDestino || '00000000',
-        it.montoPagar.toString(),
-        it.emailAviso || '',
-        `PAGO FACTURA ${it.folio}`.substring(0, 20)
-      ].join(';'));
-      fileContent = rows.join('\r\n');
+      fileContent = pagos.map(p => [p.rut.replace(/[^0-9kK]/g, ''), p.nombre.substring(0, 30), p.banco, p.tipoCuenta, p.cuenta, String(p.monto), p.email, p.detalle.substring(0, 20)].join(';')).join('\r\n');
     } else if (format === 'Santander') {
       // Formato Santander TXT plano
-      const rows = batch.items.map(it => [
-        it.rut.padEnd(12, ' '),
-        it.razonSocial.padEnd(40, ' ').substring(0, 40),
-        (it.bancoDestino || 'SANTANDER').padEnd(20, ' ').substring(0, 20),
-        (it.numeroCuentaDestino || '0').padEnd(20, ' '),
-        it.montoPagar.toString().padStart(12, '0'),
-        (it.emailAviso || '').padEnd(40, ' ')
-      ].join(''));
-      fileContent = rows.join('\r\n');
+      fileContent = pagos.map(p => [p.rut.padEnd(12, ' '), p.nombre.padEnd(40, ' ').substring(0, 40), p.banco.padEnd(20, ' ').substring(0, 20), p.cuenta.padEnd(20, ' '), String(p.monto).padStart(12, '0'), p.email.padEnd(40, ' ')].join('')).join('\r\n');
     } else {
       // Formato Genérico CSV
       fileName = `Nomina_Transferencias_${batch.batchNumber}_${batch.date}.csv`;
-      const headers = ['RUT', 'Razon Social', 'Tipo Doc', 'Folio', 'Monto a Pagar', 'Banco Destino', 'Tipo Cuenta', 'Numero Cuenta', 'Email Aviso', 'Glosa'];
-      const rows = batch.items.map(it => [
-        `"${formatearRut(it.rut)}"`,
-        `"${it.razonSocial}"`,
-        it.tipoDoc,
-        it.folio,
-        it.montoPagar.toString(),
-        `"${it.bancoDestino || ''}"`,
-        `"${it.tipoCuentaDestino || ''}"`,
-        `"${it.numeroCuentaDestino || ''}"`,
-        `"${it.emailAviso || ''}"`,
-        `"Pago Folio ${it.folio}"`
-      ].join(';'));
+      const headers = ['RUT', 'Razon Social', 'Folios', 'Monto a Pagar', 'Banco Destino', 'Tipo Cuenta', 'Numero Cuenta', 'Email Aviso', 'Glosa'];
+      const rows = pagos.map(p => [`"${formatearRut(p.rut)}"`, `"${p.nombre}"`, `"${p.folios.join(' ')}"`, String(p.monto), `"${p.banco}"`, `"${p.tipoCuenta}"`, `"${p.cuenta}"`, `"${p.email}"`, `"${p.detalle}"`].join(';'));
       fileContent = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
     }
 

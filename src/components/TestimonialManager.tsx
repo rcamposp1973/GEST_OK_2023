@@ -32,48 +32,6 @@ import {
 import { logAuditEvent } from '../utils/auditLogger';
 import { useAuth } from '../context/AuthContext';
 
-export const DEFAULT_INITIAL_TESTIMONIALS: Omit<LandingTestimonial, 'id'>[] = [
-  {
-    author: 'Juan Pablo Mardones',
-    role: 'Socio Auditor',
-    company: 'Audit & Tax Asesores SpA (Santiago)',
-    comment: 'Gest_OK redujo nuestro tiempo de cierre mensual en un 65%. La conciliación bancaria inteligente y la importación directa desde el RCV del SII funcionan sin ninguna fricción.',
-    rating: 5,
-    metrics: '65% menos tiempo en cierres mensuales',
-    status: 'active',
-    order: 1
-  },
-  {
-    author: 'Marcela Bustamante',
-    role: 'Contadora General',
-    company: 'Servicios Integrales Valparaíso Ltda.',
-    comment: 'El copiloto con IA detecta inconsistencias en los libros de compra y venta antes de enviar el F29 al SII. Es una tranquilidad inmensa para todo el equipo contable.',
-    rating: 5,
-    metrics: '0 multas SII en los últimos 2 años',
-    status: 'active',
-    order: 2
-  },
-  {
-    author: 'Cristián Silva O.',
-    role: 'Director de Finanzas',
-    company: 'Grupo Empresarial Biobío',
-    comment: 'Pudimos migrar más de 40 empresas en un solo fin de semana gracias a las plantillas Excel y la carga masiva. La estabilidad y el soporte chileno marcan toda la diferencia.',
-    rating: 5,
-    metrics: 'Más de 40 empresas administradas en paralelo',
-    status: 'active',
-    order: 3
-  },
-  {
-    author: 'Andrea Morales P.',
-    role: 'Jefa de Contabilidad',
-    company: 'Constructora e Inmobiliaria Del Sur',
-    comment: 'Los balances a 8 columnas y bajo norma IFRS se generan en segundos con cuadratura matemática exacta. La interfaz es moderna, rápida e intuitiva.',
-    rating: 5,
-    metrics: '100% cuadratura en balances IFRS y tributarios',
-    status: 'active',
-    order: 4
-  }
-];
 
 export default function TestimonialManager() {
   const { currentUser } = useAuth();
@@ -225,25 +183,6 @@ export default function TestimonialManager() {
     }
   };
 
-  const handleSeedDefaults = async () => {
-    if (!window.confirm('¿Cargar los 4 testimonios oficiales de demostración en la base de datos?')) return;
-    setIsSaving(true);
-    try {
-      for (const item of DEFAULT_INITIAL_TESTIMONIALS) {
-        await addDoc(collection(db, 'landing_testimonials'), {
-          ...item,
-          createdAt: new Date().toISOString()
-        });
-      }
-      setNotice({ type: 'success', text: 'Se cargaron los 4 testimonios iniciales con éxito.' });
-    } catch (err: any) {
-      console.error('Error seeding testimonials:', err);
-      setNotice({ type: 'error', text: 'Error al cargar predeterminados: ' + err.message });
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
       {/* Header Panel */}
@@ -262,18 +201,6 @@ export default function TestimonialManager() {
         </div>
 
         <div className="flex items-center gap-2.5">
-          {testimonials.length === 0 && (
-            <button
-              type="button"
-              onClick={handleSeedDefaults}
-              disabled={isSaving}
-              className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-[#0D253D] text-xs font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5 text-indigo-600" />
-              <span>Cargar 4 Iniciales</span>
-            </button>
-          )}
-
           <button
             type="button"
             onClick={() => {
@@ -511,13 +438,6 @@ export default function TestimonialManager() {
             <p className="text-xs font-medium text-slate-600">
               No hay testimonios registrados en la base de datos.
             </p>
-            <button
-              type="button"
-              onClick={handleSeedDefaults}
-              className="px-4 py-2 bg-indigo-50 text-[#533AFD] hover:bg-indigo-100 text-xs font-bold rounded-full transition"
-            >
-              Cargar los 4 testimonios oficiales recomendados
-            </button>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

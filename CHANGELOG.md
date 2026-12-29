@@ -538,6 +538,15 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 ## 1.89.1 — 29/12/2026
 - Auxiliares: los movimientos se ven de entrada, una línea cada uno (fecha, comprobante, glosa, cargo, abono), sin abrir documento por documento. "Ver movimientos" permite dejar solo los saldos. El PDF sale igual que la pantalla y el Excel agrega la hoja Movimientos.
 
+## 1.90.0 — 29/12/2026 (Etapa 1: confianza)
+- Aging: los saldos salen de los libros. Una factura pagada o compensada ya no aparece como deuda. Avisa cuántos documentos del RCV faltan por contabilizar.
+- Flujo de caja: lo real sale solo de los comprobantes. El saldo inicial va aparte, los traspasos entre cuentas propias no son ingreso ni egreso y las facturas sin contabilizar no se suman.
+- Nóminas de pago: no se genera el archivo del banco si a un proveedor le falta banco, tipo o número de cuenta. Las notas de crédito rebajan el pago de su proveedor.
+- Upgrade contable vuelve a estar disponible para el administrador (no usa IA).
+- LRE: la ficha del trabajador tiene la fecha de incorporación al Seguro Social (1124). Si falta, el sistema pide confirmar antes de descargar.
+- Clave olvidada: el mensaje ya no revela si un correo está registrado.
+- Se eliminaron los testimonios de demostración.
+
 ---
 
 ## 1.42.2 — 2026-12-05

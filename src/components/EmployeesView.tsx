@@ -399,8 +399,9 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
       bankName: emp.bankName || '',
       bankAccountType: emp.bankAccountType || 'CORRIENTE',
       bankAccountNumber: emp.bankAccountNumber || '',
-      active: emp.active ?? true
-    });
+      active: emp.active ?? true,
+      fechaIncorporacionSeguroSocial: (emp as any).fechaIncorporacionSeguroSocial || ''
+    } as any);
     setIsModalOpen(true);
   };
 
@@ -1660,6 +1661,18 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                       required
                       value={formData.hireDate}
                       onChange={(e) => setFormData({ ...formData, hireDate: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="fecha-seguro-social" className="block text-xs font-semibold text-slate-700 mb-1">Incorporación al Seguro Social (LRE 1124)</label>
+                    <input
+                      id="fecha-seguro-social"
+                      type="date"
+                      min="2025-08-01"
+                      value={(formData as any).fechaIncorporacionSeguroSocial || ''}
+                      onChange={(e) => setFormData(prev => ({ ...prev, fechaIncorporacionSeguroSocial: e.target.value } as any))}
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                     />
                   </div>

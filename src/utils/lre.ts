@@ -238,7 +238,7 @@ export function filaLre(s: PayrollSlip, e: Employee | undefined, periodo: string
   if (afectoSS) {
     const inc = String((e as any)?.fechaIncorporacionSeguroSocial || '');
     v[1124] = fechaLre(inc || (inicio > '2025-08-01' ? inicio : '2025-08-01'));
-    if (!inc) avisos.push(`${quien}: fecha de incorporación al Seguro Social (1124) informada como ${v[1124]}; si sus registros previsionales indican otra, corríjala en la ficha.`);
+    if (!inc) avisos.push(`${quien}: falta su fecha de incorporación al Seguro Social (1124) en la ficha; saldría ${v[1124]}, que es supuesta.`);
     if (r21735.rentabilidad) v[4158] = r21735.rentabilidad;
     if (r21735.expectativa) v[4159] = r21735.expectativa;
     if (r21735.ci) v[4160] = r21735.ci;

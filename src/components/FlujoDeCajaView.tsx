@@ -3,6 +3,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { InputNumeroEvento } from './ui/NumeroCL';
 import { db } from '../lib/firebase';
 import { collection, getDocs, addDoc, updateDoc, doc, deleteDoc } from 'firebase/firestore';
+import { cajaReal } from '../utils/flujoCaja';
 import { Company, Voucher, ChartOfAccount, FiscalPeriodYear, RCVDocument, ManualCashProjection } from '../types';
 
 interface FlujoDeCajaViewProps {
@@ -84,38 +85,13 @@ export default function FlujoDeCajaView({
     const monthlyProjInflows = new Array(12).fill(0);
     const monthlyProjOutflows = new Array(12).fill(0);
 
-    let realAccumulatedBalance = 0;
-
-    // 1. Process Vouchers (Real movements executed up to cutoffDate)
-    vouchers.forEach(v => {
-      if (v.status === 'Anulado' || !v.date) return;
-      const vYear = parseInt(v.date.slice(0, 4));
-      if (vYear !== selectedYear) return;
-
-      const vMonth = parseInt(v.date.slice(5, 7)) - 1;
-      if (vMonth < 0 || vMonth > 11) return;
-
-      if (!v.lines) return;
-
-      let voucherCashDebit = 0;
-      let voucherCashCredit = 0;
-
-      v.lines.forEach(l => {
-        if (cashAndBankAccIds.has(l.accountId) || cashAndBankAccIds.has(l.accountCode)) {
-          voucherCashDebit += (Number(l.debit) || 0);
-          voucherCashCredit += (Number(l.credit) || 0);
-        }
-      });
-
-      if (v.date <= cutoffDate) {
-        monthlyRealInflows[vMonth] += voucherCashDebit;
-        monthlyRealOutflows[vMonth] += voucherCashCredit;
-        realAccumulatedBalance += (voucherCashDebit - voucherCashCredit);
-      } else {
-        monthlyProjInflows[vMonth] += voucherCashDebit;
-        monthlyProjOutflows[vMonth] += voucherCashCredit;
-      }
-    });
+    // Lo real sale solo de los comprobantes: saldo inicial aparte y sin traspasos entre cuentas propias
+    const caja = cajaReal({ vouchers, esCaja: (id, codigo) => (!!id && cashAndBankAccIds.has(id)) || (!!codigo && cashAndBankAccIds.has(codigo)), anio: selectedYear, corte: cutoffDate });
+    for (let m = 0; m < 12; m++) {
+      monthlyRealInflows[m] += caja.ingresos[m]; monthlyRealOutflows[m] += caja.egresos[m];
+      monthlyProjInflows[m] += caja.futIngresos[m]; monthlyProjOutflows[m] += caja.futEgresos[m];
+    }
+    let sinContabilizar = 0;
 
     // 2. Process RCV Documents
     rcvDocuments.forEach(doc => {
@@ -130,25 +106,12 @@ export default function FlujoDeCajaView({
       const amount = Number(doc.montoTotal) || 0;
       const isCentralized = doc.estadoContabilizado || Boolean(doc.voucherId);
 
-      if (fecha <= cutoffDate) {
-        if (!isCentralized) {
-          if (doc.tipoRegistro === 'Venta') {
-            monthlyRealInflows[docMonth] += amount;
-            realAccumulatedBalance += amount;
-          } else if (doc.tipoRegistro === 'Compra') {
-            monthlyRealOutflows[docMonth] += amount;
-            realAccumulatedBalance -= amount;
-          }
-        }
-      } else {
-        if (!isCentralized) {
-          if (doc.tipoRegistro === 'Venta') {
-            monthlyProjInflows[docMonth] += amount;
-          } else if (doc.tipoRegistro === 'Compra') {
-            monthlyProjOutflows[docMonth] += amount;
-          }
-        }
-      }
+      if (isCentralized) return;
+      // Emitida y sin contabilizar: no es dinero cobrado ni pagado, solo se informa
+      if (fecha <= cutoffDate) { if (doc.tipoRegistro === 'Venta' || doc.tipoRegistro === 'Compra') sinContabilizar++; return; }
+      const signo = /^(61|112)$/.test(String(doc.tipoDoc || '')) ? -1 : 1; // la nota de crédito rebaja
+      if (doc.tipoRegistro === 'Venta') monthlyProjInflows[docMonth] += signo * amount;
+      else if (doc.tipoRegistro === 'Compra') monthlyProjOutflows[docMonth] += signo * amount;
     });
 
     // 3. Process Manual Projections (Multi-exercise support)
@@ -185,7 +148,7 @@ export default function FlujoDeCajaView({
     const netProjFlow = monthlyProjInflows.map((inf, i) => inf - monthlyProjOutflows[i]);
 
     const accumulatedTrajectory = new Array(12).fill(0);
-    let running = 0;
+    let running = caja.saldoInicial;
     for (let m = 0; m < 12; m++) {
       running += (netRealFlow[m] + netProjFlow[m]);
       accumulatedTrajectory[m] = running;
@@ -196,7 +159,7 @@ export default function FlujoDeCajaView({
     const totalProjInflow = monthlyProjInflows.reduce((a, b) => a + b, 0);
     const totalProjOutflow = monthlyProjOutflows.reduce((a, b) => a + b, 0);
 
-    const saldoRealCorte = realAccumulatedBalance;
+    const saldoRealCorte = caja.saldoAlCorte;
     const saldoEstimadoFinMes = saldoRealCorte + totalProjInflow - totalProjOutflow;
 
     return {
@@ -212,6 +175,8 @@ export default function FlujoDeCajaView({
       totalProjInflow,
       totalProjOutflow,
       saldoRealCorte,
+      saldoInicial: caja.saldoInicial,
+      sinContabilizar,
       saldoEstimadoFinMes
     };
   }, [vouchers, rcvDocuments, projections, cashAndBankAccIds, selectedYear, cutoffDate]);
@@ -335,6 +300,7 @@ export default function FlujoDeCajaView({
       ['FLUJO DE CAJA HÍBRIDO (REAL + PROYECTADO)', `"${company.name}"`, `Año: ${selectedYear}`, `Fecha Corte: ${cutoffDate}`],
       [''],
       headers,
+      ['SALDO INICIAL DEL AÑO', ...monthNames.map(() => ''), hybridCashFlow.saldoInicial.toString()],
       ['(+) 1. INGRESOS REALES (COBRADOS)', ...hybridCashFlow.monthlyRealInflows.map(v => v.toString()), hybridCashFlow.totalRealInflow.toString()],
       ['(-) 2. EGRESOS REALES (PAGADOS)', ...hybridCashFlow.monthlyRealOutflows.map(v => v.toString()), hybridCashFlow.totalRealOutflow.toString()],
       ['(=) FLUJO NETO REAL', ...hybridCashFlow.netRealFlow.map(v => v.toString()), hybridCashFlow.netRealFlow.reduce((a,b)=>a+b,0).toString()],
@@ -437,6 +403,7 @@ export default function FlujoDeCajaView({
       {/* SUBVIEW 1: MATRIZ DE CAJA HÍBRIDA */}
       {activeSubView === 'matriz' && (
         <div className="space-y-4">
+          {hybridCashFlow.sinContabilizar > 0 && <p className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-lg p-2.5" data-flujo-nota>Hay {hybridCashFlow.sinContabilizar} factura(s) del RCV sin contabilizar hasta la fecha de corte. No se suman: la caja real sale solo de los comprobantes.</p>}
           {/* KPI Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="bg-emerald-50/70 p-3.5 rounded-xl border border-emerald-200 shadow-2xs">
@@ -446,7 +413,7 @@ export default function FlujoDeCajaView({
               <p className="text-xl font-black text-emerald-950 mt-1 font-mono">
                 ${hybridCashFlow.saldoRealCorte.toLocaleString('es-CL')}
               </p>
-              <span className="text-[10px] text-emerald-700">Acumulado real ejecutado hasta {cutoffDate}</span>
+              <span className="text-[10px] text-emerald-700">Saldo inicial ${hybridCashFlow.saldoInicial.toLocaleString('es-CL')} más lo cobrado y menos lo pagado hasta {cutoffDate}</span>
             </div>
 
             <div className="bg-blue-50/70 p-3.5 rounded-xl border border-blue-200 shadow-2xs">
@@ -456,7 +423,7 @@ export default function FlujoDeCajaView({
               <p className="text-xl font-black text-blue-950 mt-1 font-mono">
                 ${hybridCashFlow.totalProjInflow.toLocaleString('es-CL')}
               </p>
-              <span className="text-[10px] text-blue-700">RCV ventas pendientes + Proyecciones manuales</span>
+              <span className="text-[10px] text-blue-700">Después del corte: comprobantes, RCV y proyecciones manuales</span>
             </div>
 
             <div className="bg-amber-50/70 p-3.5 rounded-xl border border-amber-200 shadow-2xs">
@@ -466,7 +433,7 @@ export default function FlujoDeCajaView({
               <p className="text-xl font-black text-amber-950 mt-1 font-mono">
                 ${hybridCashFlow.totalProjOutflow.toLocaleString('es-CL')}
               </p>
-              <span className="text-[10px] text-amber-700">RCV compras pendientes + Proyecciones manuales</span>
+              <span className="text-[10px] text-amber-700">Después del corte: comprobantes, RCV y proyecciones manuales</span>
             </div>
 
             <div className="bg-indigo-900 text-white p-3.5 rounded-xl border border-indigo-950 shadow-2xs">

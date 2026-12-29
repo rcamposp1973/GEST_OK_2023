@@ -2242,6 +2242,35 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Auxiliares: los movimientos se ven de entrada, sin abrir cada documento', /\[conMovs, setConMovs\] = useState\(true\)/.test(readFileSync('src/components/AuxiliarView.tsx', 'utf8')));
     for (const f of ['CobranzaView', 'NominasPagoView']) ok(`${f}: el calce guarda la posición real de la línea en el comprobante`, /\.map\(\(l, lIdx\) => \(\{ l, lIdx \}\)\)/.test(readFileSync(`src/components/${f}.tsx`, 'utf8')));
   }
+  { // Etapa 1
+    const AG = await import('../src/utils/aging'), FC = await import('../src/utils/flujoCaja'), AB = await import('../src/utils/archivoBanco'), AC = await import('../src/utils/analisisCuenta');
+    const cta = (id: string, code: string, name: string, type: string, x: any = {}): any => ({ id, code, name, type, isImputable: true, requiereAuxiliarRUT: true, requiereDocumento: true, requiereVencimiento: true, ...x });
+    const accs = [cta('cli', '1104001', 'CLIENTES', 'Activo'), cta('pro', '2102001', 'PROVEEDORES', 'Pasivo'), cta('antp', '1104006', 'ANTICIPO PROVEEDORES', 'Activo'), cta('bco', '1101002', 'BANCO', 'Activo', { requiereAuxiliarRUT: false, requiereDocumento: false }), cta('caja', '1101001', 'CAJA', 'Activo', { requiereAuxiliarRUT: false, requiereDocumento: false })];
+    const l = (a: string, d: number, c: number, doc = '', x: any = {}) => ({ accountId: a, accountCode: accs.find(z => z.id === a)!.code, debit: d, credit: c, ...(doc !== '-' ? { auxiliaryRut: '76000001-3', documentRef: doc, documentType: doc ? '33' : '' } : {}), ...x });
+    const v = (id: string, n: number, date: string, lines: any[], x: any = {}): any => ({ id, voucherNumber: n, date, status: 'Valido', type: 'Traspaso', gloss: '', lines, ...x });
+    const vs = [v('0', 9, '2025-06-01', [l('bco', 5000, 0, '-')]), v('a', 1, '2026-01-10', [l('cli', 1000, 0, '101', { dueDate: '2026-02-10' })]), v('b', 2, '2026-02-15', [l('bco', 1000, 0, '-'), l('cli', 0, 1000, '101')]), v('c', 3, '2026-01-10', [l('cli', 700, 0, '102', { dueDate: '2026-03-01' })]),
+      v('d', 4, '2026-02-20', [l('cli', 0, 200, '')]), v('e', 5, '2026-01-05', [l('pro', 0, 400, '55')]), v('f', 6, '2026-01-06', [l('antp', 90, 0, '7')]), v('g', 7, '2026-03-01', [l('caja', 300, 0, '-'), l('bco', 0, 300, '-')])];
+    const corte = '2026-03-31', a = AG.agingDesdeLibros({ vouchers: vs, matches: [], accounts: accs, corte, rcv: [{ tipoRegistro: 'Venta', fechaEmision: '2026-03-05', montoTotal: 999 }, { tipoRegistro: 'Venta', fechaEmision: '2026-01-10', montoTotal: 1000, estadoContabilizado: true }] as any });
+    ok('Aging: la factura pagada no aparece y la pendiente va en su tramo', !a.cobrar.some(i => i.folio === '101') && a.cobrar.find(i => i.folio === '102')?.bucket === '1_30' && a.cobrar.find(i => i.folio === '102')?.diasMora === 30);
+    ok('Aging: el total es el saldo del mayor (pagos sin aplicar restan; anticipos no son deuda)', a.cobrar.reduce((t, i) => t + i.montoPendiente, 0) === 500 && AC.componerCuenta({ vouchers: vs, matches: [], accountId: 'cli', corte }).saldo === 500 && a.pagar.reduce((t, i) => t + i.montoPendiente, 0) === 400);
+    ok('Aging: a una fecha anterior al pago, la factura sí se debe; sin vencimiento cuenta desde su fecha', AG.agingDesdeLibros({ vouchers: vs, matches: [], accounts: accs, corte: '2026-01-31' }).cobrar.some(i => i.folio === '101' && i.bucket === 'AL_DIA') && a.pagar[0].diasMora === 85 && a.pagar[0].fechaVencimiento === '');
+    ok('Aging: avisa lo que falta contabilizar y no lo suma', a.sinContabilizar === 1);
+    const caja = (x: any[], c = corte) => FC.cajaReal({ vouchers: x, esCaja: id => id === 'bco' || id === 'caja', anio: 2026, corte: c });
+    const f = caja(vs);
+    ok('Flujo de caja: saldo inicial aparte, traspasos propios fuera y saldo igual al mayor', f.saldoInicial === 5000 && f.ingresos[1] === 1000 && f.ingresos[2] === 0 && f.egresos[2] === 0 && f.saldoAlCorte === 6000);
+    const conAp = [...vs, v('ap', 1, '2026-01-01', [l('bco', 5000, 0, '-')], { origin: 'APERTURA_ANIO' })];
+    ok('Flujo de caja: la apertura no se cuenta como ingreso ni dos veces', caja(conAp).saldoInicial === 5000 && caja(conAp).ingresos[0] === 0 && caja(conAp).saldoAlCorte === 6000 && caja([v('ap', 1, '2026-01-01', [l('bco', 800, 0, '-')], { gloss: 'Asiento de apertura' })]).saldoInicial === 800);
+    ok('Flujo de caja: lo posterior al corte no es real', caja(vs, '2026-01-31').saldoAlCorte === 5000 && caja(vs, '2026-01-31').futIngresos[1] === 1000);
+    const it = (rut: string, tipoDoc: string, folio: string, montoPagar: number, x: any = {}): any => ({ rut, razonSocial: 'P' + rut, tipoDoc, folio, montoTotal: montoPagar, montoPagar, bancoDestino: 'Banco de Chile', tipoCuentaDestino: 'Corriente', numeroCuentaDestino: '', ...x });
+    const mae: any[] = [{ rut: '1-9', banco: 'BCI', tipoCuenta: 'Vista', numeroCuenta: '123' }];
+    const b1 = AB.pagosParaBanco([it('1-9', '33', '10', 1000), it('1-9', '61', '3', 300), it('2-7', '33', '11', 500)], mae);
+    ok('Archivo del banco: sin cuenta no hay archivo y la nota de crédito rebaja el pago', b1.faltan.length === 1 && /N° de cuenta/.test(b1.faltan[0]) && b1.pagos.length === 1 && b1.pagos[0].monto === 700 && b1.pagos[0].banco === 'BCI');
+    ok('Archivo del banco: "00000000" no es una cuenta; el total es la suma de los pagos', AB.pagosParaBanco([it('2-7', '33', '11', 500, { numeroCuentaDestino: '00000000' })], []).faltan.length === 1 && AB.pagosParaBanco([it('1-9', '33', '10', 1000), it('1-9', '33', '12', 50)], mae).total === 1050);
+    ok('Archivo del banco: si las notas de crédito cubren las facturas, no hay pago', AB.pagosParaBanco([it('1-9', '33', '10', 100), it('1-9', '61', '3', 300)], mae).sinPago.length === 1);
+    const { MODULOS_AGENTE } = await import('../src/utils/agentesCongelados');
+    ok('Upgrade contable no se apaga con los agentes', !MODULOS_AGENTE.has('agente'));
+    ok('Sin testimonios inventados', !/DEFAULT_INITIAL_TESTIMONIALS|handleSeedDefaults/.test(readFileSync('src/components/TestimonialManager.tsx', 'utf8')));
+  }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

@@ -1,3 +1,5 @@
+import { fechaCL } from '../utils/fechasChile';
+import { calcesVigentes, crucesEntreDocumentos } from '../utils/calcesVigentes';
 import { contraparteDe } from '../utils/resumenPorRut';
 import { tipoDocNormalizado } from '../utils/rcvDuplicados';
 import React, { useState, useMemo, useEffect } from 'react';
@@ -68,8 +70,7 @@ export interface AuxiliaryDocumentItem {
   balance: number; // Saldo según naturaleza de la cuenta
   status: 'Saldado' | 'Pendiente' | 'Parcial';
   movements: DocumentMovement[];
-  compDebit?: number;   // parte de los cargos ya compensada (Compensación de Cuentas)
-  compCredit?: number;  // parte de los abonos ya compensada
+  cruce?: number; // lo cerrado con otros documentos en Compensar; se suma a (cargos − abonos)
 }
 
 // Representación de una cuenta contable dentro de la ficha de un Auxiliar (Modo por RUT)
@@ -382,23 +383,24 @@ export function getAccountAuxiliaryCategory(
   return esActivo ? 'DEUDOR' : 'ACREEDOR';
 }
 
-/**
- * Un documento está "cerrado" cuando lo que queda SIN compensar se anula entre sí.
- * Las partidas compensadas en "Compensación de Cuentas" cuentan como cerradas aunque
- * tengan distinto número de documento, tipo o vencimiento.
- */
+/** Saldo de un documento = cargos − abonos (al revés en pasivos), más lo que se cerró con otros documentos en Compensar. */
 function evaluarDocumento(doc: AuxiliaryDocumentItem, isActivo: boolean): { saldado: boolean; saldadoOriginal: boolean } {
-  const abiertoD = doc.totalDebits - (doc.compDebit || 0);
-  const abiertoC = doc.totalCredits - (doc.compCredit || 0);
-  const saldado = Math.abs(abiertoD - abiertoC) < 0.01;
+  const neto = doc.totalDebits - doc.totalCredits + (doc.cruce || 0);
+  const saldado = Math.abs(neto) < 0.01;
   const saldadoOriginal = Math.abs(doc.totalDebits - doc.totalCredits) < 0.01;
-  const bruto = isActivo ? (abiertoD - abiertoC) : (abiertoC - abiertoD);
-  doc.balance = saldado ? 0 : bruto;
+  doc.balance = saldado ? 0 : (isActivo ? neto : -neto);
   if (saldado) doc.status = 'Saldado';
-  else if (abiertoD > 0.01 && abiertoC > 0.01) doc.status = 'Parcial';
+  else if ((doc.totalDebits > 0.01 && doc.totalCredits > 0.01) || doc.cruce) doc.status = 'Parcial';
   else doc.status = 'Pendiente';
   return { saldado, saldadoOriginal };
 }
+
+/** Lo cerrado con otros documentos, con el signo que lleva al saldo que se muestra. */
+const cruceDe = (doc: AuxiliaryDocumentItem, isActivo: boolean) => Math.round((isActivo ? 1 : -1) * (doc.cruce || 0)) || 0;
+const Cruce: React.FC<{ doc: AuxiliaryDocumentItem; isActivo: boolean }> = ({ doc, isActivo }) => {
+  const n = cruceDe(doc, isActivo);
+  return <td className="py-2 px-2.5 text-right text-slate-600" title={n ? 'Se cerró con otro documento en Compensar' : undefined}>{n ? `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('es-CL')}` : '—'}</td>;
+};
 
 export default function AnalisisAuxiliaresView({
   studyId,
@@ -456,9 +458,9 @@ export default function AnalisisAuxiliaresView({
 
   // Filtro de Fechas
   const [dateFilterMode, setDateFilterMode] = useState<'corte' | 'rango'>('corte');
-  const [cutoffDate, setCutoffDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [cutoffDate, setCutoffDate] = useState<string>(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }));
   const [startDate, setStartDate] = useState<string>('2025-01-01');
-  const [endDate, setEndDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [endDate, setEndDate] = useState<string>(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }));
 
   // Acordeones desplegados
   const [expandedKeys, setExpandedKeys] = useState<{ [key: string]: boolean }>({});
@@ -479,22 +481,6 @@ export default function AnalisisAuxiliaresView({
     })();
     return () => { vivo = false; };
   }, [studyId, company.id, vouchers]);
-
-  // Monto compensado por línea de comprobante (a la fecha de corte, si corresponde)
-  const compMap = useMemo(() => {
-    const m = new Map<string, { debit: number; credit: number }>();
-    matches.forEach(g => {
-      const fechaPareo = (g.matchedLines || []).reduce((mx: string, l: any) => ((l.voucherDate || '') > mx ? (l.voucherDate || '') : mx), '');
-      if (dateFilterMode === 'corte' && cutoffDate && fechaPareo > cutoffDate) return;
-      (g.matchedLines || []).forEach((l: any) => {
-        const k = `${l.voucherId}_${l.lineIndex}`;
-        const e = m.get(k) || { debit: 0, credit: 0 };
-        e.debit += l.debit || 0; e.credit += l.credit || 0;
-        m.set(k, e);
-      });
-    });
-    return m;
-  }, [matches, dateFilterMode, cutoffDate]);
 
   // Guarda el tipo de auxiliar de una cuenta en el plan de cuentas ('' = que el sistema lo deduzca)
   const guardarClaseCuenta = async (acc: ChartOfAccount, valor: string) => {
@@ -642,6 +628,32 @@ export default function AnalisisAuxiliaresView({
     });
     return map;
   }, [auxiliaries, vouchers]);
+
+  // Lo que cada documento cerró con otros en Compensar, a las fechas que se muestran. Se calcula con todos los documentos,
+  // sin los filtros de búsqueda, para que el saldo de un documento no cambie al filtrar.
+  const cruces = useMemo(() => {
+    const neto = new Map<string, number>(), docDe = new Map<string, string>();
+    if (!matches.length) return new Map<string, number>();
+    vouchers.forEach(v => {
+      const f = v.date || '';
+      if (v.status === 'Anulado') return;
+      if (dateFilterMode === 'corte' ? (cutoffDate && f > cutoffDate) : ((startDate && f < startDate) || (endDate && f > endDate))) return;
+      (v.lines || []).forEach((line, i) => {
+        const cRut = cleanRut((line.auxiliaryRut || '').trim());
+        const debit = Number(line.debit) || 0, credit = Number(line.credit) || 0;
+        if (!cRut || (!debit && !credit)) return;
+        const code = (line.accountCode || '').trim();
+        const acc = accountMap.get(line.accountId || '') || accountMap.get(code) || accountMap.get(code.replace(/[^a-zA-Z0-9]/g, ''));
+        const name = line.accountName || acc?.name || 'Cuenta Auxiliar';
+        if (!isAuxiliaryAccount(code, name, acc)) return;
+        const d = tipoSegunRcv(parseDocRef(line.documentRef || '', v.voucherNumber, line.documentType, line.gloss || v.gloss, getAccountAuxiliaryCategory(code, name, acc)), cRut);
+        const k = `${code}|${cRut}|${d.docType}__${d.docNumber}`;
+        docDe.set(`${v.id}_${i}`, k);
+        neto.set(k, (neto.get(k) || 0) + debit - credit);
+      });
+    });
+    return crucesEntreDocumentos(calcesVigentes(matches, vouchers), neto, docDe);
+  }, [matches, vouchers, accountMap, tipoRcvPorRutFolio, dateFilterMode, cutoffDate, startDate, endDate]);
 
   /**
    * =========================================================================
@@ -812,7 +824,6 @@ export default function AnalisisAuxiliaresView({
         const docItem = rutItem.docsMap.get(docKey)!;
         docItem.totalDebits += m.debit;
         docItem.totalCredits += m.credit;
-        { const c = compMap.get(`${m.voucherId}_${m.lineIndex}`); if (c) { docItem.compDebit = (docItem.compDebit || 0) + Math.min(c.debit, m.debit); docItem.compCredit = (docItem.compCredit || 0) + Math.min(c.credit, m.credit); } }
         docItem.movements.push({
           id: `mv_${m.voucherNumber}_${m.date}_${m.voucherId || ''}`,
           voucherId: m.voucherId,
@@ -840,6 +851,7 @@ export default function AnalisisAuxiliaresView({
           doc.movements.sort((a, b) => a.date.localeCompare(b.date));
           doc.issueDate = doc.movements[0]?.date || doc.issueDate;
 
+          doc.cruce = cruces.get(`${doc.accountCode}|${rItem.cleanRut}|${doc.docType}__${doc.docNumber}`) || 0;
           const { saldado: isDocSaldado, saldadoOriginal } = evaluarDocumento(doc, isActivo);
 
           if (balanceFilter === 'soloPendientes' && isDocSaldado) {
@@ -853,7 +865,8 @@ export default function AnalisisAuxiliaresView({
           docsList.push(doc);
         });
 
-        if (docsList.length === 0) return;
+        // Sin documentos pendientes no se muestra, pero lo cerrado con otro RUT sigue contando en el total de la cuenta
+        if (docsList.length === 0) { accTotalDebits += rDebits; accTotalCredits += rCredits; return; }
 
         docsList.sort((a, b) => b.issueDate.localeCompare(a.issueDate));
 
@@ -905,7 +918,7 @@ export default function AnalisisAuxiliaresView({
     return result;
   }, [
     vouchers,
-    compMap,
+    cruces,
     auxiliaries,
     auxMap,
     accountMap,
@@ -1085,7 +1098,6 @@ export default function AnalisisAuxiliaresView({
         const docObj = accItem.docsMap.get(docKey)!;
         docObj.totalDebits += m.debit;
         docObj.totalCredits += m.credit;
-        { const c = compMap.get(`${m.voucherId}_${m.lineIndex}`); if (c) { docObj.compDebit = (docObj.compDebit || 0) + Math.min(c.debit, m.debit); docObj.compCredit = (docObj.compCredit || 0) + Math.min(c.credit, m.credit); } }
         docObj.movements.push({
           id: `m_${m.voucherNumber}_${m.date}_${m.voucherId || ''}`,
           voucherId: m.voucherId,
@@ -1118,6 +1130,7 @@ export default function AnalisisAuxiliaresView({
           doc.movements.sort((a, b) => a.date.localeCompare(b.date));
           doc.issueDate = doc.movements[0]?.date || doc.issueDate;
 
+          doc.cruce = cruces.get(`${doc.accountCode}|${cRut}|${doc.docType}__${doc.docNumber}`) || 0;
           const { saldado: isDocSaldado, saldadoOriginal } = evaluarDocumento(doc, isActivo);
 
           if (balanceFilter === 'soloPendientes' && isDocSaldado) {
@@ -1184,7 +1197,7 @@ export default function AnalisisAuxiliaresView({
     return result;
   }, [
     vouchers,
-    compMap,
+    cruces,
     auxiliaries,
     auxMap,
     accountMap,
@@ -1254,10 +1267,10 @@ export default function AnalisisAuxiliaresView({
   // Exportar a Excel CSV
   const handleExportCSV = () => {
     let csvContent = "data:text/csv;charset=utf-8,\uFEFF";
-    csvContent += dateFilterMode === 'corte' ? `Analisis de auxiliares a la fecha de corte;${cutoffDate}\n` : `Analisis de auxiliares por rango;${startDate};${endDate}\n`;
+    csvContent += dateFilterMode === 'corte' ? `Analisis de auxiliares a la fecha de corte;${fechaCL(cutoffDate)}\n` : `Analisis de auxiliares por rango;${fechaCL(startDate)};${fechaCL(endDate)}\n`;
     
     if (viewMode === 'byAccount') {
-      csvContent += "Código Cuenta;Nombre Cuenta;Categoría;RUT Auxiliar;Razón Social;Tipo Doc;Folio / N° Doc;Fecha;Débitos ($);Créditos ($);Saldo ($);Estado\n";
+      csvContent += "Código Cuenta;Nombre Cuenta;Categoría;RUT Auxiliar;Razón Social;Tipo Doc;Folio / N° Doc;Fecha;Cargos ($);Abonos ($);Compensado con otro doc. ($);Saldo ($);Estado\n";
       accountGroups.forEach(acc => {
         acc.ruts.forEach(rut => {
           rut.documents.forEach(doc => {
@@ -1269,9 +1282,10 @@ export default function AnalisisAuxiliaresView({
               `"${rut.name}"`,
               formatAuxDocType(doc.docType),
               doc.docNumber,
-              doc.issueDate,
+              fechaCL(doc.issueDate),
               doc.totalDebits,
               doc.totalCredits,
+              cruceDe(doc, acc.isActivo),
               doc.balance,
               doc.status
             ].join(';');
@@ -1280,7 +1294,7 @@ export default function AnalisisAuxiliaresView({
         });
       });
     } else {
-      csvContent += "RUT Auxiliar;Razón Social / Nombre;Rol;Código Cuenta;Nombre Cuenta;Tipo Doc;Folio / N° Doc;Fecha;Débitos ($);Créditos ($);Saldo ($);Estado\n";
+      csvContent += "RUT Auxiliar;Razón Social / Nombre;Rol;Código Cuenta;Nombre Cuenta;Tipo Doc;Folio / N° Doc;Fecha;Cargos ($);Abonos ($);Compensado con otro doc. ($);Saldo ($);Estado\n";
       auxiliaryGroups.forEach(aux => {
         aux.accounts.forEach(acc => {
           acc.documents.forEach(doc => {
@@ -1292,9 +1306,10 @@ export default function AnalisisAuxiliaresView({
               `"${acc.accountName}"`,
               formatAuxDocType(doc.docType),
               doc.docNumber,
-              doc.issueDate,
+              fechaCL(doc.issueDate),
               doc.totalDebits,
               doc.totalCredits,
+              cruceDe(doc, acc.isActivo),
               doc.balance,
               doc.status
             ].join(';');
@@ -1320,7 +1335,7 @@ export default function AnalisisAuxiliaresView({
         return;
       }
       const title = `Analisis_Auxiliares_Por_Cuenta_${company.name}_${selectedCategory}`;
-      const columns = ['Cuenta', 'RUT', 'Auxiliar', 'Doc', 'N°', 'Fecha', 'Débitos ($)', 'Créditos ($)', 'Saldo ($)', 'Estado'];
+      const columns = ['Cuenta', 'RUT', 'Auxiliar', 'Doc', 'N°', 'Fecha', 'Cargos ($)', 'Abonos ($)', 'Compens. ($)', 'Saldo ($)', 'Estado'];
       const data: any[][] = [];
 
       accountGroups.forEach(acc => {
@@ -1332,9 +1347,10 @@ export default function AnalisisAuxiliaresView({
               rut.name,
               formatAuxDocType(doc.docType),
               doc.docNumber,
-              doc.issueDate,
+              fechaCL(doc.issueDate),
               doc.totalDebits.toLocaleString('es-CL'),
               doc.totalCredits.toLocaleString('es-CL'),
+              cruceDe(doc, acc.isActivo).toLocaleString('es-CL'),
               doc.balance.toLocaleString('es-CL'),
               doc.status
             ]);
@@ -1348,7 +1364,7 @@ export default function AnalisisAuxiliaresView({
         return;
       }
       const title = `Analisis_Auxiliares_Por_RUT_${company.name}_${selectedCategory}`;
-      const columns = ['RUT', 'Auxiliar', 'Cuenta', 'Doc', 'N°', 'Fecha', 'Débitos ($)', 'Créditos ($)', 'Saldo ($)', 'Estado'];
+      const columns = ['RUT', 'Auxiliar', 'Cuenta', 'Doc', 'N°', 'Fecha', 'Cargos ($)', 'Abonos ($)', 'Compens. ($)', 'Saldo ($)', 'Estado'];
       const data: any[][] = [];
 
       auxiliaryGroups.forEach(aux => {
@@ -1360,9 +1376,10 @@ export default function AnalisisAuxiliaresView({
               `[${acc.accountCode}]`,
               formatAuxDocType(doc.docType),
               doc.docNumber,
-              doc.issueDate,
+              fechaCL(doc.issueDate),
               doc.totalDebits.toLocaleString('es-CL'),
               doc.totalCredits.toLocaleString('es-CL'),
+              cruceDe(doc, acc.isActivo).toLocaleString('es-CL'),
               doc.balance.toLocaleString('es-CL'),
               doc.status
             ]);
@@ -1616,7 +1633,7 @@ export default function AnalisisAuxiliaresView({
         <span className="font-bold text-blue-900">Cómo leer esta pantalla</span>
         <span><b>Cuenta</b> → <b>Persona o empresa (RUT)</b> → <b>Documentos</b>. Pulsa una fila para abrirla.</span>
         <span><b>Cargos</b> = lo anotado en el Debe; <b>Abonos</b> = lo anotado en el Haber.</span>
-        <span><b>Falta por cerrar</b> = lo que aún no se paga o cobra. En <b>$0</b> el documento está al día. Lo que ya compensaste en <b>Compensación de Cuentas</b> cuenta como cerrado, aunque tenga otro número de documento.</span>
+        <span><b>Saldo</b> = Cargos − Abonos (en cuentas por pagar, Abonos − Cargos), más o menos lo <b>compensado con otro documento</b>. En <b>$0</b> está al día.</span>
       </div>
 
       {/* KPI RESUMEN DE MÉTRICAS */}
@@ -2011,7 +2028,8 @@ export default function AnalisisAuxiliaresView({
                                         <th className="py-2 px-2.5">Fecha</th>
                                         <th className="py-2 px-2.5 text-right">Cargos ($)</th>
                                         <th className="py-2 px-2.5 text-right">Abonos ($)</th>
-                                        <th className="py-2 px-2.5 text-right">Falta por cerrar ($)</th>
+                                        <th className="py-2 px-2.5 text-right" title="Monto cerrado contra otro documento en Compensar">Compensado con otro doc. ($)</th>
+                                        <th className="py-2 px-2.5 text-right">Saldo ($)</th>
                                         <th className="py-2 px-2.5 text-center">Estado</th>
                                       </tr>
                                     </thead>
@@ -2049,6 +2067,7 @@ export default function AnalisisAuxiliaresView({
                                               <td className="py-2 px-2.5 text-right font-bold text-slate-800">
                                                 ${doc.totalCredits.toLocaleString('es-CL')}
                                               </td>
+                                              <Cruce doc={doc} isActivo={accGroup.isActivo} />
                                               <td className={`py-2 px-2.5 text-right font-black ${isDocSaldado ? 'text-slate-400' : 'text-indigo-700'}`}>
                                                 ${doc.balance.toLocaleString('es-CL')}
                                               </td>
@@ -2060,7 +2079,7 @@ export default function AnalisisAuxiliaresView({
                                                     ? 'bg-blue-100 text-blue-800 border border-blue-200'
                                                     : 'bg-amber-100 text-amber-800 border border-amber-200'
                                                 }`}>
-                                                  {isDocSaldado ? (((doc.compDebit || 0) + (doc.compCredit || 0)) > 0 ? 'Compensado ($0)' : 'Saldado ($0)') : doc.status}
+                                                  {isDocSaldado ? (cruceDe(doc, true) ? 'Compensado ($0)' : 'Saldado ($0)') : doc.status}
                                                 </span>
                                                 {posibleDobleRegistro(doc) && (
                                                   <span title="El mismo documento está registrado en más de un comprobante (mismo lado de la cuenta). Revisa y anula el que sobra." className="ml-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-red-100 text-red-800 border border-red-200">Registrado 2 veces</span>
@@ -2071,7 +2090,7 @@ export default function AnalisisAuxiliaresView({
                                             {/* Sub-tabla comprobantes */}
                                             {isDocExpanded && doc.movements.length > 0 && (
                                               <tr className="bg-indigo-50/30">
-                                                <td colSpan={8} className="p-3">
+                                                <td colSpan={9} className="p-3">
                                                   <div className="bg-white p-2.5 rounded-lg border border-indigo-100 shadow-2xs space-y-1.5">
                                                     <div className="text-[10px] font-bold text-slate-700 flex justify-between items-center">
                                                       <span> Asientos y Comprobantes Contables:</span>
@@ -2314,7 +2333,8 @@ export default function AnalisisAuxiliaresView({
                                         <th className="py-2 px-2.5">Fecha</th>
                                         <th className="py-2 px-2.5 text-right">Cargos ($)</th>
                                         <th className="py-2 px-2.5 text-right">Abonos ($)</th>
-                                        <th className="py-2 px-2.5 text-right">Falta por cerrar ($)</th>
+                                        <th className="py-2 px-2.5 text-right" title="Monto cerrado contra otro documento en Compensar">Compensado con otro doc. ($)</th>
+                                        <th className="py-2 px-2.5 text-right">Saldo ($)</th>
                                         <th className="py-2 px-2.5 text-center">Estado</th>
                                       </tr>
                                     </thead>
@@ -2352,6 +2372,7 @@ export default function AnalisisAuxiliaresView({
                                               <td className="py-2 px-2.5 text-right font-bold text-slate-800">
                                                 ${doc.totalCredits.toLocaleString('es-CL')}
                                               </td>
+                                              <Cruce doc={doc} isActivo={accItem.isActivo} />
                                               <td className={`py-2 px-2.5 text-right font-black ${isDocSaldado ? 'text-slate-400' : 'text-indigo-700'}`}>
                                                 ${doc.balance.toLocaleString('es-CL')}
                                               </td>
@@ -2363,7 +2384,7 @@ export default function AnalisisAuxiliaresView({
                                                     ? 'bg-blue-100 text-blue-800 border border-blue-200'
                                                     : 'bg-amber-100 text-amber-800 border border-amber-200'
                                                 }`}>
-                                                  {isDocSaldado ? (((doc.compDebit || 0) + (doc.compCredit || 0)) > 0 ? 'Compensado ($0)' : 'Saldado ($0)') : doc.status}
+                                                  {isDocSaldado ? (cruceDe(doc, true) ? 'Compensado ($0)' : 'Saldado ($0)') : doc.status}
                                                 </span>
                                                 {posibleDobleRegistro(doc) && (
                                                   <span title="El mismo documento está registrado en más de un comprobante (mismo lado de la cuenta). Revisa y anula el que sobra." className="ml-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-red-100 text-red-800 border border-red-200">Registrado 2 veces</span>
@@ -2374,7 +2395,7 @@ export default function AnalisisAuxiliaresView({
                                             {/* Sub-tabla comprobantes */}
                                             {isDocExpanded && doc.movements.length > 0 && (
                                               <tr className="bg-indigo-50/30">
-                                                <td colSpan={8} className="p-3">
+                                                <td colSpan={9} className="p-3">
                                                   <div className="bg-white p-2.5 rounded-lg border border-indigo-100 shadow-2xs space-y-1.5">
                                                     <div className="text-[10px] font-bold text-slate-700 flex justify-between items-center">
                                                       <span> Asientos y Comprobantes Contables:</span>

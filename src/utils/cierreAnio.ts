@@ -1,5 +1,6 @@
 // Motor de cierre de ejercicio y apertura del año siguiente.
 // Funciones puras: calculan los comprobantes propuestos; no escriben nada.
+import { calcesVigentes } from './calcesVigentes';
 import type { ChartOfAccount, Voucher, VoucherLine, AccountMatch } from '../types';
 import { getNaturaleza } from './ifrsClassification';
 
@@ -80,8 +81,7 @@ export function generarPropuesta(accounts: ChartOfAccount[], vouchers: Voucher[]
   // Monto ya pareado por línea (un pareo parcial compensa solo una parte; el resto sigue abierto y se arrastra)
   const pareado = new Map<string, { debit: number; credit: number }>();
   const cuentasConPareo = new Set<string>();
-  matches.forEach(m => {
-    if (m.status === 'DESCALZADO') return;
+  calcesVigentes(matches, vouchers).forEach(m => {
     const fp = m.fechaPareo || m.matchedLines.reduce((mx, l) => ((l.voucherDate || '') > mx ? (l.voucherDate || '') : mx), '');
     if (fp > hastaStr) return;
     cuentasConPareo.add(m.accountId);

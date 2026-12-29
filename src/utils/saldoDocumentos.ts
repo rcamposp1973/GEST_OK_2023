@@ -8,6 +8,7 @@
  *   sin referencia lo rebaja cuando está pareado contra él.
  * - Desde la última apertura vigente (lo anterior viene en ella). Los abonos parciales dejan el resto pendiente.
  */
+import { calcesVigentes } from './calcesVigentes';
 import type { AccountMatch, ChartOfAccount, Voucher } from '../types';
 import { comprobantesVigentes, claveDocumentoLinea } from './analisisCuenta';
 import { pareadoPorLinea } from './pareoParcial';
@@ -52,9 +53,8 @@ export function saldosDocumentos(d: {
     const usar = d.cuentaIds ? d.cuentaIds.includes(a.id) : (a.isImputable !== false && esCuentaDelLado(a, d.lado));
     if (usar) { cuentas.add(a.id); cuentas.add('code:' + a.code); }
   });
-  const vivos = new Set(d.vouchers.filter(v => v.status !== 'Anulado').map(v => v.id));
   // Pareos con un comprobante eliminado o anulado (factura descontabilizada) no cuentan
-  const pareado = pareadoPorLinea((d.matches || []).filter(m => m.status !== 'DESCALZADO' && m.matchedLines.every(l => vivos.has(l.voucherId))));
+  const pareado = pareadoPorLinea(d.matches ? calcesVigentes(d.matches, d.vouchers) : []);
   const signo = d.lado === 'COBRAR' ? 1 : -1;
   const out = new Map<string, SaldoDocumento>();
   for (const v of comprobantesVigentes(d.vouchers, d.corte)) {

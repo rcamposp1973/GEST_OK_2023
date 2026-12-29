@@ -2168,6 +2168,40 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const d79 = (await import('../src/utils/ddjjRenta')).calcularDj1879(r.map(x => x.doc) as any, 2026, new Array(12).fill(1) as any);
     ok('BTE: suman a la DJ 1879', d79.filas.length === 2 && d79.filas.reduce((t, f) => t + f.retencionActualizada, 0) === 28937);
   }
+  {
+    const CV = await import('../src/utils/calcesVigentes'), SD = await import('../src/utils/saldoDocumentos');
+    const li = (rut: string, doc: string, d: number, c: number) => ({ accountId: 'cli', accountCode: '1104001', debit: d, credit: c, auxiliaryRut: rut, documentRef: doc, documentType: '33' });
+    const M = '99289000-2', S = '96524260-0';
+    const pagoS = { id: 'p34', voucherNumber: 34, date: '2026-01-16', status: 'Valido', lines: [{ accountId: 'bco', debit: 39275952, credit: 0 }, li(S, '2461', 0, 39275952)] };
+    // La compensación se hizo cuando 2461 estaba en la posición 0; después el comprobante de apertura cambió de orden
+    const ap = (lines: any[], id = 'ap') => ({ id, voucherNumber: 1, date: '2026-01-01', status: 'Valido', lines });
+    const ref = (v: any, i: number, l: any) => ({ voucherId: v.id, voucherNumber: v.voucherNumber, voucherDate: v.date, voucherPeriod: '2026-01', lineIndex: i, accountId: l.accountId, accountCode: l.accountCode, debit: l.debit, credit: l.credit, auxiliaryRut: l.auxiliaryRut, documentRef: l.documentRef });
+    const l2461 = li(S, '2461', 39275952, 0), l2449 = li(M, '2449', 72319457, 0);
+    const calce: any = [{ id: 'c1', accountId: 'cli', accountCode: '1104001', status: 'CALZADO', matchedLines: [ref(ap([]), 0, l2461), ref(pagoS, 1, pagoS.lines[1])] }];
+    const accs: any = [{ id: 'cli', code: '1104001', name: 'CLIENTES POR COBRAR', type: 'Activo', isImputable: true }];
+    const saldos = (vs: any[]) => { const m = SD.saldosDocumentos({ vouchers: vs, accounts: accs, matches: calce, lado: 'COBRAR' }); return [m.get(SD.claveDoc(S, '2461'))?.saldo, m.get(SD.claveDoc(M, '2449'))?.saldo]; };
+    const corrido: any[] = [ap([l2449, l2461]), pagoS];
+    const r = CV.revisarCalces(calce, corrido as any);
+    ok('Compensaciones: si el comprobante cambió de orden, la partida vuelve a su documento', r.reubicados === 1 && r.vigentes[0].matchedLines[0].lineIndex === 1 && saldos(corrido).join() === '0,72319457');
+    ok('Compensaciones: si el comprobante se rehízo con igual número y fecha, se encuentra la línea', saldos([ap([l2449, l2461], 'ap2'), pagoS]).join() === '0,72319457');
+    ok('Compensaciones: si una partida ya no existe, no se rebaja un solo lado', CV.revisarCalces(calce, [ap([l2449]), pagoS] as any).rotos.length === 1 && saldos([ap([l2449]), pagoS])[1] === 72319457);
+    const corregida = [ap([{ ...l2461, documentRef: '2462' }, l2449]), pagoS];
+    ok('Compensaciones: una línea con el documento corregido sigue siendo la misma', CV.revisarCalces(calce, corregida as any).vigentes[0]?.matchedLines[0].lineIndex === 0);
+    ok('Compensaciones: comprobante anulado sin reemplazo, no cuenta', CV.revisarCalces(calce, [{ ...ap([l2461, l2449]), status: 'Anulado' }, pagoS] as any).vigentes.length === 0);
+    {
+      // 2461 tiene cargo = abono; su abono se compensó además contra 2449. NC cierra parte de 2450.
+      const neto = new Map([['2461', 0], ['2449', 72319457], ['2450', 1000], ['NC', -400]]);
+      const doc = new Map([['a_0', '2461'], ['a_1', '2449'], ['a_2', '2450'], ['p_0', '2461'], ['n_0', 'NC']]);
+      const g = (ls: any[]) => ({ status: 'CALZADO', matchedLines: ls.map(([voucherId, lineIndex, debit, credit]: any) => ({ voucherId, lineIndex, debit, credit })) }) as any;
+      const x = CV.crucesEntreDocumentos([g([['a', 1, 39275952, 0], ['p', 0, 0, 39275952]]), g([['a', 2, 400, 0], ['n', 0, 0, 400]]), g([['a', 2, 300, 0], ['fuera', 0, 0, 300]])], neto, doc);
+      const saldo = (k: string) => (neto.get(k) || 0) + (x.get(k) || 0);
+      ok('Auxiliares: documento con cargo = abono queda en cero aunque su abono se compensara con otro', saldo('2461') === 0 && saldo('2449') === 72319457);
+      ok('Auxiliares: compensar dos documentos abiertos rebaja ambos por igual', saldo('2450') === 600 && saldo('NC') === 0);
+      ok('Auxiliares: la suma de los saldos es siempre la de la cuenta', [...neto.keys()].reduce((t, k) => t + saldo(k), 0) === [...neto.values()].reduce((t, n) => t + n, 0));
+    }
+    const vista = readFileSync('src/components/AnalisisAuxiliaresView.tsx', 'utf8');
+    ok('Auxiliares: usa las compensaciones verificadas y muestra lo compensado con otro documento', /calcesVigentes\(matches, vouchers\)/.test(vista) && /Compensado con otro doc/.test(vista) && !/Falta por cerrar/.test(vista));
+  }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));
@@ -2332,7 +2366,7 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
   const dash = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
   const ana = readFileSync('src/utils/analisisCuenta.ts', 'utf8');
   ok('Descontabilizar: deshace los pareos de los comprobantes eliminados y no toca pagos ni conciliación', /pareosQuitados\+\+/.test(dash) && /Los pagos y su conciliación bancaria no se tocaron/.test(dash));
-  ok('Análisis de cuentas: ignora pareos con comprobantes eliminados o anulados', /if \(m\.matchedLines\.some\(l => !vivos\.has\(l\.voucherId\)\)\) continue;/.test(ana));
+  ok('Análisis de cuentas: ignora pareos con comprobantes eliminados o anulados', /calcesVigentes\(d\.matches, d\.vouchers\)/.test(ana));
 }
 { // Ficha del auxiliar: se guardan todos sus campos
   const dash = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');

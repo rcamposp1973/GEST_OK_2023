@@ -1,3 +1,4 @@
+import { calcesVigentes } from '../utils/calcesVigentes';
 import { formatearRut } from '../utils/rutFormato';
 import { registrarAsiento, anularAsiento } from '../servicios/finanzas';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
@@ -142,7 +143,8 @@ export default function AnalisisCuentasView({
   const [creditSortDir, setCreditSortDir] = useState<'asc' | 'desc'>('asc');
 
   // --- ESTADOS DE MATCHES Y FIRESTORE ---
-  const [matches, setMatches] = useState<AccountMatch[]>([]);
+  const [matchesGuardados, setMatches] = useState<AccountMatch[]>([]);
+  const matches = useMemo(() => calcesVigentes(matchesGuardados, vouchers), [matchesGuardados, vouchers]);
   const [cierres, setCierres] = useState<CierreMensual[]>([]);
   const [loadingMatches, setLoadingMatches] = useState<boolean>(true);
   const [saveStatus, setSaveStatus] = useState<'SAVED' | 'SAVING' | 'ERROR' | 'IDLE'>('SAVED');

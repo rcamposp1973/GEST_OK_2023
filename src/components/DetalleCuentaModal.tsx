@@ -1,3 +1,4 @@
+import { calcesVigentes } from '../utils/calcesVigentes';
 import { formatearRut } from '../utils/rutFormato';
 import { fechaCL } from '../utils/fechasChile';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -40,7 +41,8 @@ const SIN_DOC = '__sin_documento__';
 
 export default function DetalleCuentaModal({ account, cuentasExtra, soloRut, vouchers, desde, hasta, titulo, onClose, onOpenVoucher, empresa, puedeCompensar, onCompensado }: Props) {
   // Pareos de Análisis de Cuentas (solo si se conoce la empresa)
-  const [matches, setMatches] = useState<AccountMatch[]>([]);
+  const [matchesGuardados, setMatches] = useState<AccountMatch[]>([]);
+  const matches = useMemo(() => calcesVigentes(matchesGuardados, vouchers), [matchesGuardados, vouchers]);
   useEffect(() => {
     if (!empresa) return;
     let vivo = true;

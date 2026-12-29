@@ -1,3 +1,4 @@
+import { calcesVigentes } from '../utils/calcesVigentes';
 import { formatearRut } from '../utils/rutFormato';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { db, auth } from '../lib/firebase';
@@ -216,7 +217,8 @@ export default function PlanillaConsultasDinamicasView({
   const [isReplicating, setIsReplicating] = useState<boolean>(false);
 
   // Calces contables registrados en la empresa
-  const [matches, setMatches] = useState<AccountMatch[]>([]);
+  const [matchesGuardados, setMatches] = useState<AccountMatch[]>([]);
+  const matches = useMemo(() => calcesVigentes(matchesGuardados, vouchers), [matchesGuardados, vouchers]);
   const [loadingMatches, setLoadingMatches] = useState<boolean>(false);
 
   // Filtro de búsqueda rápida en la grilla y orden

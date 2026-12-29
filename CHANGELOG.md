@@ -515,6 +515,12 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 - SII: si una consulta se corta por la red, se intenta una vez más (los envíos nunca se repiten).
 - RCV: el botón "Cargar CSV/TXT Manual" ahora se llama "Cargar archivos (Excel/CSV)".
 
+## 1.87.2 — 28/12/2026
+- Compensaciones: si un comprobante se modificó después de compensar, cada partida vuelve a su documento en vez de rebajar otro. Si una partida ya no existe, la compensación no cuenta. Aplica a Auxiliares, Compensar, detalle de cuenta, cobranza, nóminas, planilla y cierre de año. No cambia los registros guardados.
+- Auxiliares: el saldo de cada documento es cargos − abonos. Si son iguales queda en $0, aunque su abono se haya usado en Compensar contra otro documento. La suma de los saldos es siempre el saldo de la cuenta.
+- Auxiliares: el Excel sale con fechas dd/mm/aaaa y la fecha de corte es la de Chile.
+- Auxiliares: nueva columna "Compensado con otro documento" (también en Excel y PDF), para que cargos, abonos y saldo siempre se expliquen. "Falta por cerrar" ahora se llama "Saldo".
+
 ---
 
 ## 1.42.2 — 2026-12-05

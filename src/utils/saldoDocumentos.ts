@@ -35,7 +35,7 @@ export function esCuentaDelLado(a: Pick<ChartOfAccount, 'type' | 'name' | 'code'
     if (a.auxiliaryClass) return a.auxiliaryClass === 'CLIENTE';
     return a.type === 'Activo' && /cliente|deudores? por venta/i.test(a.name || '');
   }
-  if (a.auxiliaryClass) return a.auxiliaryClass === 'PROVEEDOR';
+  if (a.auxiliaryClass) return a.auxiliaryClass === 'PROVEEDOR' || (a.auxiliaryClass === 'HONORARIO' && a.type === 'Pasivo');
   return a.type === 'Pasivo' && /proveedor|honorarios? por pagar|acreedores? comerciales/i.test(a.name || '');
 }
 

@@ -31,7 +31,8 @@ import IndicadoresFinancierosView from './IndicadoresFinancierosView';
 import FlujoDeCajaView from './FlujoDeCajaView';
 import NominasPagoView from './NominasPagoView';
 import CobranzaView from './CobranzaView';
-import AnalisisAuxiliaresView from './AnalisisAuxiliaresView';
+import AuxiliarView from './AuxiliarView';
+import type { ClaseAuxiliar } from '../utils/auxiliarUnico';
 import AnalisisCuentasView from './AnalisisCuentasView';
 import PlanillaConsultasDinamicasView from './PlanillaConsultasDinamicasView';
 import ConciliacionBancariaView from './ConciliacionBancariaView';
@@ -149,8 +150,7 @@ const QUICK_ACCESS_TODOS = [
   { id: 'balance8', label: 'Balance 8 Columnas', group: 'FINANZAS', icon: Scale, tab: 'balance8' },
   { id: 'balanceIFRS', label: 'Balance IFRS / FECU', group: 'FINANZAS', icon: BarChart3, tab: 'balanceIFRS' },
   { id: 'estadoResultados', label: 'Estado de Resultados IFRS', group: 'FINANZAS', icon: TrendingUp, tab: 'estadoResultados' },
-  { id: 'analisisAuxiliares', label: 'Auxiliares Cuentas Corrientes', group: 'FINANZAS', icon: Users, tab: 'analisisAuxiliares' },
-  { id: 'analisisCuentas', label: 'Compensar', group: 'FINANZAS', icon: Sliders, tab: 'analisisCuentas' },
+  { id: 'analisisAuxiliares', label: 'Auxiliares y compensación', group: 'FINANZAS', icon: Users, tab: 'analisisAuxiliares' },
   { id: 'cierreAnio', label: 'Cierre y apertura de año', group: 'FINANZAS', icon: CalendarCheck, tab: 'cierreAnio' },
   { id: 'planillaConsultas', label: 'Planilla Dinámica (Consultas & Calce)', group: 'FINANZAS', icon: FileSpreadsheet, tab: 'planillaConsultas' },
   { id: 'analyticsHud', label: 'Tablero Analítico HUD (Power Pivot)', group: 'FINANZAS', icon: Activity, tab: 'analyticsHud' },
@@ -260,6 +260,7 @@ export default function CompanyAccountingDashboard({
   const [showAcuse, setShowAcuse] = useState(false);
   const isAnalyst = currentUserRole === UserRole.ANALYST;
   const isReadOnly = currentUserRole === UserRole.OBSERVER;
+  const [claseCompensar, setClaseCompensar] = useState<ClaseAuxiliar | ''>('');
   const { currentFormat, formatInfo, isAgentic, isPymeFormat, isStudyFormat } = useSystemFormat();
 
   const { withProcess } = useProcess();
@@ -10348,7 +10349,7 @@ export default function CompanyAccountingDashboard({
 
       {/* TAB: ANALISIS DE AUXILIARES */}
       {pestanaViva('analisisAuxiliares') && <PestanaViva visible={activeTab === 'analisisAuxiliares'}>{(
-        <AnalisisAuxiliaresView
+        <AuxiliarView
           studyId={studyId}
           company={company}
           accounts={accounts}
@@ -10356,13 +10357,19 @@ export default function CompanyAccountingDashboard({
           rcvDocuments={rcvDocuments}
           vouchers={vouchers}
           fiscalYears={fiscalYears}
+          activa={activeTab === 'analisisAuxiliares'}
+          soloLectura={isReadOnly}
           onOpenVoucher={handleOpenVoucherModal}
+          onVouchersUpdated={fetchData}
+          onCompensarDetalle={c => { setClaseCompensar(c); handleOpenModuleInTab('analisisCuentas'); }}
         />
       )}</PestanaViva>}
 
       {/* TAB: ANALISIS DE CUENTAS */}
       {pestanaViva('analisisCuentas') && <PestanaViva visible={activeTab === 'analisisCuentas'}>{(
         <AnalisisCuentasView
+          claseInicial={claseCompensar}
+          activa={activeTab === 'analisisCuentas'}
           studyId={studyId}
           company={company}
           accounts={accounts}
@@ -11079,7 +11086,7 @@ export default function CompanyAccountingDashboard({
           else if (viewKey === 'BALANCE_IFRS') handleOpenModuleInTab('balanceIFRS');
           else if (viewKey === 'ESTADO_RESULTADOS') handleOpenModuleInTab('estadoResultados');
           else if (viewKey === 'ANALISIS_AUXILIARES') handleOpenModuleInTab('analisisAuxiliares');
-          else if (viewKey === 'ANALISIS_CUENTAS') handleOpenModuleInTab('analisisCuentas');
+          else if (viewKey === 'ANALISIS_CUENTAS') handleOpenModuleInTab('analisisAuxiliares');
           else if (viewKey === 'REPORTES_ANALITICOS') handleOpenModuleInTab('reportesAnaliticos');
           else if (viewKey === 'ACTIVO_FIJO') handleOpenModuleInTab('activoFijo');
           else if (viewKey === 'AUDITOR_ESTADOS_FINANCIEROS') handleOpenModuleInTab('auditorEstadosFinancieros');
@@ -11247,7 +11254,7 @@ export default function CompanyAccountingDashboard({
                   const base = QUICK_ACCESS_ITEMS.map(it => ({ ...it, area: areaDeModulo(it.id)?.titulo || 'Otros' }));
                   const extra = AREAS_V2.flatMap(a => a.modulos)
                     .filter(id => !base.some(b => b.id === id))
-                    .map(id => COCKPIT_MODULE_CATALOG.find(m => m.id === id))
+                    .map(id => COCKPIT_MODULE_CATALOG.find(m => m.id === id && !m.oculto))
                     .filter(Boolean)
                     .map(m => ({ id: m!.id, label: m!.label, group: m!.category, icon: m!.icon, tab: m!.id, area: areaDeModulo(m!.id)?.titulo || 'Otros' }));
                   const orden = (id: string) => { const i = AREAS_V2.findIndex(a => a.modulos.includes(id)); return i < 0 ? 99 : i; };

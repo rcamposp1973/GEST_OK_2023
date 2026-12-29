@@ -1,3 +1,5 @@
+import MarcaCompensada from './MarcaCompensada';
+import { claseAuxiliar, CLASES_AUXILIAR, esCuentaAuxiliar, letraAuxiliar, type ClaseAuxiliar } from '../utils/auxiliarUnico';
 import { compensadasDespues, fechaDePareo as fechaDelPareo, type CompensadaDespues } from '../utils/analisisCuenta';
 import { fechaCL as fechaChile } from '../utils/fechasChile';
 import { calcesVigentes } from '../utils/calcesVigentes';
@@ -60,6 +62,8 @@ import {
 import PlanillaConsultasDinamicasView from './PlanillaConsultasDinamicasView';
 
 interface AnalisisCuentasViewProps {
+  claseInicial?: ClaseAuxiliar | '';
+  activa?: boolean;
   studyId: string;
   company: Company;
   accounts: ChartOfAccount[];
@@ -98,20 +102,14 @@ export interface ExtVoucherLine {
   origCredit?: number;
 }
 
-/** Letra C: partida compensada; más tenue si se compensó en un mes distinto al de la partida. Si se compensó después de la fecha consultada, lleva la fecha al lado. Sin C: abierta. */
-const MarcaCompensada: React.FC<{ l: ExtVoucherLine; despues?: CompensadaDespues }> = ({ l, despues }) => {
+const MarcaPartida: React.FC<{ l: ExtVoucherLine; despues?: CompensadaDespues; clase: ClaseAuxiliar | null }> = ({ l, despues, clase }) => {
   if (!l.matchGroup && !despues) return null;
-  const otroMes = (l.matchGroup ? fechaDelPareo(l.matchGroup) : despues!.fecha).slice(0, 7) !== (l.voucherDate || '').slice(0, 7);
+  const fecha = l.matchGroup ? fechaDelPareo(l.matchGroup) : despues!.fecha;
   const otros = l.matchGroup ? Array.from(new Set(l.matchGroup.matchedLines.filter(r => r.voucherId !== l.voucherId).map(r => r.voucherNumber))) : despues!.comprobantes;
   const con = otros.length ? ` con comprobante N° ${otros.join(', ')}` : '';
-  const titulo = l.matchGroup ? `Compensada el ${fechaChile(fechaDelPareo(l.matchGroup))}${con}`
-    : `Abierta a la fecha consultada. ${despues!.completa ? 'Se compensó' : `Se compensaron $${despues!.monto.toLocaleString('es-CL')}`} el ${fechaChile(despues!.fecha)}${con}`;
-  return (
-    <span className="inline-flex items-center gap-1 whitespace-nowrap" title={titulo}>
-      <span aria-label={titulo} className="inline-flex items-center justify-center w-5 h-5 rounded text-xs font-black" style={{ backgroundColor: '#0B3D2E', color: '#FF9F1C', opacity: otroMes ? 0.5 : 1 }}>C</span>
-      {!l.matchGroup && <span className="text-[10px] font-semibold text-slate-600">{despues!.completa ? '' : 'parte '}{fechaChile(despues!.fecha)}</span>}
-    </span>
-  );
+  return <MarcaCompensada letra={letraAuxiliar(clase, l.matchGroup ? l.matchGroup.creationMode === 'AUTOMATICO' : despues!.automatica)} tenue={fecha.slice(0, 7) !== (l.voucherDate || '').slice(0, 7)}
+    texto={l.matchGroup ? undefined : `${despues!.completa ? '' : 'parte '}${fechaChile(fecha)}`}
+    titulo={l.matchGroup ? `Compensada el ${fechaChile(fecha)}${con}` : `Abierta a la fecha consultada. ${despues!.completa ? 'Se compensó' : `Se compensaron $${despues!.monto.toLocaleString('es-CL')}`} el ${fechaChile(fecha)}${con}`} />;
 };
 
 export default function AnalisisCuentasView({
@@ -126,7 +124,12 @@ export default function AnalisisCuentasView({
   onOpenVoucher,
   costCenters = [],
   expenseItems = [],
+  claseInicial = '',
+  activa = true,
 }: AnalisisCuentasViewProps) {
+  // Vista restringida: solo las cuentas de Clientes, Proveedores, Honorarios, Personal u Otros ('' = todo el plan)
+  const [claseVista, setClaseVista] = useState<ClaseAuxiliar | ''>(claseInicial);
+  useEffect(() => { setClaseVista(claseInicial); }, [claseInicial]);
   // --- ESTADOS DE SELECCIÓN Y FILTRO DE CUENTA ---
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [accountTypeFilter, setAccountTypeFilter] = useState<'TODAS' | 'Activo' | 'Pasivo' | 'Patrimonio' | 'Ingreso' | 'Gasto'>('TODAS');
@@ -210,14 +213,16 @@ export default function AnalisisCuentasView({
     }
   }, [studyId, company.id]);
 
+  // Al volver a la pestaña se releen: pudieron cambiar en Auxiliares, Cobranza o Nóminas
   useEffect(() => {
-    fetchMatches();
-  }, [fetchMatches]);
+    if (activa) fetchMatches();
+  }, [fetchMatches, activa]);
 
   // --- CUENTAS IMPUTABLES FILTRADAS ---
   const imputableAccounts = useMemo(() => {
     return accounts.filter(acc => {
       if (!acc.isImputable) return false;
+      if (claseVista && !(esCuentaAuxiliar(acc) && claseAuxiliar(acc) === claseVista)) return false;
       if (accountTypeFilter !== 'TODAS' && acc.type !== accountTypeFilter) return false;
       if (searchTerm.trim()) {
         const term = searchTerm.toLowerCase();
@@ -225,7 +230,13 @@ export default function AnalisisCuentasView({
       }
       return true;
     }).sort((a, b) => a.code.localeCompare(b.code));
-  }, [accounts, accountTypeFilter, searchTerm]);
+  }, [accounts, accountTypeFilter, searchTerm, claseVista]);
+  // Al restringir la vista, la cuenta elegida debe pertenecer a ella
+  useEffect(() => {
+    if (!claseVista || !selectedAccountId) return;
+    const a = accounts.find(x => x.id === selectedAccountId);
+    if (!a || !esCuentaAuxiliar(a) || claseAuxiliar(a) !== claseVista) setSelectedAccountId(imputableAccounts[0]?.id || '');
+  }, [claseVista, selectedAccountId, accounts, imputableAccounts]);
 
   // Seleccionar automáticamente la primera cuenta útil o de análisis común al cargar
   useEffect(() => {
@@ -1489,6 +1500,10 @@ export default function AnalisisCuentasView({
           <div className="flex items-center gap-2">
             <Scale className="w-5 h-5 text-emerald-400" />
             <h2 className="text-base font-bold">Compensar</h2>
+            <select aria-label="Vista" value={claseVista} onChange={e => setClaseVista(e.target.value as ClaseAuxiliar | '')} className="ml-2 bg-slate-800 border border-slate-600 rounded-lg px-2 py-1 text-xs">
+              <option value="">Todo el plan de cuentas</option>
+              {CLASES_AUXILIAR.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+            </select>
           </div>
         </div>
 
@@ -2359,7 +2374,7 @@ export default function AnalisisCuentasView({
                     <th className="p-2">RUT / Auxiliar</th>
                     <th className="p-2">Doc</th>
                     <th className="p-2">Glosa</th>
-                    <th className="p-2" title="C = compensada. C más tenue: se compensó en un mes distinto. Con fecha al lado: se compensó después de la fecha consultada. Sin C: abierta.">Comp.</th>
+                    <th className="p-2" title="D clientes, A proveedores, H honorarios: compensada automáticamente. C: el resto o hecha a mano. Más tenue: en un mes distinto. Con fecha al lado: después de la fecha consultada. Sin letra: abierta.">Comp.</th>
                     <th className="p-2 text-right">Monto Cargo</th>
                     <th className="p-2 text-center w-12">Parear</th>
                   </tr>
@@ -2451,7 +2466,7 @@ export default function AnalisisCuentasView({
                           <td className="px-2 py-0.5 max-w-[160px] truncate text-[11px] text-slate-700" title={l.gloss}>
                             {l.gloss}
                           </td>
-                          <td className="px-2 py-0.5"><MarcaCompensada l={l} despues={despuesDe(l)} /></td>
+                          <td className="px-2 py-0.5"><MarcaPartida l={l} despues={despuesDe(l)} clase={selectedAccount ? claseAuxiliar(selectedAccount) : null} /></td>
                           <td className="px-2 py-0.5 text-right font-mono font-bold text-slate-900">
                             ${l.debit.toLocaleString('es-CL')}
                           </td>
@@ -2543,7 +2558,7 @@ export default function AnalisisCuentasView({
                     <th className="p-2">RUT / Auxiliar</th>
                     <th className="p-2">Doc</th>
                     <th className="p-2">Glosa</th>
-                    <th className="p-2" title="C = compensada. C más tenue: se compensó en un mes distinto. Con fecha al lado: se compensó después de la fecha consultada. Sin C: abierta.">Comp.</th>
+                    <th className="p-2" title="D clientes, A proveedores, H honorarios: compensada automáticamente. C: el resto o hecha a mano. Más tenue: en un mes distinto. Con fecha al lado: después de la fecha consultada. Sin letra: abierta.">Comp.</th>
                     <th className="p-2 text-right">Monto Abono</th>
                     <th className="p-2 text-center w-12">Parear</th>
                   </tr>
@@ -2635,7 +2650,7 @@ export default function AnalisisCuentasView({
                           <td className="px-2 py-0.5 max-w-[160px] truncate text-[11px] text-slate-700" title={l.gloss}>
                             {l.gloss}
                           </td>
-                          <td className="px-2 py-0.5"><MarcaCompensada l={l} despues={despuesDe(l)} /></td>
+                          <td className="px-2 py-0.5"><MarcaPartida l={l} despues={despuesDe(l)} clase={selectedAccount ? claseAuxiliar(selectedAccount) : null} /></td>
                           <td className="px-2 py-0.5 text-right font-mono font-bold text-slate-900">
                             ${l.credit.toLocaleString('es-CL')}
                           </td>

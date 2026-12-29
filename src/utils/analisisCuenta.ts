@@ -27,6 +27,9 @@ export function claveDocumentoLinea(l: Pick<VoucherLine, 'auxiliaryRut' | 'docum
   // El tipo puede venir en el campo tipo o al inicio de la referencia: "61 #17", "61 N° 17", "NC 17", "Nota de crédito 17"
   if (/^(61|NC|N\.C)/i.test(tipo) || /^\s*61\s*(#|N[°º]|-)?\s*\d/i.test(ref) || /^\s*N\.?\s?C\b|nota de cr[eé]dito/i.test(ref)) return `${rut}|${num}|NC`;
   if (/^(56|ND|N\.D)/i.test(tipo) || /^\s*56\s*(#|N[°º]|-)?\s*\d/i.test(ref) || /^\s*N\.?\s?D\b|nota de d[eé]bito/i.test(ref)) return `${rut}|${num}|ND`;
+  // Documentos del personal: el préstamo PRE-3 y el anticipo ANT-3 son distintos
+  const personal = ref.trim().match(/^(PRE|ANT|SOB|OTR)-\d+$/i);
+  if (personal) return `${rut}|${num}|${personal[1].toUpperCase()}`;
   return `${rut}|${num}`;
 }
 
@@ -265,7 +268,7 @@ export function componerCuenta(d: {
 }
 
 /** Compensación posterior a la fecha de corte de una partida que a esa fecha estaba abierta. */
-export interface CompensadaDespues { fecha: string; comprobantes: number[]; monto: number; completa: boolean }
+export interface CompensadaDespues { fecha: string; comprobantes: number[]; monto: number; completa: boolean; automatica: boolean }
 
 /**
  * Partidas abiertas al corte que hoy ya están compensadas (p. ej. la factura de enero pagada en febrero), por clave de línea.
@@ -286,13 +289,14 @@ export function compensadasDespues(d: Parameters<typeof componerCuenta>[0], alCo
     const queda = partes.filter(x => !x.matchId).reduce((t, x) => t + x[lado], 0);
     const monto = Math.round(l[lado] - queda);
     if (monto < 1) return;
-    const refs = partes.flatMap(x => (x.matchGroup ? x.matchGroup.matchedLines : [])).filter(r => (r.voucherDate || '') > corte);
+    const cierres = partes.flatMap(x => (x.matchGroup && fechaDePareo(x.matchGroup) > corte ? [x.matchGroup] : []));
+    const refs = cierres.flatMap(m => m.matchedLines).filter(r => (r.voucherDate || '') > corte);
     if (!refs.length) return;
     const cierran = refs.some(r => r[otro] > 0) ? refs.filter(r => r[otro] > 0) : refs;
     out.set(k, {
       fecha: cierran.reduce((mx, r) => (r.voucherDate > mx ? r.voucherDate : mx), ''),
       comprobantes: Array.from(new Set(cierran.map(r => Number(r.voucherNumber || 0)))).filter(Boolean),
-      monto, completa: queda < 1,
+      monto, completa: queda < 1, automatica: cierres.every(m => m.creationMode === 'AUTOMATICO'),
     });
   });
   return out;

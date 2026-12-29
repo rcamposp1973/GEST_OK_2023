@@ -451,8 +451,9 @@ export default function NominasPagoView({
         try {
           const matchId = `match_pay_${voucherDocRef.id}`;
           const matchedLinesRef: MatchedLineRef[] = voucherLines
-            .filter(l => l.accountId === supplierAcc.id || l.accountCode === supplierAcc.code)
-            .map((l, lIdx) => ({
+            .map((l, lIdx) => ({ l, lIdx })) // la posición es la del comprobante, no la de la lista filtrada
+            .filter(({ l }) => l.accountId === supplierAcc.id || l.accountCode === supplierAcc.code)
+            .map(({ l, lIdx }) => ({
               voucherId: voucherDocRef.id,
               voucherNumber: nextVoucherNumber,
               voucherDate: batchDate,

@@ -29,6 +29,8 @@ export interface CockpitModuleItem {
   colorScheme: 'indigo' | 'emerald' | 'amber' | 'rose' | 'cyan' | 'purple' | 'blue' | 'slate';
   shortcut?: string;
   description: string;
+  /** Se abre desde otra pantalla: no aparece en el menú */
+  oculto?: boolean;
   requiere?: 'compras' | 'ventas' | 'agente' | 'gestRta'; // Módulo opcional que la empresa debe tener habilitado para ver este ítem
 }
 
@@ -104,18 +106,19 @@ const CATALOGO_COMPLETO: CockpitModuleItem[] = [
   },
   {
     id: 'analisisAuxiliares',
-    label: 'Auxiliar Cuentas Corrientes',
+    label: 'Auxiliares y compensación',
     shortLabel: 'Auxiliares',
     category: 'FINANZAS',
     icon: Users,
     colorScheme: 'indigo',
     shortcut: 'Alt+4',
-    description: 'Análisis de cuentas corrientes de clientes, proveedores y personal'
+    description: 'Clientes, proveedores, honorarios, personal y otros: documentos pendientes, vencimientos y compensación'
   },
   {
     id: 'analisisCuentas',
-    label: 'Compensar',
+    label: 'Compensar detalle',
     shortLabel: 'Compensar',
+    oculto: true,
     category: 'FINANZAS',
     icon: Sliders,
     colorScheme: 'indigo',

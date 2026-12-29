@@ -549,8 +549,9 @@ export default function CobranzaView({
         try {
           const matchId = `match_col_${vRef.id}`;
           const matchedLinesRef: MatchedLineRef[] = voucherLines
-            .filter(l => l.accountId === customerReceivableAcc.id || l.accountCode === customerReceivableAcc.code)
-            .map((l, lIdx) => ({
+            .map((l, lIdx) => ({ l, lIdx })) // la posición es la del comprobante, no la de la lista filtrada
+            .filter(({ l }) => l.accountId === customerReceivableAcc.id || l.accountCode === customerReceivableAcc.code)
+            .map(({ l, lIdx }) => ({
               voucherId: vRef.id,
               voucherNumber: nextVoucherNumber,
               voucherDate: collectDate,

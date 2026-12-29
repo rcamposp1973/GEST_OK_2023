@@ -527,6 +527,14 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 ## 1.88.1 — 28/12/2026
 - Compensar: la C se ve más tenue cuando la partida se compensó en un mes distinto al suyo.
 
+## 1.89.0 — 29/12/2026
+- Auxiliares y compensación: un solo módulo con vistas de Clientes, Proveedores, Honorarios, Personal y Otros. Cada vista muestra solo sus cuentas (las que en el plan exigen RUT o documento).
+- Informe simple: cuenta, auxiliar, documento, vencimiento y saldo, sin repetir datos; se puede partir por cuenta o por auxiliar. El detalle de comprobantes se abre en cada documento. PDF y Excel.
+- Compensar desde el mismo informe: marcar documentos, parcial, con comprobante si son RUT o cuentas distintas, propuestas del sistema y deshacer.
+- Letras: D clientes, A proveedores, H honorarios (compensación automática); C el resto o hecha a mano. También en Compensar.
+- Compensar detalle se puede restringir a una vista. Las pantallas anteriores siguen disponibles desde el módulo nuevo.
+- Cobranza y Nóminas: el calce de notas de crédito guarda la posición correcta de la línea.
+
 ---
 
 ## 1.42.2 — 2026-12-05

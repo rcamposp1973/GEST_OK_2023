@@ -22,7 +22,7 @@ export default function HomeModulesView({ onOpenModule, stats = [], pinnedIds = 
   const [q, setQ] = useState('');
   const [abierta, setAbierta] = useState<AreaV2>('FINANZAS');
 
-  const catalogo = useMemo(() => COCKPIT_MODULE_CATALOG.filter(m => (m.requiere !== 'compras' || comprasHabilitado) && (m.requiere !== 'ventas' || ventasHabilitado) && (m.requiere !== 'agente' || agenteHabilitado) && (m.requiere !== 'gestRta' || gestRtaHabilitado)), [comprasHabilitado, ventasHabilitado, agenteHabilitado, gestRtaHabilitado]);
+  const catalogo = useMemo(() => COCKPIT_MODULE_CATALOG.filter(m => !m.oculto && (m.requiere !== 'compras' || comprasHabilitado) && (m.requiere !== 'ventas' || ventasHabilitado) && (m.requiere !== 'agente' || agenteHabilitado) && (m.requiere !== 'gestRta' || gestRtaHabilitado)), [comprasHabilitado, ventasHabilitado, agenteHabilitado, gestRtaHabilitado]);
   const porId = useMemo(() => new Map(catalogo.map(m => [m.id, m])), [catalogo]);
   const frecuentes = useMemo(
     () => pinnedIds.map(id => porId.get(id)).filter((m): m is NonNullable<typeof m> => !!m && m.id !== 'calculator').slice(0, 8),

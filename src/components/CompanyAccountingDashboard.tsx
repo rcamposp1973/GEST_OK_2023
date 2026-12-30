@@ -10371,6 +10371,7 @@ export default function CompanyAccountingDashboard({
       {/* TAB: NÓMINAS DE PAGO */}
       {pestanaViva('nominasPago') && <PestanaViva visible={activeTab === 'nominasPago'}>{(
         <NominasPagoView
+          onOpenVoucher={(v) => handleOpenVoucherModal(v)}
           studyId={studyId}
           company={company}
           accounts={accounts}
@@ -10386,6 +10387,7 @@ export default function CompanyAccountingDashboard({
       {/* TAB: COBRANZA */}
       {pestanaViva('cobranza') && <PestanaViva visible={activeTab === 'cobranza'}>{(
         <CobranzaView
+          onOpenVoucher={(v) => handleOpenVoucherModal(v)}
           studyId={studyId}
           company={company}
           accounts={accounts}

@@ -2443,6 +2443,14 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const fr = D.filasRegistros('14_D3', reg, mov, 5000), a = fr.findIndex(x => x.texto === 'Determinación del RAI'), b = fr.findIndex(x => x.texto === 'RAI determinado');
     ok('Determinaciones para firmar: el RAI impreso cuadra y los retiros se imputan completos', suma(fr.slice(a, b)) === reg.raiDeterminado && fr.find(x => x.texto === 'Total retiros')!.monto === 300);
   }
+  { // Cobranza: lo que está en el saldo y no tiene RUT o documento se ve, con su comprobante
+    const C = await import('../src/utils/cartera');
+    const cta: any = { id: 'cli', code: '1102001', name: 'CLIENTES', type: 'Activo', isImputable: true, requiereAuxiliarRUT: true, requiereDocumento: true };
+    const v = (id: string, n: number, date: string, debit: number, x: any) => ({ id, voucherNumber: n, date, status: 'Valido', gloss: 'Ventas', lines: [{ accountId: 'cli', accountCode: '1102001', accountName: 'CLIENTES', debit, credit: 0, ...x }] }) as any;
+    const r = C.carteraDesdeLibros({ matches: [], accounts: [cta], rcv: [], lado: 'COBRAR', hoy: '2026-12-30', vouchers: [v('a', 7, '2025-12-31', 8330000, {}), v('b', 9, '2026-03-31', 2380000, { auxiliaryRut: '11.111.111-1' }), v('c', 10, '2026-04-30', 100, { auxiliaryRut: '11.111.111-1', documentRef: '5' })] });
+    ok('Cobranza: las partidas sin RUT o sin documento se muestran con su comprobante y el motivo, y cuadran con el total', r.otros.map(o => `${o.numero}:${o.voucherId}:${o.saldo}:${o.motivo}`).join('|') === '7:a:8330000:Faltan el RUT y el número de documento|9:b:2380000:Falta el número de documento' && r.documentos.length === 1 && r.total === 10710100
+      && ['CobranzaView', 'NominasPagoView'].every(f => /<PartidasSinDocumento/.test(readFileSync(`src/components/${f}.tsx`, 'utf8'))));
+  }
   { // Finanzas sin firma, Tributario siempre firmado
     const L = (f: string) => readFileSync(`src/components/${f}.tsx`, 'utf8'), d = L('CompanyAccountingDashboard');
     const E = await import('../src/utils/estadosFinancierosFormato');

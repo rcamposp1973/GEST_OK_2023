@@ -559,6 +559,15 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.99.1 — 30/12/2026
+
+**Cobranza y Nóminas: se ven las partidas sin documento**
+
+- Lo que está en el saldo de clientes o proveedores y no tiene RUT o número de documento, o es un saldo a favor, ahora aparece en un recuadro con fecha, comprobante, glosa, motivo, antigüedad y monto. Antes sumaba en las tarjetas y la lista salía vacía.
+- El número de comprobante lo abre directamente para completarlo. También salen en la exportación CSV de Cobranza.
+
+---
+
 ## 1.99.0 — 30/12/2026
 
 **Estados financieros: sin firma en Finanzas, siempre firmados en Tributario**

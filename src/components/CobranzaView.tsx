@@ -9,6 +9,7 @@ import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, setDoc } from '
 import { Company, ChartOfAccount, Auxiliary, RCVDocument, Voucher, CollectionRecord, CollectionItem, FiscalPeriodYear, AccountMatch, MatchedLineRef } from '../types';
 import { checkIsPeriodClosed } from '../utils/periodUtils';
 import { logAuditEvent } from '../utils/auditLogger';
+import PartidasSinDocumento from './PartidasSinDocumento';
 import { carteraDesdeLibros, esNotaCredito as isNotaCredito } from '../utils/cartera';
 import { cuentasDelLado } from '../utils/saldoDocumentos';
 import { hoyISO } from '../utils/observerReports';
@@ -30,6 +31,7 @@ interface CobranzaViewProps {
   vouchers: Voucher[];
   fiscalYears: FiscalPeriodYear[];
   onVouchersUpdated?: () => void;
+  onOpenVoucher?: (id: string) => void;
   /** Parámetros RCV: cuenta de clientes por defecto */
   rcvParams?: { defaultCustomerAccountId?: string } | null;
 }
@@ -53,6 +55,7 @@ export default function CobranzaView({
   vouchers,
   fiscalYears,
   onVouchersUpdated,
+  onOpenVoucher,
   rcvParams
 }: CobranzaViewProps) {
   const [collectionRecords, setCollectionRecords] = useState<CollectionRecord[]>([]);
@@ -153,6 +156,12 @@ export default function CobranzaView({
     return { totalPending: cartera.total, totalCount: cartera.documentos.length, tramos,
       otros: cartera.otros.reduce((t, o) => t + o.saldo, 0), sinContabilizar: cartera.sinContabilizar.reduce((t, d) => t + (d.esNota ? -d.montoTotal : d.montoTotal), 0) };
   }, [cartera]);
+
+  // Partidas sin documento: siguen el mismo filtro de tramo y la búsqueda
+  const otrosVisibles = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    return cartera.otros.filter(o => (agingFilter === 'Todos' || o.tramo === agingFilter) && (!q || `${o.rut} ${o.nombre} ${o.numero} ${o.glosa}`.toLowerCase().includes(q)));
+  }, [cartera, agingFilter, customerSearch]);
 
   // Filtered Pending Invoices
   const filteredPending = useMemo(() => {
@@ -595,6 +604,7 @@ export default function CobranzaView({
       `"${inv.agingLabel}"`,
       String(inv.esNota ? -inv.montoTotal : inv.montoTotal)
     ].join(';'));
+    cartera.otros.forEach(o => rows.push([`"${o.rut ? formatearRut(o.rut) : ''}"`, `"${o.nombre}"`, 'Sin documento', `Comprobante ${o.numero}`, fechaCL(o.fecha), '', `"${TRAMOS[o.tramo].nombre}"`, String(o.saldo)].join(';')));
 
     const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -612,7 +622,7 @@ export default function CobranzaView({
           <div className="flex items-center gap-2">
             <span className="text-xs font-black text-slate-800">Antigüedad de saldos</span>
             <span className="text-[11px] font-mono font-bold text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200">
-              Total Cartera: {pesos(agingStats.totalPending)} ({agingStats.totalCount} docs)
+              Total Cartera: {pesos(agingStats.totalPending)} ({agingStats.totalCount} docs{cartera.otros.length > 0 ? ` y ${cartera.otros.length} sin documento` : ''})
             </span>
           </div>
 
@@ -633,7 +643,7 @@ export default function CobranzaView({
               <span className="text-base font-black font-mono text-emerald-400 block mt-0.5">
                 {pesos(agingStats.totalPending)}
               </span>
-              <span className="text-[9px] text-slate-400">{agingStats.totalCount} pendientes</span>
+              <span className="text-[9px] text-slate-400">{agingStats.totalCount + cartera.otros.length} pendientes</span>
             </div>
 
             {Object.entries(agingStats.tramos).map(([k, t]) => (
@@ -649,7 +659,7 @@ export default function CobranzaView({
         <p className="px-3 pb-2 text-xs text-slate-600" data-nota-cartera>
           {!calces ? (errorCalces ? <span className="text-rose-700">No se pudieron leer las compensaciones ({errorCalces}). Actualiza la página: sin ellas no se muestran documentos.</span> : 'Leyendo las compensaciones…')
             : <>El total es el saldo de las cuentas de clientes en el mayor. Los días cuentan desde el vencimiento o, si no lo trae, desde la emisión.
-              {cartera.otros.length > 0 && ` Incluye ${cartera.otros.length} partida(s) sin documento o a favor del cliente por ${pesos(agingStats.otros)}: se compensan en Auxiliares.`}
+              {cartera.otros.length > 0 && ` Incluye ${cartera.otros.length} partida(s) sin documento o a favor del cliente por ${pesos(agingStats.otros)}: están en el recuadro amarillo, con su comprobante.`}
               {cartera.sinContabilizar.length > 0 && ` Hay ${cartera.sinContabilizar.length} documento(s) del RCV sin contabilizar por ${pesos(agingStats.sinContabilizar)}: aparecen en la lista y no suman.`}</>}
         </p>
       </div>
@@ -772,6 +782,8 @@ export default function CobranzaView({
               />
             </div>
           </div>
+
+          <PartidasSinDocumento partidas={otrosVisibles} tramos={Object.fromEntries(Object.entries(TRAMOS).map(([k, t]) => [k, t.nombre]))} onOpenVoucher={onOpenVoucher} />
 
           <div className="overflow-auto max-h-[500px] border border-slate-200 rounded-lg relative shadow-2xs">
             <table className="w-full text-left text-xs border-collapse">
@@ -896,7 +908,7 @@ export default function CobranzaView({
                 {filteredPending.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="py-8 text-center text-slate-400 font-sans italic">
-                      No hay facturas de venta pendientes de cobro con los filtros seleccionados.
+                      {otrosVisibles.length > 0 ? 'No hay facturas identificadas en este tramo: su saldo está en las partidas sin documento de arriba.' : 'No hay facturas de venta pendientes de cobro con los filtros seleccionados.'}
                     </td>
                   </tr>
                 ) : (

@@ -11,6 +11,7 @@ import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, setDoc } from '
 import { Company, ChartOfAccount, Auxiliary, RCVDocument, Voucher, PaymentBatch, PaymentItem, FiscalPeriodYear, AccountMatch, MatchedLineRef } from '../types';
 import { checkIsPeriodClosed } from '../utils/periodUtils';
 import { logAuditEvent } from '../utils/auditLogger';
+import PartidasSinDocumento from './PartidasSinDocumento';
 import { carteraDesdeLibros, esNotaCredito as isNotaCredito } from '../utils/cartera';
 import { normRut } from '../utils/compensacionGlobal';
 import { hoyISO } from '../utils/observerReports';
@@ -31,6 +32,7 @@ interface NominasPagoViewProps {
   vouchers: Voucher[];
   fiscalYears: FiscalPeriodYear[];
   onVouchersUpdated?: () => void;
+  onOpenVoucher?: (id: string) => void;
   /** Parámetros RCV: cuentas por defecto de proveedores y honorarios por pagar */
   rcvParams?: { defaultSupplierAccountId?: string; defaultHonorariosAccountId?: string } | null;
 }
@@ -46,6 +48,7 @@ export default function NominasPagoView({
   vouchers,
   fiscalYears,
   onVouchersUpdated,
+  onOpenVoucher,
   rcvParams
 }: NominasPagoViewProps) {
   const [paymentBatches, setPaymentBatches] = useState<PaymentBatch[]>([]);
@@ -729,7 +732,7 @@ export default function NominasPagoView({
                 <p className="text-xs text-slate-600" data-nota-cartera>
                   {!calces ? (errorCalces ? <span className="text-rose-700">No se pudieron leer las compensaciones ({errorCalces}). Actualiza la página: sin ellas no se muestran documentos.</span> : 'Leyendo las compensaciones…')
                     : <>Saldo de proveedores y honorarios en el mayor: {pesos(cartera.total)}. Marca los documentos que vas a pagar.
-                      {cartera.otros.length > 0 && ` Hay ${cartera.otros.length} partida(s) sin documento o a favor de la empresa por ${pesos(cartera.otros.reduce((t, o) => t + o.saldo, 0))}: se compensan en Auxiliares.`}
+                      {cartera.otros.length > 0 && ` Hay ${cartera.otros.length} partida(s) sin documento o a favor de la empresa por ${pesos(cartera.otros.reduce((t, o) => t + o.saldo, 0))}: están en el recuadro amarillo, con su comprobante.`}
                       {cartera.sinContabilizar.length > 0 && ` ${cartera.sinContabilizar.length} documento(s) del RCV están sin contabilizar: aparecen en la lista y no suman.`}</>}
                 </p>
               </div>
@@ -759,6 +762,9 @@ export default function NominasPagoView({
                 </button>
               </div>
             </div>
+
+            {cartera.otros.length > 0 && <div className="p-3"><PartidasSinDocumento partidas={cartera.otros} onOpenVoucher={onOpenVoucher}
+              tramos={{ AL_DIA: 'Al día', '1_30': '1 a 30 días', '31_60': '31 a 60 días', '61_90': '61 a 90 días', MAS_90: 'Más de 90 días' }} /></div>}
 
             {/* Manual Payment Item Input Modal/Panel */}
             {showManualForm && (

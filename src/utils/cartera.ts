@@ -10,7 +10,7 @@ import type { AccountMatch, ChartOfAccount, RCVDocument, Voucher } from '../type
 import { diasDeAtraso, tramoDe, type TramoAging } from './aging';
 import { claveDocumentoLinea, inicioDesdeApertura } from './analisisCuenta';
 import { documentosDeCuenta, type DocumentoAux } from './auxiliarUnico';
-import { normRut } from './compensacionGlobal';
+import { normRut, numeroDoc } from './compensacionGlobal';
 import { cuentasDelLado, type LadoDoc } from './saldoDocumentos';
 
 /** Recaudación o nómina ya registrada en Tesorería (las anuladas no cuentan) */
@@ -30,7 +30,11 @@ export interface DocCartera {
   cuentaId?: string; cuenta?: string;
   bloqueo: string;
 }
-export interface OtroCartera { id: string; rut: string; nombre: string; etiqueta: string; fecha: string; saldo: number; tramo: TramoAging }
+export interface OtroCartera {
+  id: string; rut: string; nombre: string; etiqueta: string; fecha: string; saldo: number; tramo: TramoAging;
+  /** Comprobante donde está (el último, si son varios) y por qué no es un documento cobrable o pagable */
+  voucherId: string; numero: number; glosa: string; motivo: string;
+}
 
 export const esNotaCredito = (t: unknown): boolean => /^(61|NC)/i.test(String(t ?? '').trim()) || /cr[eé]dito/i.test(String(t ?? ''));
 const claveDe = (rut: string, tipo: string, folio: string) => claveDocumentoLinea({ auxiliaryRut: rut, documentRef: `${tipo} N° ${folio}`, documentType: '' } as any);
@@ -77,7 +81,9 @@ export function carteraDesdeLibros(d: {
     const esNota = x.clave.endsWith('|NC'), rcv = rcvPorClave.get(x.clave), dias = diasDeAtraso(x, d.hoy);
     const rut = x.rutTexto || x.rut, nombre = x.nombre || rcv?.nombre || 'Sin nombre';
     if (!x.clave || (esNota ? x.saldo > 0 : x.saldo < 0)) {
-      otros.push({ id: x.id, rut, nombre, etiqueta: x.etiqueta, fecha: x.fecha.slice(0, 10), saldo: x.saldo, tramo: tramoDe(dias) });
+      const mov = x.movimientos[x.movimientos.length - 1];
+      const motivo = x.clave ? `${x.etiqueta}: saldo a favor ${d.lado === 'COBRAR' ? 'del cliente' : 'de la empresa'}` : normRut(rut) ? 'Falta el número de documento' : numeroDoc(mov?.documentRef) ? 'Falta el RUT' : 'Faltan el RUT y el número de documento';
+      otros.push({ id: x.id, rut, nombre, etiqueta: x.etiqueta, fecha: x.fecha.slice(0, 10), saldo: x.saldo, tramo: tramoDe(dias), voucherId: mov?.voucherId || '', numero: mov?.numero || 0, glosa: mov?.glosa || '', motivo });
       return;
     }
     const tipoDoc = String(rcv?.r.tipoDoc || (esNota ? '61' : x.clave.endsWith('|ND') ? '56' : x.tipo || 'Documento'));

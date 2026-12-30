@@ -47,8 +47,8 @@ export function claseAuxiliar(a: ChartOfAccount): ClaseAuxiliar {
 
 export interface MovimientoAux {
   voucherId: string; lineIndex: number; numero: number; fecha: string; glosa: string; debe: number; haber: number;
-  /** Vencimiento escrito en la línea */
-  vence: string;
+  /** Documento y vencimiento escritos en la línea */
+  documentRef: string; vence: string;
   /** Compensaciones que toca la línea (las automáticas empiezan con "auto:") */
   calces: { id: string; fecha: string; con: string; automatica: boolean }[];
 }
@@ -128,7 +128,7 @@ export function documentosDeCuenta(d: {
       if ((a.requiereVencimiento || porDocumento) && l.dueDate && (!doc.vence || (activo ? debe : haber) > 0)) doc.vence = String(l.dueDate).slice(0, 10);
       doc.cargos += debe; doc.abonos += haber;
       doc.abiertas.push(...(abiertas.get(lk) || []));
-      doc.movimientos.push({ voucherId: v.id, lineIndex: i, numero: Number(v.voucherNumber || 0), fecha: v.date || '', glosa: l.gloss || v.gloss || '', debe, haber, vence: String(l.dueDate || '').slice(0, 10),
+      doc.movimientos.push({ voucherId: v.id, lineIndex: i, numero: Number(v.voucherNumber || 0), fecha: v.date || '', glosa: l.gloss || v.gloss || '', debe, haber, documentRef: String(l.documentRef || ''), vence: String(l.dueDate || '').slice(0, 10),
         calces: (calcesDe.get(lk) || []).map(m => ({ id: m.id, fecha: fechaDePareo(m), automatica: m.creationMode === 'AUTOMATICO',
           con: Array.from(new Set(m.matchedLines.filter(r => r.voucherId !== v.id).map(r => r.voucherNumber))).join(', ') })) });
       docDe.set(lk, id); neto.set(id, (neto.get(id) || 0) + debe - haber);

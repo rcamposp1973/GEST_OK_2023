@@ -3,6 +3,9 @@ import React, { useEffect, useState } from 'react';
 import { guardarContador, guardarRepresentante, leerRepresentante, lineasFirma, proponerContador, revisarFirmantes, rutValido, type Firmante } from '../utils/firmantes';
 import { Company } from '../types';
 import { BalancePrintRow, BalanceTotals, BalanceResult, generateBalance8ColumnasPDF } from '../utils/balancePdfGenerator';
+import MiFirmaPanel from './MiFirmaPanel';
+import { borrarMiFirma, firmaCorresponde, guardarMiFirma, leerMiFirma, type MiFirma } from '../servicios/miFirma';
+import { logAuditEvent } from '../utils/auditLogger';
 import { Printer, Download, X, CheckCircle2, Scale, AlertCircle } from 'lucide-react';
 
 interface BalancePrintModalProps {
@@ -37,16 +40,25 @@ export const BalancePrintModal: React.FC<BalancePrintModalProps> = ({
 
   const [contador, setContador] = useState<Firmante>({ nombre: '', rut: '' });
   const [representante, setRepresentante] = useState<Firmante>({ nombre: '', rut: '' });
+  const [miFirma, setMiFirma] = useState<MiFirma | null>(null);
+  const [firmar, setFirmar] = useState(false); // parte siempre apagado: cada documento se firma a propósito
+  const [panelFirma, setPanelFirma] = useState(false);
   const studyId = company.studyId;
   useEffect(() => {
     if (!isOpen) return;
     let vigente = true;
-    setRepresentante(leerRepresentante(company));
+    setRepresentante(leerRepresentante(company)); setFirmar(false); setPanelFirma(false);
+    leerMiFirma().then(f => { if (vigente) setMiFirma(f); }).catch(() => { if (vigente) setMiFirma(null); });
     proponerContador(studyId).then(c => { if (vigente) setContador(c); });
     return () => { vigente = false; };
   }, [isOpen, studyId, company.id]);
   const cambiarContador = (c: Firmante) => { setContador(c); guardarContador(studyId, c); };
   const cambiarRepresentante = (f: Firmante) => { setRepresentante(f); guardarRepresentante(company, f); };
+  const imagenFirma = firmar && firmaCorresponde(miFirma, contador.rut) ? miFirma!.imagen : undefined;
+  const abrirPanelFirma = () => {
+    if (!contador.nombre.trim() || !rutValido(contador.rut)) { alert('Primero escribe el nombre y el RUT del contador: la firma queda asociada a ese RUT.'); return; }
+    setPanelFirma(true);
+  };
   const { faltan, malos } = revisarFirmantes(representante, contador);
   const firmantesListos = (): boolean => {
     if (malos.length) { alert(`Revisa antes de generar el balance: ${malos.join(' y ')} no es válido.`); return false; }
@@ -75,8 +87,10 @@ export const BalancePrintModal: React.FC<BalancePrintModalProps> = ({
         dateTo,
         isFullyBalanced,
         representante,
-        contador
+        contador,
+        firmaContador: imagenFirma
       });
+      if (imagenFirma) logAuditEvent({ studyId, companyId: company.id, companyName: company.name, action: 'EXPORTAR', module: 'REPORTES_ANALITICOS', details: `Balance de 8 columnas (${periodFilter}) de ${company.name} emitido con la firma de ${contador.nombre}, RUT ${contador.rut}` });
 
       setDownloadSuccess(`Se descargó exitosamente "${fileName}". Listo para imprimir en cualquier impresora física o guardar en digital.`);
       setTimeout(() => setDownloadSuccess(null), 5000);
@@ -235,6 +249,24 @@ export const BalancePrintModal: React.FC<BalancePrintModalProps> = ({
           })}
         </div>
 
+        <div className="px-6 py-2 border-b border-slate-200 bg-white flex flex-wrap items-center gap-3 text-xs text-slate-700">
+          {miFirma ? (<>
+            <label className="flex items-center gap-2 font-semibold cursor-pointer">
+              <input type="checkbox" checked={!!imagenFirma} onChange={e => {
+                if (e.target.checked && !firmaCorresponde(miFirma, contador.rut)) { alert(`Tu firma está asociada al RUT ${miFirma.rut} y el contador indicado tiene otro. Solo puedes firmar como tú mismo.`); return; }
+                setFirmar(e.target.checked);
+              }} />
+              Firmar este balance con mi firma
+            </label>
+            <img src={miFirma.imagen} alt="Mi firma guardada" className="h-7 max-w-[110px] object-contain" />
+            <button type="button" onClick={abrirPanelFirma} className="text-indigo-700 hover:underline">Cambiar</button>
+            <button type="button" onClick={async () => { if (!window.confirm('¿Eliminar tu firma guardada?')) return; try { await borrarMiFirma(); setMiFirma(null); setFirmar(false); } catch (e: any) { alert('No se pudo eliminar: ' + (e?.message || e)); } }} className="text-rose-700 hover:underline">Eliminar</button>
+          </>) : (
+            <button type="button" onClick={abrirPanelFirma} className="px-3 py-1.5 border border-indigo-300 text-indigo-700 hover:bg-indigo-50 font-semibold rounded-lg">Agregar mi firma</button>
+          )}
+        </div>
+        {panelFirma && <MiFirmaPanel onCancelar={() => setPanelFirma(false)} onGuardar={async png => { setMiFirma(await guardarMiFirma(png, String(formatearRut(contador.rut)))); setFirmar(false); setPanelFirma(false); }} />}
+
         {/* Sheet Preview Area */}
         <div className="p-6 overflow-y-auto flex-1 bg-slate-100 flex justify-center items-start">
           <div 
@@ -346,14 +378,16 @@ export const BalancePrintModal: React.FC<BalancePrintModalProps> = ({
             </div>
 
             {/* Firmas Oficiales */}
-            <div className="signatures pt-12 flex flex-col sm:flex-row justify-around items-center sm:items-start text-center gap-6 text-[10px] text-slate-600">
+            <div className="signatures pt-4 flex flex-col sm:flex-row justify-around items-center sm:items-start text-center gap-6 text-[10px] text-slate-600">
               <div className="sig space-y-1 text-center">
+                <div style={{ height: 48, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}></div>
                 <div className="sig-line w-48 border-t border-slate-800 mx-auto"></div>
                 <div className="font-bold text-slate-900 uppercase">FIRMA REPRESENTANTE LEGAL</div>
                 {lineasFirma(representante).map(t => <div key={t}>{t}</div>)}
               </div>
 
               <div className="sig space-y-1 text-center">
+                <div style={{ height: 48, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>{imagenFirma && <img src={imagenFirma} alt="Firma del contador" style={{ maxHeight: 48, maxWidth: 180 }} />}</div>
                 <div className="sig-line w-48 border-t border-slate-800 mx-auto"></div>
                 <div className="font-bold text-slate-900 uppercase">FIRMA CONTADOR GENERAL</div>
                 {lineasFirma(contador).map(t => <div key={t}>{t}</div>)}

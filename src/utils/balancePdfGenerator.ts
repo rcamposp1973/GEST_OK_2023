@@ -49,6 +49,8 @@ export interface GenerateBalancePDFOptions {
   isFullyBalanced: boolean;
   representante?: Firmante | null;
   contador?: Firmante | null;
+  /** Imagen de la firma del contador (PNG), puesta por su dueño. */
+  firmaContador?: string;
 }
 
 export function generateBalance8ColumnasPDF(options: GenerateBalancePDFOptions): { fileName: string; doc: jsPDF } {
@@ -278,6 +280,10 @@ export function generateBalance8ColumnasPDF(options: GenerateBalancePDFOptions):
     doc.text('FIRMA REPRESENTANTE LEGAL', c1, sigY, { align: 'center' });
     lineasFirma(options.representante).forEach((t, i) => doc.text(t, c1, sigY + 3.5 * (i + 1), { align: 'center' }));
 
+    if (options.firmaContador) {
+      const p = doc.getImageProperties(options.firmaContador), k = Math.min(56 / p.width, 19 / p.height);
+      doc.addImage(options.firmaContador, 'PNG', c2 - p.width * k / 2, sigY - 4 - p.height * k, p.width * k, p.height * k);
+    }
     doc.line(c2 - medio, sigY - 5, c2 + medio, sigY - 5);
     doc.text('FIRMA CONTADOR GENERAL', c2, sigY, { align: 'center' });
     lineasFirma(options.contador).forEach((t, i) => doc.text(t, c2, sigY + 3.5 * (i + 1), { align: 'center' }));

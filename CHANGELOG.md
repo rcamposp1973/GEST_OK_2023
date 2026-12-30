@@ -559,6 +559,16 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.97.0 — 30/12/2026
+
+**Mi firma: el balance de 8 columnas sale firmado por el contador desde el sistema**
+
+- En la ventana de impresión del balance: "Agregar mi firma" (dibujada con dedo o mouse, o desde una foto en papel blanco). Se guarda en el espacio privado del usuario: ningún otro usuario la ve ni la usa.
+- "Firmar este balance con mi firma" parte apagado en cada documento. Solo funciona si el RUT del contador es el del dueño de la firma, y cada uso queda en el registro de auditoría.
+- Es la imagen de la firma, no una firma electrónica avanzada.
+
+---
+
 ## 1.96.2 — 30/12/2026
 
 **Quiénes firman el balance: el sistema pregunta lo que falta**

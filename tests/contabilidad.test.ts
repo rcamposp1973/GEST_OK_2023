@@ -2422,6 +2422,15 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Comprobante: se digita en una pestaña y al modificarlo no pierde el tipo de documento ni la moneda', /pestanaViva\('comprobante'\)/.test(d) && /\.\.\.datosOcultos\(l, voucherForm\.id/.test(d)
       && (() => { const o = { ...ll('a', 5, 0), documentRef: '10', documentType: '33', moneda: 'USD', tipoCambio: 950 }; const x = L.datosOcultos({ ...o }, [o]), y = L.datosOcultos({ ...o, debit: 7, documentRef: '11' }, [o]); return x.documentType === '33' && x.moneda === 'USD' && x.tipoCambio === 950 && Object.keys(y).length === 0; })());
   }
+  { // Firma personal
+    const S = await import('../src/servicios/miFirma');
+    const f = { imagen: 'data:x', rut: '11.111.111-1', guardadaEl: '' };
+    ok('Mi firma: solo firma su dueño (mismo RUT del contador)', S.firmaCorresponde(f, '111111111') && !S.firmaCorresponde(f, '76.111.111-6') && !S.firmaCorresponde({ ...f, rut: '' }, '') && !S.firmaCorresponde(null, '11.111.111-1'));
+    const w = 40, h = 20, px = new Uint8ClampedArray(w * h * 4).fill(235); for (let x = 10; x < 30; x++) { const i = (8 * w + x) * 4; px[i] = px[i + 1] = px[i + 2] = 10; px[i + 3] = 255; }
+    const t = S.limpiarTrazo(px, w, h);
+    ok('Mi firma: de una foto queda solo el trazo, sin el papel', !!t && t.x === 10 && t.w === 20 && t.y === 8 && t.h === 1 && t.px[3] === 0 && t.px[(8 * w + 15) * 4 + 3] === 255 && S.limpiarTrazo(new Uint8ClampedArray(w * h * 4), w, h) === null);
+    ok('Mi firma: se guarda en el espacio privado del usuario', /match \/userPreferences\/\{uid\} \{\s*allow read, write: if signedIn\(\) && request\.auth\.uid == uid;/.test(readFileSync('firestore.rules', 'utf8')));
+  }
   { // Quiénes firman los balances
     const F = await import('../src/utils/firmantes');
     const c = (x: any) => ({ id: 'c', studyId: 's', rut: '76.111.111-6', ...x }) as any;

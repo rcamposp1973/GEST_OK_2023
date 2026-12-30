@@ -2422,13 +2422,11 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Comprobante: se digita en una pestaña y al modificarlo no pierde el tipo de documento ni la moneda', /pestanaViva\('comprobante'\)/.test(d) && /\.\.\.datosOcultos\(l, voucherForm\.id/.test(d)
       && (() => { const o = { ...ll('a', 5, 0), documentRef: '10', documentType: '33', moneda: 'USD', tipoCambio: 950 }; const x = L.datosOcultos({ ...o }, [o]), y = L.datosOcultos({ ...o, debit: 7, documentRef: '11' }, [o]); return x.documentType === '33' && x.moneda === 'USD' && x.tipoCambio === 950 && Object.keys(y).length === 0; })());
   }
-  { // Firma del contador
-    const C = await import('../src/utils/contadorFirma');
-    ok('Firma del contador: valida el dígito verificador y no inventa datos', C.rutValido('11.111.111-1') && C.rutValido('76.111.111-6') === (C.rutValido('761111116')) && !C.rutValido('11.111.111-2') && C.datosContador(null).length === 0 && C.datosContador({ nombre: 'Ana Soto', rut: '111111111' }).join('|') === 'ANA SOTO|RUT: 11.111.111-1');
-  }
-  { // Firma del representante legal en los balances
-    const { datosRepresentante: d } = await import('../src/utils/rutFormato');
-    ok('Firma del representante: nombre y RUT de la ficha, y nunca el RUT de la empresa', d({ rut: '76111111-6', legalRepName: 'Ana Soto', legalRepRut: '111111111' }).join('|') === 'ANA SOTO|RUT: 11.111.111-1' && d({ rut: '76.111.111-6' }).length === 0 && d({ rut: '76.111.111-6', legalRepRut: '761111116' }).length === 0);
+  { // Quiénes firman los balances
+    const F = await import('../src/utils/firmantes');
+    const c = (x: any) => ({ id: 'c', studyId: 's', rut: '76.111.111-6', ...x }) as any;
+    ok('Firmantes: el representante sale de la ficha y nunca es el RUT de la empresa', F.lineasFirma(F.leerRepresentante(c({ legalRepName: 'Ana Soto', legalRepRut: '111111111' }))).join('|') === 'ANA SOTO|RUT: 11.111.111-1' && F.leerRepresentante(c({ legalRepRut: '761111116' })).rut === '' && F.leerRepresentante(c({ legalRepRut: '761111116', dteConfig: { nombreRepresentante: 'Ana', rutRepresentante: '11.111.111-1' } })).rut === '11.111.111-1');
+    ok('Firmantes: un correo no es un nombre; lo que falta se pregunta y un RUT malo se avisa', F.lineasFirma({ nombre: 'a@b.cl', rut: '' }).length === 0 && F.revisarFirmantes({ nombre: '', rut: '' }, { nombre: 'a@b.cl', rut: '11.111.111-2' }).faltan.length === 3 && F.revisarFirmantes({ nombre: 'A', rut: '11.111.111-1' }, { nombre: 'B', rut: '11.111.111-2' }).malos.length === 1);
   }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');

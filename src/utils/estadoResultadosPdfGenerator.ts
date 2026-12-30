@@ -1,8 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Company } from '../types';
-import { datosRepresentante } from './rutFormato';
-import { contadorGuardado, datosContador } from './contadorFirma';
+import { leerContador, leerRepresentante, lineasFirma } from './firmantes';
 
 export interface EstadoResultadosPDFOptions {
   company: Company;
@@ -236,8 +235,8 @@ export function generateEstadoResultadosPDF(options: EstadoResultadosPDFOptions)
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7);
     doc.setTextColor(100, 116, 139);
-    datosRepresentante(company).forEach((t, i) => doc.text(t, 55, signY + 7.5 + 3.5 * i, { align: 'center' }));
-    datosContador(contadorGuardado(company.studyId)).forEach((t, i) => doc.text(t, 155, signY + 7.5 + 3.5 * i, { align: 'center' }));
+    lineasFirma(leerRepresentante(company)).forEach((t, i) => doc.text(t, 55, signY + 7.5 + 3.5 * i, { align: 'center' }));
+    lineasFirma(leerContador(company.studyId)).forEach((t, i) => doc.text(t, 155, signY + 7.5 + 3.5 * i, { align: 'center' }));
   }
 
   const fileName = `Estado_de_Resultados_${company.rut}_${selectedYear}_hasta_${cutoffMonthName}.pdf`;

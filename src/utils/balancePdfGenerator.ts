@@ -1,8 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Company } from '../types';
-import { datosRepresentante } from './rutFormato';
-import { datosContador, type ContadorFirma } from './contadorFirma';
+import { lineasFirma, type Firmante } from './firmantes';
 
 export interface BalancePrintRow {
   code: string;
@@ -48,7 +47,8 @@ export interface GenerateBalancePDFOptions {
   dateFrom?: string;
   dateTo?: string;
   isFullyBalanced: boolean;
-  contador?: ContadorFirma | null;
+  representante?: Firmante | null;
+  contador?: Firmante | null;
 }
 
 export function generateBalance8ColumnasPDF(options: GenerateBalancePDFOptions): { fileName: string; doc: jsPDF } {
@@ -276,11 +276,11 @@ export function generateBalance8ColumnasPDF(options: GenerateBalancePDFOptions):
 
     doc.line(c1 - medio, sigY - 5, c1 + medio, sigY - 5);
     doc.text('FIRMA REPRESENTANTE LEGAL', c1, sigY, { align: 'center' });
-    datosRepresentante(company).forEach((t, i) => doc.text(t, c1, sigY + 3.5 * (i + 1), { align: 'center' }));
+    lineasFirma(options.representante).forEach((t, i) => doc.text(t, c1, sigY + 3.5 * (i + 1), { align: 'center' }));
 
     doc.line(c2 - medio, sigY - 5, c2 + medio, sigY - 5);
     doc.text('FIRMA CONTADOR GENERAL', c2, sigY, { align: 'center' });
-    datosContador(options.contador).forEach((t, i) => doc.text(t, c2, sigY + 3.5 * (i + 1), { align: 'center' }));
+    lineasFirma(options.contador).forEach((t, i) => doc.text(t, c2, sigY + 3.5 * (i + 1), { align: 'center' }));
   }
 
   const cleanRut = (company.rut || 'EMPRESA').replace(/[^0-9kK]/g, '');

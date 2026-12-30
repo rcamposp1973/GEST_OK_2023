@@ -559,6 +559,15 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.96.2 — 30/12/2026
+
+**Quiénes firman el balance: el sistema pregunta lo que falta**
+
+- La ventana de impresión del balance de 8 columnas muestra nombre y RUT del representante legal y del contador. El representante se toma de la ficha de la empresa; lo que falte se pide ahí mismo y se recuerda en ese navegador.
+- Un correo ya no se usa como nombre. Si falta un dato, el sistema avisa antes de generar; si un RUT no es válido, no genera.
+
+---
+
 ## 1.96.1 — 30/12/2026
 
 **Firmas en los balances**

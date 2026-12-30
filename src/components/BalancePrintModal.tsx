@@ -1,5 +1,6 @@
-import { formatearRut } from '../utils/rutFormato';
-import React, { useState } from 'react';
+import { datosRepresentante, formatearRut } from '../utils/rutFormato';
+import React, { useEffect, useState } from 'react';
+import { datosContador, guardarContador, proponerContador, rutValido, type ContadorFirma } from '../utils/contadorFirma';
 import { Company } from '../types';
 import { BalancePrintRow, BalanceTotals, BalanceResult, generateBalance8ColumnasPDF } from '../utils/balancePdfGenerator';
 import { Printer, Download, X, CheckCircle2, Scale, AlertCircle } from 'lucide-react';
@@ -34,6 +35,17 @@ export const BalancePrintModal: React.FC<BalancePrintModalProps> = ({
   const [downloadSuccess, setDownloadSuccess] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
 
+  const [contador, setContador] = useState<ContadorFirma>({ nombre: '', rut: '' });
+  const studyId = company.studyId;
+  useEffect(() => {
+    if (!isOpen) return;
+    let vigente = true;
+    proponerContador(studyId).then(c => { if (vigente) setContador(c); });
+    return () => { vigente = false; };
+  }, [isOpen, studyId]);
+  const cambiarContador = (c: ContadorFirma) => { setContador(c); guardarContador(studyId, c); };
+  const rutContadorMalo = !!contador.rut.trim() && !rutValido(contador.rut);
+
   if (!isOpen) return null;
 
   const formatCLP = (num: number): string => {
@@ -42,6 +54,7 @@ export const BalancePrintModal: React.FC<BalancePrintModalProps> = ({
   };
 
   const handleDownloadPDF = () => {
+    if (rutContadorMalo) { alert('El RUT del contador no es válido. Revísalo antes de generar el balance.'); return; }
     try {
       setIsGenerating(true);
       const { fileName } = generateBalance8ColumnasPDF({
@@ -53,7 +66,8 @@ export const BalancePrintModal: React.FC<BalancePrintModalProps> = ({
         periodFilter,
         dateFrom,
         dateTo,
-        isFullyBalanced
+        isFullyBalanced,
+        contador
       });
 
       setDownloadSuccess(`Se descargó exitosamente "${fileName}". Listo para imprimir en cualquier impresora física o guardar en digital.`);
@@ -68,6 +82,7 @@ export const BalancePrintModal: React.FC<BalancePrintModalProps> = ({
 
   const handleTriggerPrint = () => {
     // Generate PDF first as guaranteed output
+    if (rutContadorMalo) { alert('El RUT del contador no es válido. Revísalo antes de generar el balance.'); return; }
     handleDownloadPDF();
 
     // Also attempt print via hidden iframe to bypass browser iframe sandbox limitations
@@ -194,8 +209,18 @@ export const BalancePrintModal: React.FC<BalancePrintModalProps> = ({
           </div>
         )}
 
+        <div className="px-6 py-2.5 border-b border-slate-200 bg-white flex flex-wrap items-center gap-3 text-xs text-slate-700">
+          <span className="font-semibold">Contador que firma</span>
+          <input value={contador.nombre} onChange={e => cambiarContador({ ...contador, nombre: e.target.value })} placeholder="Nombre" aria-label="Nombre del contador"
+            className="border border-slate-300 rounded-lg px-2.5 py-1.5 w-64 max-w-full" />
+          <input value={contador.rut} onChange={e => cambiarContador({ ...contador, rut: e.target.value })} onBlur={() => cambiarContador({ ...contador, rut: String(formatearRut(contador.rut)) })}
+            placeholder="RUT" aria-label="RUT del contador" className={`border rounded-lg px-2.5 py-1.5 w-36 font-mono ${rutContadorMalo ? 'border-rose-400 bg-rose-50' : 'border-slate-300'}`} />
+          {rutContadorMalo && <span className="text-rose-700">RUT no válido</span>}
+          {!company.legalRepName && !company.legalRepRut && <span className="text-amber-700">Falta el representante legal en la ficha de la empresa.</span>}
+        </div>
+
         {/* Sheet Preview Area */}
-        <div className="p-6 overflow-y-auto flex-1 bg-slate-100 flex justify-center">
+        <div className="p-6 overflow-y-auto flex-1 bg-slate-100 flex justify-center items-start">
           <div 
             id="printable-balance-sheet"
             className="w-full max-w-6xl bg-white rounded-xl shadow-md border border-slate-200/90 p-8 text-[11px] text-slate-800 space-y-4"
@@ -305,16 +330,17 @@ export const BalancePrintModal: React.FC<BalancePrintModalProps> = ({
             </div>
 
             {/* Firmas Oficiales */}
-            <div className="signatures pt-12 flex flex-col sm:flex-row justify-around items-center text-center gap-6 text-[10px] text-slate-600">
+            <div className="signatures pt-12 flex flex-col sm:flex-row justify-around items-center sm:items-start text-center gap-6 text-[10px] text-slate-600">
               <div className="sig space-y-1 text-center">
                 <div className="sig-line w-48 border-t border-slate-800 mx-auto"></div>
                 <div className="font-bold text-slate-900 uppercase">FIRMA REPRESENTANTE LEGAL</div>
-                <div>RUT: {company.legalRepRut || company.rut || '-'}</div>
+                {datosRepresentante(company).map(t => <div key={t}>{t}</div>)}
               </div>
 
               <div className="sig space-y-1 text-center">
                 <div className="sig-line w-48 border-t border-slate-800 mx-auto"></div>
                 <div className="font-bold text-slate-900 uppercase">FIRMA CONTADOR GENERAL</div>
+                {datosContador(contador).map(t => <div key={t}>{t}</div>)}
               </div>
             </div>
           </div>

@@ -1,6 +1,8 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Company } from '../types';
+import { datosRepresentante } from './rutFormato';
+import { datosContador, type ContadorFirma } from './contadorFirma';
 
 export interface BalancePrintRow {
   code: string;
@@ -46,6 +48,7 @@ export interface GenerateBalancePDFOptions {
   dateFrom?: string;
   dateTo?: string;
   isFullyBalanced: boolean;
+  contador?: ContadorFirma | null;
 }
 
 export function generateBalance8ColumnasPDF(options: GenerateBalancePDFOptions): { fileName: string; doc: jsPDF } {
@@ -144,16 +147,19 @@ export function generateBalance8ColumnasPDF(options: GenerateBalancePDFOptions):
   const resultIndex = totalRowCount - 2;
   const totalsIndex = totalRowCount - 1;
 
+  // Dibuja la tabla en `hoja` y dice dónde termina. Se prueba primero en una hoja de borrador para que las firmas queden
+  // siempre en la misma hoja que los totales, nunca solas en una hoja aparte.
+  const dibujar = (doc: jsPDF, padding: number, bottom: number) => {
   autoTable(doc, {
     head: [headers],
     body: bodyData,
-    startY: 40,
-    margin: { top: 40, bottom: 25, left: 10, right: 10 },
+    startY: 30,
+    margin: { top: 30, bottom, left: 10, right: 10 },
     theme: 'grid',
     styles: {
       fontSize: 7.5,
       font: 'courier',
-      cellPadding: 1.5,
+      cellPadding: padding,
       textColor: [15, 23, 42],
       lineColor: [203, 213, 225],
       lineWidth: 0.15
@@ -224,8 +230,8 @@ export function generateBalance8ColumnasPDF(options: GenerateBalancePDFOptions):
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8);
       if (isFullyBalanced) {
-        doc.setTextColor(16, 149, 193); // Emerald
-        doc.text('✓ Balance Cuadrado', pageWidth - 10, 22, { align: 'right' });
+        doc.setTextColor(5, 150, 105); // Emerald
+        doc.text('Balance Cuadrado', pageWidth - 10, 22, { align: 'right' });
       } else {
         doc.setTextColor(225, 29, 72); // Rose
         doc.text('Balance Descuadrado', pageWidth - 10, 22, { align: 'right' });
@@ -246,27 +252,35 @@ export function generateBalance8ColumnasPDF(options: GenerateBalancePDFOptions):
     }
   });
 
+  return { finalY: Number((doc as any).lastAutoTable?.finalY || 160), hojas: doc.getNumberOfPages() };
+  };
+  const espacioFirmas = 48;
+  const probar = (padding: number, bottom: number) => dibujar(new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' }), padding, bottom);
+  const cabe = (r: { finalY: number }) => r.finalY <= pageHeight - espacioFirmas;
+  const unaHoja = [1.5, 1.2, 0.9, 0.6].find(x => { const r = probar(x, 25); return r.hojas === 1 && cabe(r); });
+  if (unaHoja !== undefined) dibujar(doc, unaHoja, 25);
+  else dibujar(doc, 1.5, cabe(probar(1.5, 25)) ? 25 : espacioFirmas);
+
   // Final Signatures block on last page
-  // Firmas centradas, cada una en su mitad de la hoja. Si no caben en la última página, van en una página nueva.
-  const finalY = (doc as any).lastAutoTable?.finalY || 160;
-  if (finalY + 30 > pageHeight - 15) doc.addPage();
+  // Firmas centradas, cada una en su mitad de la hoja
   {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(71, 85, 105);
     doc.setDrawColor(15, 23, 42);
 
-    const sigY = pageHeight - 18;
+    const sigY = pageHeight - 21;
     const c1 = pageWidth * 0.28;
     const c2 = pageWidth * 0.72;
     const medio = 35;
 
     doc.line(c1 - medio, sigY - 5, c1 + medio, sigY - 5);
     doc.text('FIRMA REPRESENTANTE LEGAL', c1, sigY, { align: 'center' });
-    doc.text(`RUT: ${company.legalRepRut || company.rut || '-'}`, c1, sigY + 4, { align: 'center' });
+    datosRepresentante(company).forEach((t, i) => doc.text(t, c1, sigY + 3.5 * (i + 1), { align: 'center' }));
 
     doc.line(c2 - medio, sigY - 5, c2 + medio, sigY - 5);
     doc.text('FIRMA CONTADOR GENERAL', c2, sigY, { align: 'center' });
+    datosContador(options.contador).forEach((t, i) => doc.text(t, c2, sigY + 3.5 * (i + 1), { align: 'center' }));
   }
 
   const cleanRut = (company.rut || 'EMPRESA').replace(/[^0-9kK]/g, '');

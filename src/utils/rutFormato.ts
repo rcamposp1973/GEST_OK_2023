@@ -82,3 +82,9 @@ export function rutsNoConvertibles(dato: any, salida: string[] = []): string[] {
   }
   return salida;
 }
+
+/** Datos bajo la firma del representante legal: nombre y RUT registrados en la ficha. Sin datos no pone nada (nunca el RUT de la empresa). */
+export function datosRepresentante(c: { rut?: string; legalRepName?: string; legalRepRut?: string }): string[] {
+  const nombre = String(c.legalRepName || '').trim(), rut = String(formatearRut(String(c.legalRepRut || '').trim()));
+  return [...(nombre ? [nombre.toUpperCase()] : []), ...(rut && rut !== formatearRut(String(c.rut || '').trim()) ? [`RUT: ${rut}`] : [])];
+}

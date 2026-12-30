@@ -559,6 +559,17 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.96.1 — 30/12/2026
+
+**Firmas en los balances**
+
+- El contador que firma se indica en la ventana de impresión del balance de 8 columnas (nombre y RUT). Se propone el administrador del estudio, se puede cambiar y queda recordado en ese navegador; también sale en el balance IFRS y en el estado de resultados.
+- PDF del balance de 8 columnas: las firmas quedan siempre en la misma hoja que los totales (antes podían quedar solas en una hoja en blanco).
+- Balance de 8 columnas, balance IFRS y estado de resultados: bajo la firma van el nombre y el RUT del representante legal registrados en la ficha de la empresa. Si no están registrados, no se pone nada (antes salía el RUT de la empresa).
+- En la vista previa del balance de 8 columnas las firmas ya no se salen de la hoja.
+
+---
+
 ## 1.96.0 — 30/12/2026
 
 **El comprobante contable se digita en su propia pestaña**

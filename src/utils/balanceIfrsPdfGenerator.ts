@@ -1,6 +1,8 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Company } from '../types';
+import { datosRepresentante } from './rutFormato';
+import { contadorGuardado, datosContador } from './contadorFirma';
 
 export interface IFRSPrintAccountLine {
   id: string;
@@ -264,7 +266,7 @@ export function generateBalanceIFRSPDF(options: GenerateBalanceIFRSPDFOptions): 
   doc.text('REPRESENTANTE LEGAL', 55, signatureY + 4, { align: 'center' });
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(100, 116, 139);
-  doc.text(`RUT: ${company.rut}`, 55, signatureY + 8, { align: 'center' });
+  datosRepresentante(company).forEach((t, i) => doc.text(t, 55, signatureY + 7.5 + 3.5 * i, { align: 'center' }));
 
   // Firma Contador General
   doc.line(pageWidth - 85, signatureY, pageWidth - 25, signatureY);
@@ -273,6 +275,8 @@ export function generateBalanceIFRSPDF(options: GenerateBalanceIFRSPDFOptions): 
   doc.text('CONTADOR GENERAL', pageWidth - 55, signatureY + 4, { align: 'center' });
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(100, 116, 139);
+
+  datosContador(contadorGuardado(company.studyId)).forEach((t, i) => doc.text(t, pageWidth - 55, signatureY + 7.5 + 3.5 * i, { align: 'center' }));
 
   // Numeración de páginas
   const totalPages = doc.getNumberOfPages();

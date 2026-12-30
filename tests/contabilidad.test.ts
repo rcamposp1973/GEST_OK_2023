@@ -2422,6 +2422,14 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Comprobante: se digita en una pestaña y al modificarlo no pierde el tipo de documento ni la moneda', /pestanaViva\('comprobante'\)/.test(d) && /\.\.\.datosOcultos\(l, voucherForm\.id/.test(d)
       && (() => { const o = { ...ll('a', 5, 0), documentRef: '10', documentType: '33', moneda: 'USD', tipoCambio: 950 }; const x = L.datosOcultos({ ...o }, [o]), y = L.datosOcultos({ ...o, debit: 7, documentRef: '11' }, [o]); return x.documentType === '33' && x.moneda === 'USD' && x.tipoCambio === 950 && Object.keys(y).length === 0; })());
   }
+  { // Firma del contador
+    const C = await import('../src/utils/contadorFirma');
+    ok('Firma del contador: valida el dígito verificador y no inventa datos', C.rutValido('11.111.111-1') && C.rutValido('76.111.111-6') === (C.rutValido('761111116')) && !C.rutValido('11.111.111-2') && C.datosContador(null).length === 0 && C.datosContador({ nombre: 'Ana Soto', rut: '111111111' }).join('|') === 'ANA SOTO|RUT: 11.111.111-1');
+  }
+  { // Firma del representante legal en los balances
+    const { datosRepresentante: d } = await import('../src/utils/rutFormato');
+    ok('Firma del representante: nombre y RUT de la ficha, y nunca el RUT de la empresa', d({ rut: '76111111-6', legalRepName: 'Ana Soto', legalRepRut: '111111111' }).join('|') === 'ANA SOTO|RUT: 11.111.111-1' && d({ rut: '76.111.111-6' }).length === 0 && d({ rut: '76.111.111-6', legalRepRut: '761111116' }).length === 0);
+  }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

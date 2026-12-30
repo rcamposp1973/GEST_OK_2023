@@ -7,7 +7,7 @@ export const AREAS: { cat: AreaV2; titulo: string; desc: string; icon: any; tono
   { cat: 'BASE', titulo: 'Base común', desc: 'Alertas, equipo de agentes, maestro de RUT, indicadores e importaciones que usan todas las áreas', icon: Layers, tono: '#475569',
     modulos: ['alertas', 'equipoAgentes', 'auxiliaries', 'exchange', 'cargaMasiva', 'importacionInteligente', 'plantillasCarga'] },
   { cat: 'FINANZAS', titulo: 'Finanzas', desc: 'Plan de cuentas, comprobantes, libros, cierres y estados financieros', icon: Landmark, tono: '#4f46e5',
-    modulos: ['vouchers', 'libroDiario', 'libroMayor', 'buscadorComprobantes', 'centralizaciones', 'balance8', 'balanceIFRS', 'estadoResultados', 'analisisCuentas', 'analisisAuxiliares', 'cierreAnio', 'accounts', 'periods', 'tablasAnalisis', 'auditorEstadosFinancieros', 'agente', 'calculator'] },
+    modulos: ['vouchers', 'comprobante', 'libroDiario', 'libroMayor', 'buscadorComprobantes', 'centralizaciones', 'balance8', 'balanceIFRS', 'estadoResultados', 'analisisCuentas', 'analisisAuxiliares', 'cierreAnio', 'accounts', 'periods', 'tablasAnalisis', 'auditorEstadosFinancieros', 'agente', 'calculator'] },
   { cat: 'COMERCIAL', titulo: 'Comercial', desc: 'Compras, ventas, RCV, facturación electrónica y folios', icon: Store, tono: '#059669',
     modulos: ['rcv', 'rcvParams', 'emisionDte', 'controlFolios', 'ventas', 'compras', 'productsServices'] },
   { cat: 'PERSONAS', titulo: 'Personas', desc: 'Trabajadores, remuneraciones, cuenta del personal y rendiciones', icon: Users, tono: '#2563eb',

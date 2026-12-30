@@ -2409,6 +2409,19 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const kv = readFileSync('src/components/StockKardexView.tsx', 'utf8') + readFileSync('src/components/MovimientoKardexModal.tsx', 'utf8');
     ok('Kardex: ninguna cuenta se busca por código o nombre', !/accounts\[0\]|startsWith\('\d|name\.toLowerCase\(\)\.includes\('(merma|capital|insumo)/.test(kv));
   }
+  { // Comprobante: líneas que aparecen solas
+    const L = await import('../src/utils/lineasComprobante');
+    const v = L.lineaVacia('Pago'), ll = (accountId: string, debit: number, credit: number) => ({ ...L.lineaVacia('Pago'), accountId, accountCode: accountId, debit, credit });
+    ok('Comprobante: al completar la última línea aparece otra, y no antes', L.conLineaSiguiente([ll('a', 5, 0), ll('b', 0, 5)], 'Pago').length === 3 && L.conLineaSiguiente([ll('a', 5, 0), ll('b', 0, 0)]).length === 2 && L.conLineaSiguiente([ll('a', 5, 0), { ...v, credit: 5 }]).length === 2 && L.conLineaSiguiente([ll('a', 5, 0), v]).length === 2);
+    const r = L.revisarLineas([ll('a', 5, 0), v, ll('b', 0, 5), { ...v, debit: 3 }, ll('c', 0, 0), v]);
+    ok('Comprobante: las líneas en blanco se quitan solas; un monto sin cuenta se avisa y no se pierde', r.validas.map(x => x.n).join() === '1,3' && r.sinCuenta.join() === '4' && r.sinMonto.join() === '5');
+    ok('Comprobante: la línea que cuadra ocupa el lugar de la que está en blanco', L.agregarEscrita([ll('a', 5, 0), v, v], ll('b', 0, 5)).length === 2);
+    const f = { date: '2027-01-01', type: 'Traspaso', gloss: 'x', status: 'Valido', lines: [ll('a', 5, 0), ll('b', 0, 5)] };
+    ok('Comprobante: la línea en blanco no cuenta como cambio sin guardar', L.huellaComprobante(f) === L.huellaComprobante({ ...f, lines: [...f.lines, v] }) && L.huellaComprobante(f) !== L.huellaComprobante({ ...f, gloss: 'y' }));
+    const d = readFileSync('src/components/CompanyAccountingDashboard.tsx', 'utf8');
+    ok('Comprobante: se digita en una pestaña y al modificarlo no pierde el tipo de documento ni la moneda', /pestanaViva\('comprobante'\)/.test(d) && /\.\.\.datosOcultos\(l, voucherForm\.id/.test(d)
+      && (() => { const o = { ...ll('a', 5, 0), documentRef: '10', documentType: '33', moneda: 'USD', tipoCambio: 950 }; const x = L.datosOcultos({ ...o }, [o]), y = L.datosOcultos({ ...o, debit: 7, documentRef: '11' }, [o]); return x.documentType === '33' && x.moneda === 'USD' && x.tipoCambio === 950 && Object.keys(y).length === 0; })());
+  }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');
   ok('Documentos abiertos: los pareos solo descuentan lo que calza dentro del rango', /porKey\.get\(/.test(det) && /Math\.min\(sumD, sumC\)/.test(det) && !/pareado\.get\(`\$\{v\.id\}_\$\{idx\}`\)\?\.credit/.test(det));

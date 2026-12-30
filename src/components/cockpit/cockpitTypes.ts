@@ -114,6 +114,17 @@ const CATALOGO_COMPLETO: CockpitModuleItem[] = [
     description: 'Clientes, proveedores, honorarios, personal y otros: documentos pendientes, vencimientos y compensación'
   },
   {
+    // Se abre al crear o modificar un comprobante; no va en el menú
+    id: 'comprobante',
+    label: 'Comprobante en edición',
+    shortLabel: 'Comprobante',
+    oculto: true,
+    category: 'FINANZAS',
+    icon: FileText,
+    colorScheme: 'indigo',
+    description: 'Crear o modificar un comprobante contable'
+  },
+  {
     id: 'analisisCuentas',
     label: 'Compensar detalle',
     shortLabel: 'Compensar',

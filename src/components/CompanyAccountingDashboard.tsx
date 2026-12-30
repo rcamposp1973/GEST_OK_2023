@@ -36,6 +36,8 @@ import AnalisisCuentasView from './AnalisisCuentasView';
 import PlanillaConsultasDinamicasView from './PlanillaConsultasDinamicasView';
 import ConciliacionBancariaView from './ConciliacionBancariaView';
 import LibroBancoColaborativoView from './LibroBancoColaborativoView';
+import { agregarEscrita, conLineaSiguiente, datosOcultos, huellaComprobante, lineaEnBlanco, lineaVacia, revisarLineas } from '../utils/lineasComprobante';
+import { hoyISO } from '../utils/observerReports';
 import CargaMasivaComprobantesView from './CargaMasivaComprobantesView';
 import Formulario29View from './Formulario29View';
 import PlantillasYCargaMasivaView from './PlantillasYCargaMasivaView';
@@ -265,7 +267,7 @@ export default function CompanyAccountingDashboard({
   const [respuestaCuentaId, setRespuestaCuentaId] = useState('');
   const [verTodasCuentas, setVerTodasCuentas] = useState(false);
   const reintentoPendiente = useRef<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'gestRta' | 'rentaAnual' | 'registrosRes19' | 'informeCentroCosto' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'alertas' | 'rentabilidadProyectos' | 'pagoRemuneraciones' | 'presupuesto' | 'vitrinaInformes' | 'equipoAgentes' | 'consolidacion' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
+  const [activeTab, setActiveTab] = useState<'comprobante' | 'gestRta' | 'rentaAnual' | 'registrosRes19' | 'informeCentroCosto' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'alertas' | 'rentabilidadProyectos' | 'pagoRemuneraciones' | 'presupuesto' | 'vitrinaInformes' | 'equipoAgentes' | 'consolidacion' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
   const [auxSubTab, setAuxSubTab] = useState<'deudores' | 'acreedores'>('deudores');
   const [employeeSubTab, setEmployeeSubTab] = useState<'employees' | 'contracts' | 'attendance' | 'advances' | 'severance' | 'certificates'>('employees');
   const [payrollTab, setPayrollTab] = useState<'NOMINA' | 'LIQUIDACION_INDIVIDUAL' | 'LRD_DT' | 'PREVIRED' | 'PARAMETROS' | 'CONCEPTOS' | 'RELIQUIDACIONES'>('NOMINA');
@@ -379,8 +381,10 @@ export default function CompanyAccountingDashboard({
   // Período propio de cada pestaña: se recuerda al cambiar de pestaña y se olvida al cerrarla
   const [periodosPorPestana, setPeriodosPorPestana] = useState<Record<string, string>>({});
 
+  const cerrarComprobanteRef = useRef<(sinPreguntar?: boolean) => void>(() => undefined);
   const handleCloseTab = (tabId: string) => {
     const cerrada = openTabs.find(t => t.id === tabId);
+    if (cerrada?.moduleId === 'comprobante') { cerrarComprobanteRef.current(); return; }
     if (cerrada) setPeriodosPorPestana(prev => { const { [cerrada.moduleId]: _omit, ...resto } = prev; return resto; });
     setOpenTabs(prev => {
       if (prev.length <= 1) return prev;
@@ -4444,21 +4448,72 @@ export default function CompanyAccountingDashboard({
   };
 
   // Voucher Management: Create, Edit, Anular, Delete
+  // El comprobante se digita en su propia pestaña. Hay uno a la vez: antes de reemplazar uno con cambios se pregunta.
+  const comprobanteInicial = useRef('');
+  const origenComprobante = useRef('vouchers');
+  const comprobanteConCambios = !!voucherForm && huellaComprobante(voucherForm) !== comprobanteInicial.current;
+  const abrirComprobante = (f: NonNullable<typeof voucherForm>) => {
+    comprobanteInicial.current = huellaComprobante(f);
+    if (activeTab !== 'comprobante') origenComprobante.current = activeTab;
+    setVoucherForm({ ...f, lines: conLineaSiguiente(f.lines, f.gloss) });
+    const titulo = f.id ? `Comprobante N° ${f.voucherNumber}` : 'Nuevo comprobante';
+    handleOpenModuleInTab('comprobante');
+    setOpenTabs(prev => prev.map(t => (t.moduleId === 'comprobante' ? { ...t, title: titulo } : t)));
+  };
+  const puedeReemplazarComprobante = () => {
+    if (!comprobanteConCambios) return true;
+    if (window.confirm('Tienes un comprobante sin guardar en su pestaña.\n\n¿Descartarlo y abrir este otro?')) return true;
+    handleOpenModuleInTab('comprobante');
+    return false;
+  };
+  const cerrarComprobante = (sinPreguntar = false) => {
+    if (!sinPreguntar && comprobanteConCambios && !window.confirm('Este comprobante tiene cambios sin guardar.\n\n¿Cerrarlo y perderlos?')) return;
+    setVoucherForm(null); setEditingAnalysisLineIdx(null); setDistributingLineIdx(null);
+    setOpenTabs(prev => prev.filter(t => t.moduleId !== 'comprobante'));
+    if (activeTab === 'comprobante') handleOpenModuleInTab(origenComprobante.current);
+  };
+  cerrarComprobanteRef.current = cerrarComprobante;
+  // Al completar la última línea aparece otra
+  useEffect(() => {
+    if (!voucherForm) return;
+    const lines = conLineaSiguiente(voucherForm.lines, voucherForm.gloss);
+    if (lines !== voucherForm.lines) setVoucherForm({ ...voucherForm, lines });
+  }, [voucherForm]);
+  // Avisa antes de cerrar o recargar la página con un comprobante sin guardar
+  useEffect(() => {
+    if (!comprobanteConCambios) return;
+    const avisar = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', avisar);
+    return () => window.removeEventListener('beforeunload', avisar);
+  }, [comprobanteConCambios]);
+  // Enter avanza al campo siguiente (y a la línea de abajo al terminar); flechas arriba y abajo cambian de línea en la misma columna
+  const navegarLineas = (e: React.KeyboardEvent<HTMLTableElement>) => {
+    const campo = e.target as HTMLElement, fila = campo.closest('tr');
+    if (!fila || !['INPUT', 'SELECT'].includes(campo.tagName)) return;
+    const campos = (f: Element | null) => (f ? Array.from(f.querySelectorAll<HTMLElement>('input, select')) : []);
+    const col = campos(fila).indexOf(campo);
+    const ir = (el?: HTMLElement) => { if (el) { e.preventDefault(); el.focus(); } };
+    if (e.key === 'ArrowDown' && campo.tagName === 'INPUT') ir(campos(fila.nextElementSibling)[col]);
+    else if (e.key === 'ArrowUp' && campo.tagName === 'INPUT') ir(campos(fila.previousElementSibling)[col]);
+    else if (e.key === 'Enter') {
+      const debe = campos(fila).length - 2, listo = col === debe + 1 || (col === debe && Number((campo as HTMLInputElement).value.replace(/\D/g, '')) > 0);
+      ir(listo ? campos(fila.nextElementSibling)[0] : campos(fila)[col + 1]);
+    }
+  };
+
   const handleOpenCreateVoucher = () => {
+    if (!puedeReemplazarComprobante()) return;
     const nextVoucherNum = (vouchers.reduce((max, v) => Math.max(max, v.voucherNumber || 0), 0)) + 1;
-    const today = new Date().toISOString().split('T')[0];
+    const today = hoyISO();
     const period = today.substring(0, 7);
-    setVoucherForm({
+    abrirComprobante({
       voucherNumber: nextVoucherNum,
       date: today,
       period,
       type: 'Traspaso',
       gloss: '',
       status: 'Valido',
-      lines: [
-        { accountId: '', accountCode: '', accountName: '', debit: 0, credit: 0, auxiliaryRut: '', documentRef: '', gloss: '' },
-        { accountId: '', accountCode: '', accountName: '', debit: 0, credit: 0, auxiliaryRut: '', documentRef: '', gloss: '' }
-      ]
+      lines: [lineaVacia(), lineaVacia()]
     });
   };
 
@@ -4493,7 +4548,7 @@ export default function CompanyAccountingDashboard({
         break;
       case 'SAVE_ACTIVE_FORM': {
         const formElement = document.querySelector('form[data-voucher-form="true"]') as HTMLFormElement | null;
-        if (formElement) {
+        if (formElement && activeTab === 'comprobante') {
           formElement.requestSubmit();
         } else {
           const rcvForm = document.querySelector('form[data-rcv-edit-form="true"]') as HTMLFormElement | null;
@@ -4505,8 +4560,7 @@ export default function CompanyAccountingDashboard({
         break;
       }
       case 'NEW_VOUCHER':
-        handleOpenModuleInTab('vouchers');
-        setTimeout(() => handleOpenCreateVoucher(), 60);
+        handleOpenCreateVoucher();
         break;
       case 'TOGGLE_CALCULATOR':
         setShowCalculator(prev => !prev);
@@ -4607,7 +4661,7 @@ export default function CompanyAccountingDashboard({
       if (e.key === 'F2' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's')) {
         e.preventDefault();
         e.stopPropagation();
-        if (voucherForm && distributingLineIdx === null && editingAnalysisLineIdx === null) {
+        if (activeTab === 'comprobante' && voucherForm && distributingLineIdx === null && editingAnalysisLineIdx === null) {
           const formElement = document.querySelector('form[data-voucher-form="true"]') as HTMLFormElement | null;
           if (formElement) formElement.requestSubmit();
         } else if (editingRcvDoc) {
@@ -4619,7 +4673,7 @@ export default function CompanyAccountingDashboard({
       }
 
       // 3b. Agregar línea al comprobante abierto: tecla Insert (Ins) o Alt+L
-      if (voucherForm && distributingLineIdx === null && editingAnalysisLineIdx === null && (e.key === 'Insert' || (e.altKey && e.key.toLowerCase() === 'l'))) {
+      if (activeTab === 'comprobante' && voucherForm && distributingLineIdx === null && editingAnalysisLineIdx === null && (e.key === 'Insert' || (e.altKey && e.key.toLowerCase() === 'l'))) {
         e.preventDefault();
         e.stopPropagation();
         agregarLineaComprobante();
@@ -4630,8 +4684,7 @@ export default function CompanyAccountingDashboard({
       if (e.altKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
         e.stopPropagation();
-        handleOpenModuleInTab('vouchers');
-        setTimeout(() => handleOpenCreateVoucher(), 60);
+        handleOpenCreateVoucher();
         return;
       }
 
@@ -4738,10 +4791,12 @@ export default function CompanyAccountingDashboard({
 
     window.addEventListener('keydown', handleGlobalShortcuts);
     return () => window.removeEventListener('keydown', handleGlobalShortcuts);
-  }, [activeTabId, dockPosition, voucherForm, distributingLineIdx, editingAnalysisLineIdx, editingRcvDoc]);
+  }, [activeTabId, activeTab, openTabs, dockPosition, voucherForm, distributingLineIdx, editingAnalysisLineIdx, editingRcvDoc]);
 
   const handleOpenEditVoucher = (v: Voucher) => {
-    setVoucherForm({
+    if (voucherForm?.id === v.id) { handleOpenModuleInTab('comprobante'); return; }
+    if (!puedeReemplazarComprobante()) return;
+    abrirComprobante({
       id: v.id,
       voucherNumber: v.voucherNumber,
       date: v.date,
@@ -5301,11 +5356,16 @@ export default function CompanyAccountingDashboard({
       return;
     }
 
-    const validLines = voucherForm.lines.filter(l => (l.accountId || l.accountCode) && (Number(l.debit) > 0 || Number(l.credit) > 0));
+    const revision = revisarLineas(voucherForm.lines), validLines = revision.validas.map(x => x.linea);
+    if (revision.sinCuenta.length) {
+      alert(`Falta la cuenta en la línea ${revision.sinCuenta.join(', ')}.\n\nElige la cuenta o elimina la línea. No se guardó nada.`);
+      return;
+    }
     if (validLines.length < 2) {
       alert('El comprobante debe tener al menos 2 líneas con cuenta asignada y montos.');
       return;
     }
+    if (revision.sinMonto.length && !window.confirm(`La línea ${revision.sinMonto.join(', ')} tiene cuenta pero no tiene monto: no se va a grabar.\n\n¿Guardar sin ella?`)) return;
 
     const totalDebit = validLines.reduce((sum, l) => sum + (Number(l.debit) || 0), 0);
     const totalCredit = validLines.reduce((sum, l) => sum + (Number(l.credit) || 0), 0);
@@ -5319,7 +5379,7 @@ export default function CompanyAccountingDashboard({
       const valResult = validateVoucherLine(l, lineAcc, customCols);
       if (!valResult.isValid) {
         valResult.errors.forEach(err => {
-          missingAnalysisErrors.push(`• Línea ${idx + 1} [${l.accountCode || 'Sin Código'} - ${l.accountName || lineAcc?.name || 'Cuenta'}]: ${err}`);
+          missingAnalysisErrors.push(`• Línea ${revision.validas[idx].n} [${l.accountCode || 'Sin Código'} - ${l.accountName || lineAcc?.name || 'Cuenta'}]: ${err}`);
         });
       }
     });
@@ -5369,6 +5429,7 @@ export default function CompanyAccountingDashboard({
             isDescuadrado: !isCuadrado,
             descuadreDifference: isCuadrado ? 0 : totalDebit - totalCredit,
             lines: sanitizedValidLines.map(l => ({
+              ...datosOcultos(l, voucherForm.id ? vouchers.find(v => v.id === voucherForm.id)?.lines : undefined),
               accountId: l.accountId || '',
               accountCode: l.accountCode || '',
               accountName: l.accountName || '',
@@ -5441,7 +5502,7 @@ export default function CompanyAccountingDashboard({
             notify.success(`Comprobante N° ${reg.voucherNumber} (${voucherForm.type}) registrado exitosamente.`, 'Comprobante Registrado');
           }
 
-          setVoucherForm(null);
+          cerrarComprobante(true);
           await fetchData();
         }
       );
@@ -6082,7 +6143,7 @@ export default function CompanyAccountingDashboard({
         onSelectTab={handleSelectTab}
         onCloseTab={handleCloseTab}
         onOpenNewTabModal={() => handleOpenModuleInTab('home')}
-        onBackToCompanies={onBack}
+        onBackToCompanies={() => { if (!comprobanteConCambios || window.confirm('Tienes un comprobante sin guardar.\n\n¿Salir de la empresa y perderlo?')) onBack(); }}
         selectedYear={selectedYear}
         onChangeYear={(yr) => {
           setSelectedYear(yr);
@@ -8995,11 +9056,10 @@ export default function CompanyAccountingDashboard({
             </div>
           )}
 
-          {/* Modal para Crear o Modificar Comprobante Contable */}
-          {voucherForm && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-              <div className="bg-white rounded-xl shadow-2xl w-full max-w-6xl overflow-hidden flex flex-col max-h-[92vh]">
-                <div className="p-5 border-b border-slate-200 flex justify-between items-center bg-slate-50">
+      {/* TAB: COMPROBANTE EN EDICIÓN (crear o modificar) */}
+      {pestanaViva('comprobante') && <PestanaViva visible={activeTab === 'comprobante'}>{voucherForm && (
+              <div className="bg-white rounded-xl border border-slate-200 shadow-sm w-full flex flex-col" data-comprobante-pestana>
+                <div className="px-5 py-3 border-b border-slate-200 flex justify-between items-center bg-slate-50 rounded-t-xl">
                   <div>
                     <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
                       <span>{voucherForm.id ? `Modificar Comprobante N° ${voucherForm.voucherNumber}` : 'Nuevo Comprobante Contable'}</span>
@@ -9009,15 +9069,22 @@ export default function CompanyAccountingDashboard({
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">Ingresa las cuentas contables, auxiliares y montos cuadrados a partida doble.</p>
                   </div>
-                  <button onClick={() => setVoucherForm(null)} className="text-slate-400 hover:text-slate-600">
+                  <button type="button" aria-label="Cerrar comprobante" onClick={() => cerrarComprobante()} className="text-slate-400 hover:text-slate-600">
                     <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                     </svg>
                   </button>
                 </div>
 
-                <form data-voucher-form="true" onSubmit={handleSaveVoucherForm} className="flex-1 flex flex-col overflow-hidden">
-                  <div className="p-5 space-y-4 overflow-y-auto flex-1">
+                <form data-voucher-form="true" onSubmit={handleSaveVoucherForm} className="flex flex-col"
+                  onKeyDown={e => {
+                    // Enter en un campo avanza; el comprobante se graba solo con el botón o F2
+                    const t = e.target as HTMLElement;
+                    if (e.key !== 'Enter' || e.defaultPrevented || t.tagName !== 'INPUT') return;
+                    e.preventDefault();
+                    if (t.hasAttribute('data-glosa-general')) (document.querySelector('[data-linea-cuenta="0"]') as HTMLElement | null)?.focus();
+                  }}>
+                  <div className="p-5 space-y-4">
                     {/* Header Controls */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
                       <div>
@@ -9077,6 +9144,7 @@ export default function CompanyAccountingDashboard({
                         </div>
                         <input
                           type="text"
+                          data-glosa-general
                           value={voucherForm.gloss}
                           onChange={e => {
                             const newGeneralGloss = e.target.value;
@@ -9100,7 +9168,7 @@ export default function CompanyAccountingDashboard({
                     {/* Table of Lines */}
                     <div className="space-y-2">
                       <div className="flex justify-between items-center">
-                        <h4 className="text-xs font-bold text-slate-800">Líneas Contables ({voucherForm.lines.length})</h4>
+                        <h4 className="text-xs font-bold text-slate-800">Líneas Contables ({voucherForm.lines.filter(l => !lineaEnBlanco(l)).length}) <span className="font-normal text-slate-500">Al completar la última aparece otra. Las que queden en blanco no se graban.</span></h4>
                         <div className="flex items-center gap-2 flex-wrap">
                           <button
                             type="button"
@@ -9123,7 +9191,7 @@ export default function CompanyAccountingDashboard({
                                 documentRef: '',
                                 gloss: voucherForm.gloss || 'Ajuste de cuadre'
                               };
-                              setVoucherForm({ ...voucherForm, lines: [...voucherForm.lines, newLine] });
+                              setVoucherForm({ ...voucherForm, lines: agregarEscrita(voucherForm.lines, newLine) });
                             }}
                             className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-medium transition-colors"
                           >
@@ -9158,7 +9226,7 @@ export default function CompanyAccountingDashboard({
                                 documentRef: voucherForm.lines[0]?.documentRef || '',
                                 gloss: `Crédito Especial Constructora (Art. 21 D.L. 910) - ${voucherForm.gloss || ''}`
                               };
-                              setVoucherForm({ ...voucherForm, lines: [...voucherForm.lines, newLine] });
+                              setVoucherForm({ ...voucherForm, lines: agregarEscrita(voucherForm.lines, newLine) });
                             }}
                             className="text-xs bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 px-3 py-1.5 rounded-lg font-semibold transition-colors flex items-center gap-1 cursor-pointer"
                             title="Añadir línea automática de Crédito Especial Constructora CEEC (Art. 21 D.L. 910)"
@@ -9181,7 +9249,7 @@ export default function CompanyAccountingDashboard({
                               setVoucherForm({ ...voucherForm, lines: [...voucherForm.lines, newLine] });
                             }}
                             data-agregar-linea="true"
-                            title="Atajo: tecla Insert (Ins), Alt+L, o Enter en el Debe/Haber de la última línea"
+                            title="Atajo: tecla Insert (Ins) o Alt+L"
                             className="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-3 py-1.5 rounded-lg font-semibold transition-colors flex items-center gap-1"
                           >
                              Agregar Línea <span className="text-[10px] font-mono text-indigo-400 ml-1">Ins</span>
@@ -9190,7 +9258,7 @@ export default function CompanyAccountingDashboard({
                       </div>
 
                       <div className="border border-slate-200 rounded-lg overflow-x-auto">
-                        <table className="w-full text-left text-xs min-w-[950px]">
+                        <table className="w-full text-left text-xs min-w-[950px]" data-lineas-comprobante onKeyDown={navegarLineas}>
                           <thead className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200 sticky top-0">
                             <tr>
                               <th className="p-2.5 w-72">Cuenta Contable *</th>
@@ -9395,7 +9463,7 @@ export default function CompanyAccountingDashboard({
                                       )}
                                     </div>
                                   </td>
-                                  <td className="p-2 text-right" onKeyDown={(e) => { if (e.key === 'Enter' && idx === voucherForm.lines.length - 1) { e.preventDefault(); agregarLineaComprobante(); } }}>
+                                  <td className="p-2 text-right">
                                     <FormattedAmountInput
                                       value={line.debit || 0}
                                       placeholder="0"
@@ -9411,7 +9479,7 @@ export default function CompanyAccountingDashboard({
                                       className="border border-slate-300 p-1.5 w-full rounded text-xs text-right font-medium font-mono focus:ring-1 focus:ring-indigo-500 bg-white"
                                     />
                                   </td>
-                                  <td className="p-2 text-right" onKeyDown={(e) => { if (e.key === 'Enter' && idx === voucherForm.lines.length - 1) { e.preventDefault(); agregarLineaComprobante(); } }}>
+                                  <td className="p-2 text-right">
                                     <FormattedAmountInput
                                       value={line.credit || 0}
                                       placeholder="0"
@@ -9431,11 +9499,8 @@ export default function CompanyAccountingDashboard({
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        if (voucherForm.lines.length <= 2) {
-                                          alert('Un comprobante debe tener al menos dos líneas.');
-                                          return;
-                                        }
                                         const newLines = voucherForm.lines.filter((_, i) => i !== idx);
+                                        while (newLines.length < 2) newLines.push(lineaVacia(voucherForm.gloss));
                                         setVoucherForm({ ...voucherForm, lines: newLines });
                                       }}
                                       className="text-rose-500 hover:text-rose-700 p-1 rounded hover:bg-rose-50 transition-colors"
@@ -9487,10 +9552,10 @@ export default function CompanyAccountingDashboard({
                     </div>
                   </div>
 
-                  <div className="p-4 border-t border-slate-200 bg-slate-50 flex justify-between items-center">
+                  <div className="p-4 border-t border-slate-200 bg-slate-50 flex justify-between items-center sticky bottom-0 z-10 rounded-b-xl">
                     <button
                       type="button"
-                      onClick={() => setVoucherForm(null)}
+                      onClick={() => cerrarComprobante()}
                       className="px-4 py-2 text-slate-600 hover:bg-slate-200 rounded-lg text-xs font-medium transition-colors"
                     >
                       Cancelar
@@ -9940,8 +10005,7 @@ export default function CompanyAccountingDashboard({
                   );
                 })()}
               </div>
-            </div>
-          )}
+      )}</PestanaViva>}
 
       {/* TAB: LIBRO DIARIO */}
       {pestanaViva('libroDiario') && <PestanaViva visible={activeTab === 'libroDiario'}>{(

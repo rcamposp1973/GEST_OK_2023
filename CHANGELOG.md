@@ -559,6 +559,19 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.96.0 — 30/12/2026
+
+**El comprobante contable se digita en su propia pestaña**
+
+- Crear o modificar un comprobante ya no abre una ventana encima: abre una pestaña. Se puede ir a mirar el Mayor u otro módulo y volver sin perder lo digitado.
+- Parte con dos líneas. Al completar la última (cuenta y monto) aparece otra sola.
+- Las líneas en blanco se quitan solas al guardar. Un monto sin cuenta se avisa con su número de línea y no se guarda nada hasta corregirlo.
+- Teclado: Enter avanza al campo siguiente y, después del monto, a la línea de abajo; flechas arriba y abajo cambian de línea. Siguen Ins (agregar línea) y F2 (guardar). Enter ya no guarda el comprobante.
+- Antes de cerrar o reemplazar un comprobante con cambios sin guardar, el sistema pregunta.
+- Al modificar un comprobante se conservan el tipo de documento y la moneda de las líneas que no cambiaron (antes se perdían).
+
+---
+
 ## 1.95.0 — 29/12/2026 · Kardex: sin cuentas adivinadas
 
 - Movimientos manuales: la contrapartida la elige el usuario y el sistema propone la última que usó. Antes la buscaba por código o nombre, y podía caer en cualquier cuenta.

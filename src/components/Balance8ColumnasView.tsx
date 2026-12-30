@@ -12,6 +12,8 @@ import { BalancePrintModal } from './BalancePrintModal';
 import DetalleCuentaModal from './DetalleCuentaModal';
 
 interface Balance8ColumnasViewProps {
+  /** Tributario: el PDF sale siempre firmado. En Finanzas va sin firma. */
+  conFirma?: boolean;
   periodoGlobal?: string;
   onCambiarPeriodoGlobal?: (periodo: string) => void;
   studyId?: string;
@@ -42,6 +44,7 @@ interface BalanceRow {
 }
 
 export default function Balance8ColumnasView({
+  conFirma,
   studyId,
   company,
   onOpenVoucher,
@@ -990,6 +993,7 @@ export default function Balance8ColumnasView({
 
       {/* Modal de Impresión y Generación de PDF Formato Apaisado Legal */}
       <BalancePrintModal
+        conFirma={conFirma}
         isOpen={showPrintModal}
         onClose={() => setShowPrintModal(false)}
         company={company}

@@ -1,13 +1,15 @@
 import { formatearRut } from '../utils/rutFormato';
 import React, { useState } from 'react';
 import { estiloFirma, lineasFirma } from '../utils/firmantes';
-import { useFirmas } from './FirmasDocumento';
+import { useFirmas, type FirmasDocumento } from './FirmasDocumento';
 import { Company } from '../types';
 import { BalancePrintRow, BalanceTotals, BalanceResult, generateBalance8ColumnasPDF } from '../utils/balancePdfGenerator';
 import { Printer, Download, X, CheckCircle2, Scale, AlertCircle } from 'lucide-react';
 
 interface BalancePrintModalProps {
   isOpen: boolean;
+  /** true (Tributario): sale siempre firmado. false (Finanzas): sin firmas ni sus datos. */
+  conFirma?: boolean;
   onClose: () => void;
   company: Company;
   rows: BalancePrintRow[];
@@ -31,13 +33,13 @@ export const BalancePrintModal: React.FC<BalancePrintModalProps> = ({
   periodFilter,
   dateFrom,
   dateTo,
-  isFullyBalanced
+  isFullyBalanced,
+  conFirma
 }) => {
   const [downloadSuccess, setDownloadSuccess] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
 
-  const { firmas, barra, listas, registrarUso } = useFirmas(company, isOpen, `Balance de 8 columnas (${periodFilter})`);
-  const { representante, contador, imagen: imagenFirma } = firmas;
+  const { firmas, barra, preparar, registrarUso } = useFirmas(company, isOpen, `Balance de 8 columnas (${periodFilter})`, conFirma ? 'obligatoria' : 'sin');
 
   if (!isOpen) return null;
 
@@ -46,8 +48,8 @@ export const BalancePrintModal: React.FC<BalancePrintModalProps> = ({
     return '$' + Math.round(num).toLocaleString('es-CL');
   };
 
-  const handleDownloadPDF = () => { if (listas()) generarPDF(); };
-  const generarPDF = () => {
+  const handleDownloadPDF = () => { const p = preparar(); if (p) generarPDF(p.firmas); };
+  const generarPDF = (f?: FirmasDocumento) => {
     try {
       setIsGenerating(true);
       const { fileName } = generateBalance8ColumnasPDF({
@@ -60,11 +62,9 @@ export const BalancePrintModal: React.FC<BalancePrintModalProps> = ({
         dateFrom,
         dateTo,
         isFullyBalanced,
-        representante,
-        contador,
-        firmaContador: imagenFirma
+        firmas: f
       });
-      registrarUso();
+      registrarUso(f);
 
       setDownloadSuccess(`Se descargó exitosamente "${fileName}". Listo para imprimir en cualquier impresora física o guardar en digital.`);
       setTimeout(() => setDownloadSuccess(null), 5000);
@@ -78,8 +78,8 @@ export const BalancePrintModal: React.FC<BalancePrintModalProps> = ({
 
   const handleTriggerPrint = () => {
     // Generate PDF first as guaranteed output
-    if (!listas()) return;
-    generarPDF();
+    const p = preparar(); if (!p) return;
+    generarPDF(p.firmas);
 
     // Also attempt print via hidden iframe to bypass browser iframe sandbox limitations
     const printArea = document.getElementById('printable-balance-sheet');
@@ -128,11 +128,11 @@ export const BalancePrintModal: React.FC<BalancePrintModalProps> = ({
         `);
         printWindow.document.close();
       } else {
-        generarPDF();
+        generarPDF(p.firmas);
       }
     } catch (e) {
       console.warn('Print window error:', e);
-      generarPDF();
+      generarPDF(p.firmas);
     }
   };
 
@@ -318,21 +318,21 @@ export const BalancePrintModal: React.FC<BalancePrintModalProps> = ({
             </div>
 
             {/* Firmas Oficiales */}
-            <div className="signatures pt-2 flex flex-col sm:flex-row justify-around items-center sm:items-start text-center gap-6 text-[10px] text-slate-600">
+            {firmas && <div className="signatures pt-2 flex flex-col sm:flex-row justify-around items-center sm:items-start text-center gap-6 text-[10px] text-slate-600">
               <div className="sig space-y-1 text-center">
                 <div style={{ height: 78, position: 'relative' }}></div>
                 <div className="sig-line w-48 border-t border-slate-800 mx-auto"></div>
                 <div className="font-bold text-slate-900 uppercase">FIRMA REPRESENTANTE LEGAL</div>
-                {lineasFirma(representante).map(t => <div key={t}>{t}</div>)}
+                {lineasFirma(firmas.representante).map(t => <div key={t}>{t}</div>)}
               </div>
 
               <div className="sig space-y-1 text-center">
-                <div style={{ height: 78, position: 'relative' }}>{imagenFirma && <img src={imagenFirma} alt="Firma del contador" style={estiloFirma(2.74)} />}</div>
+                <div style={{ height: 78, position: 'relative' }}>{firmas.imagen && <img src={firmas.imagen} alt="Firma del contador" style={estiloFirma(2.74)} />}</div>
                 <div className="sig-line w-48 border-t border-slate-800 mx-auto"></div>
                 <div className="font-bold text-slate-900 uppercase">FIRMA CONTADOR GENERAL</div>
-                {lineasFirma(contador).map(t => <div key={t}>{t}</div>)}
+                {lineasFirma(firmas.contador).map(t => <div key={t}>{t}</div>)}
               </div>
-            </div>
+            </div>}
           </div>
         </div>
 

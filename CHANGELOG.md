@@ -559,6 +559,16 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.99.0 — 30/12/2026
+
+**Estados financieros: sin firma en Finanzas, siempre firmados en Tributario**
+
+- Finanzas: balance de 8 columnas, balance IFRS y estado de resultados salen sin firma ni datos del contador o del representante legal.
+- Tributario: módulo nuevo "Estados financieros firmados" con los mismos tres informes (mismas pantallas y cifras). Solo salen firmados: al descargar o imprimir, el contador autoriza su firma; si no la autoriza, no se genera nada. El archivo termina en "_Firmado".
+- Un usuario sin firma guardada, o cuya firma no corresponde al RUT del contador indicado, no puede emitirlos. El perfil de solo lectura tampoco.
+
+---
+
 ## 1.98.0 — 30/12/2026
 
 **Firma del contador en el balance IFRS, el estado de resultados acumulado y las determinaciones de renta**

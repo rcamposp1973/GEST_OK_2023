@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { Company } from '../types';
 import { formatearRut } from '../utils/rutFormato';
 import { guardarContador, guardarRepresentante, leerRepresentante, proponerContador, revisarFirmantes, rutValido, type Firmante } from '../utils/firmantes';
@@ -8,11 +9,14 @@ import MiFirmaPanel from './MiFirmaPanel';
 
 export interface FirmasDocumento { representante: Firmante; contador: Firmante; imagen?: string }
 
+/** sin: informe de análisis, sin firmas ni sus datos. opcional: puede salir sin firma. obligatoria: solo sale firmado, con autorización. */
+export type ModoFirma = 'sin' | 'opcional' | 'obligatoria';
+
 /**
  * Firmas de un documento: quiénes firman (nombre y RUT) y la firma del contador, que parte SIEMPRE apagada:
  * cada documento se firma solo si el usuario lo autoriza. Lo usan todos los informes que se firman.
  */
-export function useFirmas(company: Company, abierto: boolean, documento: string) {
+export function useFirmas(company: Company, abierto: boolean, documento: string, modo: ModoFirma = 'opcional') {
   const vacio: Firmante = { nombre: '', rut: '' };
   const [contador, setContador] = useState<Firmante>(vacio);
   const [representante, setRepresentante] = useState<Firmante>(vacio);
@@ -23,28 +27,35 @@ export function useFirmas(company: Company, abierto: boolean, documento: string)
 
   useEffect(() => {
     setFirmar(false); setPanel(false);
-    if (!abierto) return;
+    if (!abierto || modo === 'sin') return;
     let vigente = true;
     setRepresentante(leerRepresentante(company));
     leerMiFirma().then(f => { if (vigente) setMiFirma(f); }).catch(() => { if (vigente) setMiFirma(null); });
     proponerContador(studyId).then(c => { if (vigente) setContador(c); });
     return () => { vigente = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [abierto, studyId, company.id, documento]);
+  }, [abierto, studyId, company.id, documento, modo]);
 
   const imagen = firmar && firmaCorresponde(miFirma, contador.rut) ? miFirma!.imagen : undefined;
   const firmas: FirmasDocumento = { representante, contador, imagen };
   const cambiarContador = (f: Firmante) => { setContador(f); guardarContador(studyId, f); };
   const cambiarRepresentante = (f: Firmante) => { setRepresentante(f); guardarRepresentante(company, f); };
 
-  /** Pregunta lo que falta. false = no generar. */
-  const listas = (): boolean => {
+  /** Pregunta lo que falta y, si el documento sale siempre firmado, pide la autorización. null = no generar. */
+  const preparar = (): { firmas?: FirmasDocumento } | null => {
+    if (modo === 'sin') return {};
     const { faltan, malos } = revisarFirmantes(representante, contador);
-    if (malos.length) { alert(`Revisa antes de generar el documento: ${malos.join(' y ')} no es válido.`); return false; }
-    return !faltan.length || window.confirm(`Falta: ${faltan.join(', ')}.\n\nPuedes escribirlo arriba, en "Quiénes firman".\n\n¿Generar el documento igual, con ese espacio en blanco?`);
+    if (malos.length) { alert(`Revisa antes de generar el documento: ${malos.join(' y ')} no es válido.`); return null; }
+    if (faltan.length && !window.confirm(`Falta: ${faltan.join(', ')}.\n\nPuedes escribirlo arriba, en "Quiénes firman".\n\n¿Generar el documento igual, con ese espacio en blanco?`)) return null;
+    if (modo !== 'obligatoria' || imagen) return { firmas };
+    if (!miFirma) { alert('Este documento sale siempre firmado y todavía no tienes tu firma en el sistema.\n\nPresiona "Agregar mi firma". Si lo necesitas sin firma, sácalo desde Finanzas.'); return null; }
+    if (!firmaCorresponde(miFirma, contador.rut)) { alert(`Este documento sale siempre firmado y tu firma está asociada al RUT ${miFirma.rut}, distinto al del contador indicado.\n\nSi lo necesitas sin firma, sácalo desde Finanzas.`); return null; }
+    if (!window.confirm(`¿Autorizas poner tu firma en este documento?\n\n${documento}\n${company.name}\n\nSi no la autorizas, no se genera.`)) return null;
+    flushSync(() => setFirmar(true)); // la vista previa queda firmada antes de imprimir
+    return { firmas: { ...firmas, imagen: miFirma.imagen } };
   };
-  const registrarUso = () => {
-    if (imagen) logAuditEvent({ studyId, companyId: company.id, companyName: company.name, action: 'EXPORTAR', module: 'REPORTES_ANALITICOS', details: `${documento} de ${company.name} emitido con la firma de ${contador.nombre}, RUT ${contador.rut}` });
+  const registrarUso = (f?: FirmasDocumento) => {
+    if (f?.imagen) logAuditEvent({ studyId, companyId: company.id, companyName: company.name, action: 'EXPORTAR', module: 'REPORTES_ANALITICOS', details: `${documento} de ${company.name} emitido con la firma de ${f.contador.nombre}, RUT ${f.contador.rut}` });
   };
   const abrirPanel = () => {
     if (!contador.nombre.trim() || !rutValido(contador.rut)) { alert('Primero escribe el nombre y el RUT del contador: la firma queda asociada a ese RUT.'); return; }
@@ -56,7 +67,7 @@ export function useFirmas(company: Company, abierto: boolean, documento: string)
   };
   const borde = (mal: boolean) => (mal ? 'border-amber-400 bg-amber-50' : 'border-slate-300');
 
-  const barra = (<>
+  const barra = modo === 'sin' ? <div className="px-6 py-2 border-b border-slate-200 bg-white text-xs text-slate-500">Informe de análisis, sin firma. El firmado se saca desde Tributario, en Estados financieros firmados.</div> : (<>
     <div className="px-6 py-2.5 border-b border-slate-200 bg-white flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-700">
       <span className="font-semibold text-slate-900">Quiénes firman</span>
       {([['Representante legal', representante, cambiarRepresentante], ['Contador', contador, cambiarContador]] as const).map(([quien, f, cambiar]) => (
@@ -77,7 +88,7 @@ export function useFirmas(company: Company, abierto: boolean, documento: string)
             if (e.target.checked && !firmaCorresponde(miFirma, contador.rut)) { alert(`Tu firma está asociada al RUT ${miFirma.rut} y el contador indicado tiene otro. Solo puedes firmar como tú mismo.`); return; }
             setFirmar(e.target.checked);
           }} />
-          Firmar este documento con mi firma
+          {modo === 'obligatoria' ? 'Autorizo poner mi firma en este documento' : 'Firmar este documento con mi firma'}
         </label>
         <img src={miFirma.imagen} alt="Mi firma guardada" className="h-8 max-w-[110px] object-contain" />
         <button type="button" onClick={abrirPanel} className="text-indigo-700 hover:underline">Cambiar</button>
@@ -88,5 +99,5 @@ export function useFirmas(company: Company, abierto: boolean, documento: string)
     </div>
     {panel && <MiFirmaPanel onCancelar={() => setPanel(false)} onGuardar={async png => { setMiFirma(await guardarMiFirma(png, String(formatearRut(contador.rut)))); setFirmar(false); setPanel(false); }} />}
   </>);
-  return { firmas, barra, listas, registrarUso };
+  return { firmas: modo === 'sin' ? undefined : firmas, barra, preparar, registrarUso };
 }

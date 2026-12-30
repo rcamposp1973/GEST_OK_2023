@@ -47,10 +47,8 @@ export interface GenerateBalancePDFOptions {
   dateFrom?: string;
   dateTo?: string;
   isFullyBalanced: boolean;
-  representante?: Firmante | null;
-  contador?: Firmante | null;
-  /** Imagen de la firma del contador (PNG), puesta por su dueño. */
-  firmaContador?: string;
+  /** Quiénes firman. Sin esto, el balance sale sin bloque de firmas ni sus datos. */
+  firmas?: { representante: Firmante; contador: Firmante; imagen?: string };
 }
 
 export function generateBalance8ColumnasPDF(options: GenerateBalancePDFOptions): { fileName: string; doc: jsPDF } {
@@ -256,7 +254,7 @@ export function generateBalance8ColumnasPDF(options: GenerateBalancePDFOptions):
 
   return { finalY: Number((doc as any).lastAutoTable?.finalY || 160), hojas: doc.getNumberOfPages() };
   };
-  const espacioFirmas = 26 + ALTO_SOBRE_LINEA - 1;
+  const firmas = options.firmas, espacioFirmas = firmas ? 26 + ALTO_SOBRE_LINEA - 1 : 20;
   const probar = (padding: number, bottom: number) => dibujar(new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' }), padding, bottom);
   const cabe = (r: { finalY: number }) => r.finalY <= pageHeight - espacioFirmas;
   const unaHoja = [1.5, 1.2, 0.9, 0.6].find(x => { const r = probar(x, 25); return r.hojas === 1 && cabe(r); });
@@ -265,7 +263,7 @@ export function generateBalance8ColumnasPDF(options: GenerateBalancePDFOptions):
 
   // Final Signatures block on last page
   // Firmas centradas, cada una en su mitad de la hoja
-  {
+  if (firmas) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(71, 85, 105);
@@ -278,17 +276,17 @@ export function generateBalance8ColumnasPDF(options: GenerateBalancePDFOptions):
 
     doc.line(c1 - medio, sigY - 5, c1 + medio, sigY - 5);
     doc.text('FIRMA REPRESENTANTE LEGAL', c1, sigY, { align: 'center' });
-    lineasFirma(options.representante).forEach((t, i) => doc.text(t, c1, sigY + 3.5 * (i + 1), { align: 'center' }));
+    lineasFirma(firmas.representante).forEach((t, i) => doc.text(t, c1, sigY + 3.5 * (i + 1), { align: 'center' }));
 
-    dibujarFirma(doc, options.firmaContador, c2, sigY - 5);
+    dibujarFirma(doc, firmas.imagen, c2, sigY - 5);
     doc.line(c2 - medio, sigY - 5, c2 + medio, sigY - 5);
     doc.text('FIRMA CONTADOR GENERAL', c2, sigY, { align: 'center' });
-    lineasFirma(options.contador).forEach((t, i) => doc.text(t, c2, sigY + 3.5 * (i + 1), { align: 'center' }));
+    lineasFirma(firmas.contador).forEach((t, i) => doc.text(t, c2, sigY + 3.5 * (i + 1), { align: 'center' }));
   }
 
   const cleanRut = (company.rut || 'EMPRESA').replace(/[^0-9kK]/g, '');
   const cleanPeriodFile = periodFilter.replace(/[^a-zA-Z0-9]/g, '_');
-  const fileName = `Balance_8_Columnas_${cleanRut}_${cleanPeriodFile}.pdf`;
+  const fileName = `Balance_8_Columnas_${cleanRut}_${cleanPeriodFile}${firmas?.imagen ? '_Firmado' : ''}.pdf`;
 
   // Trigger client-side browser download
   doc.save(fileName);

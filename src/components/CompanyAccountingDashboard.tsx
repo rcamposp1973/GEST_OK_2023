@@ -26,6 +26,7 @@ import { cuentaGastoAux, cuentaIngresoAux } from '../utils/cuentasAuxiliar';
 import { glosaComprobante, conceptoAuxiliar } from '../utils/glosaComprobante';
 import BalanceIFRSView from './BalanceIFRSView';
 import EstadoResultadosView from './EstadoResultadosView';
+import EstadosTributariosView from './EstadosTributariosView';
 import IndicadoresFinancierosView from './IndicadoresFinancierosView';
 import FlujoDeCajaView from './FlujoDeCajaView';
 import NominasPagoView from './NominasPagoView';
@@ -160,6 +161,7 @@ const QUICK_ACCESS_TODOS = [
   { id: 'formulario29', label: 'Impuestos F29', group: 'IMPUESTOS', icon: Receipt, tab: 'formulario29' },
   { id: 'f29Codes', label: 'Parámetros y Códigos F.29', group: 'IMPUESTOS', icon: Sliders, tab: 'f29Codes' },
   { id: 'ddjj', label: 'Declaraciones Juradas SII', group: 'IMPUESTOS', icon: ShieldCheck, tab: 'ddjj' },
+  { id: 'estadosTributarios', label: 'Estados financieros firmados', group: 'IMPUESTOS', icon: ShieldCheck, tab: 'estadosTributarios' },
   { id: 'rentaAnual', label: 'Renta anual: RLI y capital propio', group: 'IMPUESTOS', icon: ShieldCheck, tab: 'rentaAnual' },
   { id: 'registrosRes19', label: 'Registros tributarios (Res. 19)', group: 'IMPUESTOS', icon: ShieldCheck, tab: 'registrosRes19' },
   { id: 'gestRta', label: 'Gest_Rta · Renta anual (base imponible, CPT, F22)', group: 'IMPUESTOS', icon: ShieldCheck, tab: 'gestRta' },
@@ -267,7 +269,7 @@ export default function CompanyAccountingDashboard({
   const [respuestaCuentaId, setRespuestaCuentaId] = useState('');
   const [verTodasCuentas, setVerTodasCuentas] = useState(false);
   const reintentoPendiente = useRef<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'comprobante' | 'gestRta' | 'rentaAnual' | 'registrosRes19' | 'informeCentroCosto' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'alertas' | 'rentabilidadProyectos' | 'pagoRemuneraciones' | 'presupuesto' | 'vitrinaInformes' | 'equipoAgentes' | 'consolidacion' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
+  const [activeTab, setActiveTab] = useState<'comprobante' | 'estadosTributarios' | 'gestRta' | 'rentaAnual' | 'registrosRes19' | 'informeCentroCosto' | 'agente' | 'ventas' | 'compras' | 'accounts' | 'auxiliaries' | 'periods' | 'rcv' | 'exchange' | 'rcvParams' | 'centralizaciones' | 'f29Codes' | 'vouchers' | 'libroDiario' | 'libroMayor' | 'balance8' | 'balanceIFRS' | 'analisisAuxiliares' | 'analisisCuentas' | 'planillaConsultas' | 'analyticsHud' | 'reportesAnaliticos' | 'estadoResultados' | 'indicadoresFinancieros' | 'auditorEstadosFinancieros' | 'smartNotebooks' | 'flujoDeCaja' | 'agingDeudas' | 'nominasPago' | 'cobranza' | 'conciliacionBancaria' | 'libroBancoColaborativo' | 'cargaMasiva' | 'formulario29' | 'plantillasCarga' | 'importacionInteligente' | 'cierreAnio' | 'informeMensual' | 'rendicionGastos' | 'emisionDte' | 'tablasAnalisis' | 'controlFolios' | 'productsServices' | 'stockKardex' | 'warehouses' | 'employees' | 'liquidaciones' | 'cuentaPersonal' | 'alertas' | 'rentabilidadProyectos' | 'pagoRemuneraciones' | 'presupuesto' | 'vitrinaInformes' | 'equipoAgentes' | 'consolidacion' | 'activoFijo' | 'ddjj' | 'agenticStudy2040' | 'agenticPyme2040' | 'home' | 'buscadorComprobantes'>('home');
   const [auxSubTab, setAuxSubTab] = useState<'deudores' | 'acreedores'>('deudores');
   const [employeeSubTab, setEmployeeSubTab] = useState<'employees' | 'contracts' | 'attendance' | 'advances' | 'severance' | 'certificates'>('employees');
   const [payrollTab, setPayrollTab] = useState<'NOMINA' | 'LIQUIDACION_INDIVIDUAL' | 'LRD_DT' | 'PREVIRED' | 'PARAMETROS' | 'CONCEPTOS' | 'RELIQUIDACIONES'>('NOMINA');
@@ -10718,6 +10720,18 @@ export default function CompanyAccountingDashboard({
           <button onClick={() => setAvisoXml('')} className="text-slate-400 hover:text-slate-700">✕</button>
         </div>
       )}
+      {/* TAB: ESTADOS FINANCIEROS FIRMADOS (Tributario): los mismos tres de Finanzas, siempre con firma */}
+      {pestanaViva('estadosTributarios') && <PestanaViva visible={activeTab === 'estadosTributarios'}>{(
+        isReadOnly ? <div className="p-8 max-w-xl text-sm text-slate-600">Estos documentos los firma el contador. Tu perfil es de solo lectura: puedes ver los mismos informes, sin firma, en Finanzas.</div>
+        : <EstadosTributariosView mostrar={id => {
+          const comun = { conFirma: true, company, vouchers, accounts, fiscalYears, onOpenVoucher: (v: Voucher | string | number) => handleOpenVoucherModal(v),
+            periodoGlobal: periodosPorPestana['estadosTributarios'] ?? selectedRcvPeriod, onCambiarPeriodoGlobal: (p: string) => setPeriodosPorPestana(prev => ({ ...prev, estadosTributarios: p })) };
+          if (id === 'balance8') return <Balance8ColumnasView {...comun} studyId={studyId} onFixCeecVouchers={handleAutoFixCeecVouchers} puedeCompensar={!isAnalyst} />;
+          if (id === 'balanceIFRS') return <BalanceIFRSView {...comun} costCenters={costCenters} expenseItems={expenseItems} />;
+          return <EstadoResultadosView {...comun} />;
+        }} />
+      )}</PestanaViva>}
+
       {pestanaViva('rentaAnual') && <PestanaViva visible={activeTab === 'rentaAnual'}>{(
         // Renta anual (RLI, CPT, IDPC) es una obligación de toda empresa: incluida para todos (decisión 07/12/2026)
         <RentaAnualView studyId={studyId} company={company} accounts={accounts} vouchers={vouchers} soloLectura={isReadOnly} />

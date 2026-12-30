@@ -25,6 +25,8 @@ import {
 } from 'lucide-react';
 
 interface EstadoResultadosViewProps {
+  /** Tributario: el PDF sale siempre firmado. En Finanzas va sin firma. */
+  conFirma?: boolean;
   periodoGlobal?: string;
   onCambiarPeriodoGlobal?: (periodo: string) => void;
   company: Company;
@@ -57,6 +59,7 @@ interface IFRSParentRubro {
 const pesos = (n: number) => { const v = Math.round(Number(n) || 0); const t = '$' + Math.abs(v).toLocaleString('es-CL'); return v < 0 ? `(${t})` : t; };
 
 export default function EstadoResultadosView({
+  conFirma,
   company,
   vouchers,
   accounts,
@@ -1048,6 +1051,7 @@ export default function EstadoResultadosView({
       )}
 
       <EstadoResultadosPrintModal
+        conFirma={conFirma}
         isOpen={showPrintModal}
         onClose={() => setShowPrintModal(false)}
         company={company}

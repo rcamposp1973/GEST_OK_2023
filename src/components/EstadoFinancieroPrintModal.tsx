@@ -4,7 +4,7 @@ import { Company } from '../types';
 import { triggerIframePrint } from '../utils/printUtils';
 import { formatearRut } from '../utils/rutFormato';
 import { estiloFirma, lineasFirma } from '../utils/firmantes';
-import { useFirmas } from './FirmasDocumento';
+import { useFirmas, type ModoFirma } from './FirmasDocumento';
 import {
   FilaEstado, OpcionesFormato, montoEstado, htmlEstado, pdfEstado, ESTILOS_IMPRESION_ESTADO,
 } from '../utils/estadosFinancierosFormato';
@@ -22,23 +22,24 @@ interface Props {
   sinOpciones?: boolean;
   /** Botones para elegir entre varios documentos. */
   selector?: React.ReactNode;
+  modoFirma?: ModoFirma;
 }
 
 /** Vista previa, impresión y PDF de un estado financiero: los tres salen del mismo modelo de filas. */
-export function EstadoFinancieroPrintModal({ onClose, company, titulo, subtitulo, construirFilas, nombreArchivo, aviso, detalleInicial = false, sinOpciones, selector }: Props) {
+export function EstadoFinancieroPrintModal({ onClose, company, titulo, subtitulo, construirFilas, nombreArchivo, aviso, detalleInicial = false, sinOpciones, selector, modoFirma = 'opcional' }: Props) {
   const [op, setOp] = useState<OpcionesFormato>({ detalleCuentas: detalleInicial, codigos: false });
   const filas = useMemo(() => construirFilas(op), [construirFilas, op]);
-  const { firmas, barra, listas, registrarUso } = useFirmas(company, true, `${titulo} (${subtitulo})`);
-  const enc = { titulo, subtitulo, company, firmas };
+  const { firmas, barra, preparar, registrarUso } = useFirmas(company, true, `${titulo} (${subtitulo})`, modoFirma);
+  const enc = { titulo, subtitulo, company };
 
   const imprimir = () => {
-    if (!listas()) return;
-    triggerIframePrint({ title: `${titulo} - ${company.name}`, styles: ESTILOS_IMPRESION_ESTADO, htmlContent: htmlEstado(enc, filas, op) });
-    registrarUso();
+    const p = preparar(); if (!p) return;
+    triggerIframePrint({ title: `${titulo} - ${company.name}`, styles: ESTILOS_IMPRESION_ESTADO, htmlContent: htmlEstado({ ...enc, firmas: p.firmas }, filas, op) });
+    registrarUso(p.firmas);
   };
   const descargar = () => {
-    if (!listas()) return;
-    try { pdfEstado(enc, filas, op).save(nombreArchivo); registrarUso(); }
+    const p = preparar(); if (!p) return;
+    try { pdfEstado({ ...enc, firmas: p.firmas }, filas, op).save(p.firmas?.imagen ? nombreArchivo.replace(/\.pdf$/, '_Firmado.pdf') : nombreArchivo); registrarUso(p.firmas); }
     catch (e: any) { console.error(e); alert('No se pudo generar el PDF: ' + (e?.message || e)); }
   };
 
@@ -119,7 +120,7 @@ export function EstadoFinancieroPrintModal({ onClose, company, titulo, subtitulo
                   ))}
               </tbody>
             </table>
-            <div className="grid grid-cols-2 gap-16 mt-28 text-center text-[11px]">
+            {firmas && <div className="grid grid-cols-2 gap-16 mt-28 text-center text-[11px]">
               <div className="border-t border-slate-600 pt-1">
                 <p className="font-bold">Representante legal</p>
                 {lineasFirma(firmas.representante).map(t => <p key={t} className="text-slate-600">{t}</p>)}
@@ -129,7 +130,7 @@ export function EstadoFinancieroPrintModal({ onClose, company, titulo, subtitulo
                 <p className="font-bold relative">Contador</p>
                 {lineasFirma(firmas.contador).map(t => <p key={t} className="text-slate-600 relative">{t}</p>)}
               </div>
-            </div>
+            </div>}
           </div>
         </div>
       </div>

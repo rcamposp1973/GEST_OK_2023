@@ -6,6 +6,8 @@ import { EstadoFinancieroPrintModal } from './EstadoFinancieroPrintModal';
 
 interface BalanceIFRSPrintModalProps {
   isOpen: boolean;
+  /** true (Tributario): sale siempre firmado. false (Finanzas): sin firmas ni sus datos. */
+  conFirma?: boolean;
   onClose: () => void;
   company: Company;
   activosCorrientes: IFRSPrintParentRubro[];
@@ -42,6 +44,7 @@ export const BalanceIFRSPrintModal: React.FC<BalanceIFRSPrintModalProps> = (p) =
 
   return (
     <EstadoFinancieroPrintModal
+      modoFirma={p.conFirma ? 'obligatoria' : 'sin'}
       onClose={p.onClose}
       company={p.company}
       titulo="Estado de Situación Financiera Clasificado"

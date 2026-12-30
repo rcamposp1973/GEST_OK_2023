@@ -2443,6 +2443,15 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const fr = D.filasRegistros('14_D3', reg, mov, 5000), a = fr.findIndex(x => x.texto === 'Determinación del RAI'), b = fr.findIndex(x => x.texto === 'RAI determinado');
     ok('Determinaciones para firmar: el RAI impreso cuadra y los retiros se imputan completos', suma(fr.slice(a, b)) === reg.raiDeterminado && fr.find(x => x.texto === 'Total retiros')!.monto === 300);
   }
+  { // Finanzas sin firma, Tributario siempre firmado
+    const L = (f: string) => readFileSync(`src/components/${f}.tsx`, 'utf8'), d = L('CompanyAccountingDashboard');
+    const E = await import('../src/utils/estadosFinancierosFormato');
+    const enc: any = { titulo: 'x', subtitulo: 'y', company: { name: 'E', rut: '76.111.111-6', legalRepName: 'Ana Soto', legalRepRut: '11.111.111-1' } }, op = { detalleCuentas: false, codigos: false };
+    const firmas = { representante: { nombre: 'Ana Soto', rut: '11.111.111-1' }, contador: { nombre: 'Pedro Rojas', rut: '11.111.111-1' } };
+    const sin = E.htmlEstado(enc, [], op), con = E.htmlEstado({ ...enc, firmas }, [], op);
+    ok('Finanzas: los estados financieros salen sin firma ni datos del contador o del representante', !/ANA SOTO|Ana Soto|Representante|Contador/.test(sin) && /ANA SOTO/.test(con) && /PEDRO ROJAS/.test(con)
+      && ['BalancePrintModal', 'BalanceIFRSPrintModal', 'EstadoResultadosPrintModal'].every(f => /onFirma \? 'obligatoria' : 'sin'/.test(L(f))) && (d.match(/conFirma/g) || []).length === 1);
+  }
   { // Firma personal
     const S = await import('../src/servicios/miFirma');
     const f = { imagen: 'data:x', rut: '11.111.111-1', guardadaEl: '' };

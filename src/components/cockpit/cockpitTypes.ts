@@ -447,6 +447,15 @@ const CATALOGO_COMPLETO: CockpitModuleItem[] = [
     description: 'Qué registros de rentas empresariales (RAI, DDAN, REX, SAC, RLI y anexos) se exigen a la empresa según su régimen'
   },
   {
+    id: 'estadosTributarios',
+    label: 'Estados financieros firmados',
+    shortLabel: 'EEFF firmados',
+    category: 'IMPUESTOS',
+    icon: ShieldCheck,
+    colorScheme: 'rose',
+    description: 'Balance de 8 columnas, balance IFRS y estado de resultados con la firma del contador'
+  },
+  {
     id: 'rentaAnual',
     label: 'Renta anual: RLI y capital propio',
     shortLabel: 'Renta anual',

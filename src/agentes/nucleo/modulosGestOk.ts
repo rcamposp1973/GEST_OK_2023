@@ -16,6 +16,7 @@ export const MODULOS_GESTOK: ModuloGestOk[] = [
   { id: 'conciliacionBancaria', nombre: 'Conciliación Bancaria', para: 'Cartola contra el mayor del banco.', claves: 'conciliacion bancaria banco cartola cheques' },
   { id: 'analisisCuentas', nombre: 'Compensar', para: 'Compensar partidas (misma cuenta, entre RUT o con otras cuentas) y ver partidas abiertas.', claves: 'compensar compensacion analisis cuentas partidas abiertas calce pareo auxiliar' },
   { id: 'ddjj', nombre: 'Declaraciones Juradas SII', para: 'DJ 1887, 1879 y otras.', claves: 'ddjj declaraciones juradas 1887 1879' },
+  { id: 'estadosTributarios', nombre: 'Estados financieros firmados', para: 'Balance de 8 columnas, balance IFRS y estado de resultados con la firma del contador.', claves: 'firma firmado firmar balance estado resultados ifrs contador representante' },
   { id: 'rentaAnual', nombre: 'Renta anual', para: 'RLI y capital propio tributario.', claves: 'renta anual rli capital propio f22 operacion' },
   { id: 'registrosRes19', nombre: 'Registros tributarios (Res. 19)', para: 'RAI, DDAN, REX, SAC y anexos según régimen.', claves: 'res19 resolucion registros rai ddan rex sac anexos' },
   { id: 'informeCentroCosto', nombre: 'Tabla dinámica por análisis', para: 'Gasto por cuenta, centro de costo, ítem o análisis propio, mes a mes.', claves: 'tabla dinamica centro costo item gasto analisis reporte' },

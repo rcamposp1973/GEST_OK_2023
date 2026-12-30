@@ -204,10 +204,10 @@ export function htmlEstado(enc: EncabezadoEstado, filas: FilaEstado[], op: Opcio
     <div class="ef-sub">${esc(enc.subtitulo)}</div>
     <div class="ef-cif">(Cifras en pesos chilenos)</div>
     <table class="ef"><thead><tr><th></th><th>$</th></tr></thead><tbody>${cuerpo}</tbody></table>
-    <div class="ef-firmas">
+    ${enc.firmas ? `<div class="ef-firmas">
       <div><b>Representante legal</b>${lineasFirma(enc.firmas?.representante).map(t => `<br>${esc(t)}`).join('')}</div>
       <div>${enc.firmas?.imagen ? `<img src="${enc.firmas.imagen}" alt="">` : ''}<b>Contador</b>${lineasFirma(enc.firmas?.contador).map(t => `<br>${esc(t)}`).join('')}</div>
-    </div>
+    </div>` : ''}
     <div class="ef-pie">Emitido el ${esc(fechaLarga(new Date().toISOString().slice(0, 10)))} · Gest_OK</div>`;
 }
 
@@ -278,12 +278,13 @@ export function pdfEstado(enc: EncabezadoEstado, filas: FilaEstado[], op: Opcion
 
   return { fin: Number((doc as any).lastAutoTable?.finalY || y), hojas: doc.getNumberOfPages() };
   };
-  const BAJO_LINEA = 26, sobre = ALTO_SOBRE_LINEA + 1; // mm bajo la línea (nombre, RUT y pie) y sobre ella (la firma)
+  const BAJO_LINEA = enc.firmas ? 26 : 15, sobre = enc.firmas ? ALTO_SOBRE_LINEA + 1 : 5; // mm bajo la línea (nombre, RUT y pie) y sobre ella (la firma)
   const probar = (aire: number, bottom: number) => dibujar(new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' }), aire, bottom);
   const cabe = (r: { fin: number }) => r.fin <= H - BAJO_LINEA - sobre;
   const unaHoja = [0.9, 0.7, 0.5, 0.3].find(a => { const r = probar(a, 20); return r.hojas === 1 && cabe(r); });
   const { fin } = unaHoja !== undefined ? dibujar(doc, unaHoja, 20) : dibujar(doc, 0.9, cabe(probar(0.9, 20)) ? 20 : BAJO_LINEA + sobre);
 
+  if (enc.firmas) {
   const fy = fin + sobre;
   doc.setDrawColor(55, 65, 81); doc.setLineWidth(0.3);
   const c1 = W * 0.28, c2 = W * 0.72;
@@ -295,6 +296,7 @@ export function pdfEstado(enc: EncabezadoEstado, filas: FilaEstado[], op: Opcion
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(75, 85, 99);
   lineasFirma(enc.firmas?.representante).forEach((t, i) => doc.text(t, c1, fy + 8 + 4 * i, { align: 'center' }));
   lineasFirma(enc.firmas?.contador).forEach((t, i) => doc.text(t, c2, fy + 8 + 4 * i, { align: 'center' }));
+  }
 
   const n = doc.getNumberOfPages();
   for (let i = 1; i <= n; i++) {

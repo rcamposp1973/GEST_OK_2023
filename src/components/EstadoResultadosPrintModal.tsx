@@ -6,6 +6,8 @@ import { EstadoFinancieroPrintModal } from './EstadoFinancieroPrintModal';
 
 interface EstadoResultadosPrintModalProps {
   isOpen: boolean;
+  /** true (Tributario): sale siempre firmado. false (Finanzas): sin firmas ni sus datos. */
+  conFirma?: boolean;
   onClose: () => void;
   company: Company;
   selectedYear: number;
@@ -16,7 +18,7 @@ interface EstadoResultadosPrintModalProps {
 
 /** Estado de Resultados por Función (NIC 1): vista previa, impresión y PDF con el mismo formato. */
 export const EstadoResultadosPrintModal: React.FC<EstadoResultadosPrintModalProps> = ({
-  isOpen, onClose, company, selectedYear, cutoffMonth, showAccountDetails, statementData,
+  isOpen, onClose, company, selectedYear, cutoffMonth, showAccountDetails, statementData, conFirma,
 }) => {
   const construir = useCallback((op: OpcionesFormato) => filasER(statementData as any, op), [statementData]);
   if (!isOpen) return null;
@@ -25,6 +27,7 @@ export const EstadoResultadosPrintModal: React.FC<EstadoResultadosPrintModalProp
   const hasta = ultimoDiaMes(selectedYear, mes);
   return (
     <EstadoFinancieroPrintModal
+      modoFirma={conFirma ? 'obligatoria' : 'sin'}
       onClose={onClose}
       company={company}
       titulo="Estado de Resultados por Función"

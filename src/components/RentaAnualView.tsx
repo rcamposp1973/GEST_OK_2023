@@ -9,7 +9,9 @@ import { calcularDepreciacion, factorCM, regimenAplicaCM } from '../utils/deprec
 import { ActivoContable, propuestaRLI } from '../utils/activoFijoContable';
 import { SaldosApertura, faltaAnioAnterior, propuestaAnioAnterior } from '../utils/gestRta/apertura';
 import { PedirAnioAnterior, SaldosAperturaForm } from './SaldosAperturaForm';
-import { Plus, Trash2, Save, Download, AlertTriangle } from 'lucide-react';
+import DeterminacionRentaPrintModal from './DeterminacionRentaPrintModal';
+import { documentosRenta } from '../utils/determinacionesRenta';
+import { Plus, Trash2, Save, Download, Printer, AlertTriangle } from 'lucide-react';
 import { db, auth } from '../lib/firebase';
 import type { Company, ChartOfAccount, Voucher } from '../types';
 import { getNaturaleza } from '../utils/ifrsClassification';
@@ -83,6 +85,7 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
   const factoresPpm = useMemo(() => factoresActualizacion(anio, ipcMensualOficial, ipcPuntosOficial), [anio]);
   const cmPpm = useMemo(() => (hoja.cuentaPpmId ? calcularCmPpm(vouchers as any, accounts as any, hoja.cuentaPpmId, anio, factoresPpm.factores) : null), [hoja.cuentaPpmId, vouchers, accounts, anio, factoresPpm]);
   const [verDetalleCm, setVerDetalleCm] = useState(false);
+  const [imprimiendo, setImprimiendo] = useState(false);
   // Activo fijo: ajuste propuesto (libros contra tributaria). Entra solo cuando diciembre está procesado, y el contador lo puede excluir
   const [activos, setActivos] = useState<ActivoContable[]>([]);
   useEffect(() => {
@@ -210,6 +213,9 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
             {(Object.keys(NOMBRE_REGIMEN) as RegimenRenta[]).map(r => <option key={r} value={r}>{NOMBRE_REGIMEN[r]}</option>)}
           </select>
           </>}
+          {!embebido && <button onClick={() => setImprimiendo(true)} className="inline-flex items-center gap-1.5 border border-slate-300 rounded-lg px-3 py-1.5 text-sm hover:bg-slate-50">
+            <Printer className="w-4 h-4" /> PDF y firma
+          </button>}
           <button onClick={exportar} className="inline-flex items-center gap-1.5 border border-slate-300 rounded-lg px-3 py-1.5 text-sm hover:bg-slate-50">
             <Download className="w-4 h-4" /> Exportar
           </button>
@@ -221,6 +227,9 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
         </div>
       </div>
 
+      {imprimiendo && <DeterminacionRentaPrintModal company={company} onClose={() => setImprimiendo(false)}
+        documentos={documentosRenta(company, datos, hojaEfectiva, res, anio, leidoAnterior ? (previo.base !== null ? previo.cpt : saldosDelAnio?.cptInicial) : undefined)}
+        aviso={faltaAnterior ? `Faltan los datos del año anterior (${anio - 1}). Revísalos antes de firmar.` : null} />}
       {aviso && <div className="text-sm text-slate-700 bg-slate-100 rounded-lg px-3 py-2">{aviso}</div>}
       {!embebido && faltaAnterior && !verApertura && <PedirAnioAnterior anio={anio} saldos={saldos.datos} soloLectura={soloLectura} onIngresar={() => setVerApertura(true)} onEmpresaNueva={guardarSaldos} />}
       {!embebido && saldosDelAnio && !verApertura && !saldosDelAnio.empresaNueva && <button type="button" onClick={() => setVerApertura(true)} className="text-sm text-indigo-700 underline">Ver los datos ingresados de {anio - 1}</button>}

@@ -71,3 +71,15 @@ export const revisarFirmantes = (representante: Firmante, contador: Firmante) =>
   });
   return { faltan, malos };
 };
+
+/** Tamaño de la firma en el PDF (mm): llena el espacio sobre la línea y la cruza un poco, como al firmar a mano. */
+export const FIRMA_MM = { ancho: 62, alto: 32, cruce: 3 };
+export const ALTO_SOBRE_LINEA = FIRMA_MM.alto - FIRMA_MM.cruce;
+/** Dibuja la firma centrada en `x` con su línea en `y`. Va antes de los textos, para que el nombre quede siempre legible. */
+export const dibujarFirma = (doc: { getImageProperties: (i: string) => any; addImage: (...a: any[]) => any }, imagen: string | undefined, x: number, y: number) => {
+  if (!imagen) return;
+  const p = doc.getImageProperties(imagen), k = Math.min(FIRMA_MM.ancho / p.width, FIRMA_MM.alto / p.height), w = p.width * k, h = p.height * k;
+  doc.addImage(imagen, 'PNG', x - w / 2, y + FIRMA_MM.cruce - h, w, h);
+};
+/** Misma proporción en pantalla e impresión: px por mm según el ancho de la línea. */
+export const estiloFirma = (pxPorMm: number) => ({ position: 'absolute' as const, left: '50%', transform: 'translateX(-50%)', bottom: -FIRMA_MM.cruce * pxPorMm, maxWidth: FIRMA_MM.ancho * pxPorMm, maxHeight: FIRMA_MM.alto * pxPorMm });

@@ -2422,6 +2422,27 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Comprobante: se digita en una pestaña y al modificarlo no pierde el tipo de documento ni la moneda', /pestanaViva\('comprobante'\)/.test(d) && /\.\.\.datosOcultos\(l, voucherForm\.id/.test(d)
       && (() => { const o = { ...ll('a', 5, 0), documentRef: '10', documentType: '33', moneda: 'USD', tipoCambio: 950 }; const x = L.datosOcultos({ ...o }, [o]), y = L.datosOcultos({ ...o, debit: 7, documentRef: '11' }, [o]); return x.documentType === '33' && x.moneda === 'USD' && x.tipoCambio === 950 && Object.keys(y).length === 0; })());
   }
+  { // Determinaciones de renta para firmar: lo impreso suma lo mismo que la pantalla
+    const D = await import('../src/utils/determinacionesRenta'); const R = await import('../src/utils/rentaAnual'); const G = await import('../src/utils/gestRta/registros');
+    const az = (t: number) => Math.round((Math.random() * 2 - 1) * t), pos = (t: number) => Math.round(Math.random() * t);
+    const suma = (f: any[]) => f.filter(x => x.tipo === 'rubro').reduce((t, x) => t + x.monto, 0);
+    const hastaTotal = (f: any[]) => f.slice(0, f.findIndex(x => x.tipo === 'resultado') + 1);
+    let malas = 0;
+    for (let k = 0; k < 300; k++) for (const regimen of ['14_A_SEMI_INTEGRADO', '14_D3_PROPYME_GENERAL'] as const) {
+      const ingresos = pos(9e7), gastos = pos(9e7), datos: any = { ingresos, gastos, utilidadContable: ingresos - gastos, activos: pos(9e7), pasivos: pos(9e7) };
+      const auto = [{ id: 'ant-perdida', concepto: 'Pérdida', tipo: 'DEDUCCION' as const, monto: pos(1e6) }];
+      const hoja: any = { regimen, tasaIdpc: 27, ajustes: [{ id: 'a', concepto: 'Multas', tipo: 'AGREGADO', monto: pos(1e7) }, { id: 'b', concepto: 'Incentivo 14 E', tipo: 'DEDUCCION', monto: pos(1e6) }, ...auto], ajustesAuto: [...auto, { id: R.ID_AJUSTE_CPT_AF, concepto: 'AF', tipo: 'DEDUCCION', monto: pos(1e6) }],
+        ppmPagados: pos(1e6), ppmCm: pos(1e5), otrosCreditos: pos(1e5), ajustesCpt: [{ id: 'c', concepto: 'x', monto: az(1e6) }], capitalAportado: pos(1e7), aumentosCapital: pos(1e6), disminucionesCapital: pos(1e6), utilidadesTributariasAnteriores: az(1e7), retirosDelAnio: pos(1e6), pagoVoluntarioIdpc: pos(1e6) };
+      const res = R.calcularRenta(datos, hoja), rli = hastaTotal(D.filasRLI(datos, hoja, res, 2026)), cpt = hastaTotal(D.filasCPT(datos, hoja, res, 2026));
+      if (suma(rli) !== rli[rli.length - 1].monto || rli[rli.length - 1].monto !== res.rli - res.perdidaTributaria) malas++;
+      if (suma(cpt) !== res.cpt || cpt[cpt.length - 1].monto !== res.cpt) malas++;
+    }
+    ok('Determinaciones para firmar: en 600 casos al azar, las filas impresas de la RLI y del CPT suman el total de la pantalla', malas === 0);
+    const mov = { reajusteInicialPct: 3.4, aumentosCapital: 10, disminucionesCapital: 0, rexDelAnio: 50, ddanDelAnio: 0, retiros: 300 };
+    const reg = G.calcularRegistros('14_D3', { rai: 0, ddan: 0, rex: 100, sacConDevolucion: 0, sacSinDevolucion: 0, capitalAportado: 1000 }, mov, { cptFinal: 5000, idpcDelAnio: 100, tasaIdpc: 25 });
+    const fr = D.filasRegistros('14_D3', reg, mov, 5000), a = fr.findIndex(x => x.texto === 'Determinación del RAI'), b = fr.findIndex(x => x.texto === 'RAI determinado');
+    ok('Determinaciones para firmar: el RAI impreso cuadra y los retiros se imputan completos', suma(fr.slice(a, b)) === reg.raiDeterminado && fr.find(x => x.texto === 'Total retiros')!.monto === 300);
+  }
   { // Firma personal
     const S = await import('../src/servicios/miFirma');
     const f = { imagen: 'data:x', rut: '11.111.111-1', guardadaEl: '' };

@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Company } from '../types';
-import { lineasFirma, type Firmante } from './firmantes';
+import { ALTO_SOBRE_LINEA, dibujarFirma, lineasFirma, type Firmante } from './firmantes';
 
 export interface BalancePrintRow {
   code: string;
@@ -256,7 +256,7 @@ export function generateBalance8ColumnasPDF(options: GenerateBalancePDFOptions):
 
   return { finalY: Number((doc as any).lastAutoTable?.finalY || 160), hojas: doc.getNumberOfPages() };
   };
-  const espacioFirmas = 48;
+  const espacioFirmas = 26 + ALTO_SOBRE_LINEA - 1;
   const probar = (padding: number, bottom: number) => dibujar(new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' }), padding, bottom);
   const cabe = (r: { finalY: number }) => r.finalY <= pageHeight - espacioFirmas;
   const unaHoja = [1.5, 1.2, 0.9, 0.6].find(x => { const r = probar(x, 25); return r.hojas === 1 && cabe(r); });
@@ -280,10 +280,7 @@ export function generateBalance8ColumnasPDF(options: GenerateBalancePDFOptions):
     doc.text('FIRMA REPRESENTANTE LEGAL', c1, sigY, { align: 'center' });
     lineasFirma(options.representante).forEach((t, i) => doc.text(t, c1, sigY + 3.5 * (i + 1), { align: 'center' }));
 
-    if (options.firmaContador) {
-      const p = doc.getImageProperties(options.firmaContador), k = Math.min(56 / p.width, 19 / p.height);
-      doc.addImage(options.firmaContador, 'PNG', c2 - p.width * k / 2, sigY - 4 - p.height * k, p.width * k, p.height * k);
-    }
+    dibujarFirma(doc, options.firmaContador, c2, sigY - 5);
     doc.line(c2 - medio, sigY - 5, c2 + medio, sigY - 5);
     doc.text('FIRMA CONTADOR GENERAL', c2, sigY, { align: 'center' });
     lineasFirma(options.contador).forEach((t, i) => doc.text(t, c2, sigY + 3.5 * (i + 1), { align: 'center' }));

@@ -12,10 +12,12 @@ import { factoresActualizacion, calcularCmPpm } from '../utils/ppmActualizado';
 import { InputNumeroCL } from './ui/NumeroCL';
 import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
 import * as XLSX from 'xlsx';
-import { ChevronDown, ChevronRight, Download, Lock, Save, Unlock, AlertTriangle, Plus, Trash2 } from 'lucide-react';
+import DeterminacionRentaPrintModal from './DeterminacionRentaPrintModal';
+import { documentoRegistros, documentosRenta, documentosTransparente } from '../utils/determinacionesRenta';
+import { ChevronDown, ChevronRight, Download, Printer, Lock, Save, Unlock, AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import { db, auth } from '../lib/firebase';
 import type { ChartOfAccount, Company, PayrollSlip, RCVAccountingParams, RCVDocument, Voucher } from '../types';
-import { movimientoCuentaDelAnio, sugerirCuentaPpm } from '../utils/rentaAnual';
+import { datosContablesDelAnio, movimientoCuentaDelAnio, sugerirCuentaPpm } from '../utils/rentaAnual';
 import { pendientesAlCorte } from '../utils/gestRta/pendientes';
 import {
   asignarPropietarios, calcularCptSimplificado, CptSimplificado, Propietario, propuestaTransparente,
@@ -149,6 +151,7 @@ export const GestRtaView: React.FC<Props> = ({ studyId, company, accounts, vouch
   const factoresPpm = useMemo(() => factoresActualizacion(anio, ipcMensualOficial, ipcPuntosOficial), [anio]);
   const cmPpm = useMemo(() => (hoja.cuentaPpmId ? calcularCmPpm(vouchers as any, accounts as any, hoja.cuentaPpmId, anio, factoresPpm.factores) : null), [hoja.cuentaPpmId, vouchers, accounts, anio, factoresPpm]);
   const [verDetalleCm, setVerDetalleCm] = useState(false);
+  const [imprimiendo, setImprimiendo] = useState(false);
   const ppmCm = Math.round(cmPpm && !hoja.ppmCmManual ? cmPpm.cmSugerida : (Number(hoja.ppmCm) || 0));
   const ppmActualizado = ppm + ppmCm;
   const asignacion = asignarPropietarios(hoja.propietarios, res.baseImponible, ppmActualizado);
@@ -224,6 +227,13 @@ export const GestRtaView: React.FC<Props> = ({ studyId, company, accounts, vouch
     XLSX.writeFile(wb, `Gest_Rta_AT${anio + 1}_${(company.rut || '').replace(/[^0-9kK]/g, '')}.xlsx`);
   };
 
+  const documentos = !imprimiendo ? [] : !general
+    ? documentosTransparente(company, res, cptHoja, cpt.final, asignacion.filas, ppmActualizado, anio)
+    : !rentaRes || rentaRes.anio !== anio ? [] : [
+      ...documentosRenta(company, datosContablesDelAnio(vouchers as any, accounts, anio), rentaRes.hoja, rentaRes.res, anio, cptInicialAuto),
+      ...(registrosRes ? [documentoRegistros(company, rentaRes.hoja, hoja.regimen === '14_A' ? '14_A' : '14_D3', registrosRes, movRegistros, rentaRes.res.cpt, anio)] : []),
+    ];
+
   const TabBtn: React.FC<{ id: typeof tab; children: React.ReactNode }> = ({ id, children }) => (
     <button onClick={() => setTab(id)} className={`px-3 py-1.5 text-sm rounded-md ${tab === id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>{children}</button>
   );
@@ -242,6 +252,7 @@ export const GestRtaView: React.FC<Props> = ({ studyId, company, accounts, vouch
           <select value={hoja.regimen} disabled={bloqueado} onChange={e => set({ regimen: e.target.value as Regimen })} className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm">
             {REGIMENES.map(r => <option key={r.id} value={r.id} disabled={!r.disponible}>{r.nombre}</option>)}
           </select>
+          <button onClick={() => setImprimiendo(true)} disabled={general && !rentaRes} className="inline-flex items-center gap-1.5 border border-slate-300 rounded-lg px-3 py-1.5 text-sm hover:bg-slate-50"><Printer className="w-4 h-4" /> PDF y firma</button>
           <button onClick={exportar} className="inline-flex items-center gap-1.5 border border-slate-300 rounded-lg px-3 py-1.5 text-sm hover:bg-slate-50"><Download className="w-4 h-4" /> Excel</button>
           {!soloLectura && !cerrado && (
             <>
@@ -260,6 +271,8 @@ export const GestRtaView: React.FC<Props> = ({ studyId, company, accounts, vouch
         </div>
       </div>
 
+      {imprimiendo && documentos.length > 0 && <DeterminacionRentaPrintModal company={company} documentos={documentos} inicial={tab === 'renta' ? 'rli' : tab} onClose={() => setImprimiendo(false)}
+        aviso={falta ? `Faltan los datos del año anterior (${anio - 1}). Revísalos antes de firmar.` : !cerrado ? 'El año todavía está en borrador: si cambias algo después, el documento firmado ya no va a coincidir. Lo recomendable es cerrarlo primero.' : null} />}
       {aviso && <div className="text-sm bg-slate-100 text-slate-700 rounded-lg px-3 py-2">{aviso}</div>}
       {cerrado && <div className="text-sm bg-emerald-50 text-emerald-800 rounded-lg px-3 py-2 flex items-center gap-2"><Lock className="w-4 h-4" /> Año cerrado. Para modificar, reábrelo (queda en el historial).</div>}
 

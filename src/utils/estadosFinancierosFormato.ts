@@ -14,6 +14,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Company } from '../types';
 import { formatearRut } from './rutFormato';
+import { ALTO_SOBRE_LINEA, FIRMA_MM, dibujarFirma, lineasFirma, type Firmante } from './firmantes';
 
 export type TipoFila = 'seccion' | 'grupo' | 'rubro' | 'cuenta' | 'subtotal' | 'total' | 'resultado' | 'espacio';
 export interface FilaEstado { tipo: TipoFila; texto: string; monto?: number; codigo?: string }
@@ -22,6 +23,8 @@ export interface EncabezadoEstado {
   titulo: string;
   subtitulo: string;           // "Al 31 de marzo de 2026" / "Por el período comprendido entre…"
   company: Company;
+  /** Quiénes firman y, si el contador lo autorizó en este documento, la imagen de su firma. */
+  firmas?: { representante: Firmante; contador: Firmante; imagen?: string };
 }
 
 export interface OpcionesFormato { detalleCuentas: boolean; codigos: boolean }
@@ -155,8 +158,6 @@ function datosEmpresa(c: Company) {
     rut: formatearRut(c.rut || ''),
     giro: c.giro || '',
     direccion: [c.address, c.comuna].filter(Boolean).join(', '),
-    repNombre: c.legalRepName || '',
-    repRut: c.legalRepRut ? formatearRut(c.legalRepRut) : '',
   };
 }
 
@@ -183,8 +184,9 @@ export const ESTILOS_IMPRESION_ESTADO = `
   tr.total td.m, tr.resultado td.m { border-top: 1px solid #111827; border-bottom: 3px double #111827; }
   tr.espacio td { height: 8px; }
   .ef-cod { color: #6b7280; font-size: 9px; margin-right: 6px; }
-  .ef-firmas { display: flex; justify-content: space-around; margin-top: 64px; text-align: center; font-size: 9.5px; break-inside: avoid; }
-  .ef-firmas div { width: 38%; border-top: 1px solid #374151; padding-top: 5px; }
+  .ef-firmas { display: flex; justify-content: space-around; margin-top: 32mm; text-align: center; font-size: 9.5px; break-inside: avoid; }
+  .ef-firmas > div { width: 38%; border-top: 1px solid #374151; padding-top: 5px; position: relative; }
+  .ef-firmas img { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(100% - ${FIRMA_MM.cruce}mm); max-width: ${FIRMA_MM.ancho}mm; max-height: ${FIRMA_MM.alto}mm; }
   .ef-pie { margin-top: 18px; font-size: 8px; color: #9ca3af; text-align: center; }
 `;
 
@@ -203,8 +205,8 @@ export function htmlEstado(enc: EncabezadoEstado, filas: FilaEstado[], op: Opcio
     <div class="ef-cif">(Cifras en pesos chilenos)</div>
     <table class="ef"><thead><tr><th></th><th>$</th></tr></thead><tbody>${cuerpo}</tbody></table>
     <div class="ef-firmas">
-      <div><b>Representante legal</b>${e.repNombre ? `<br>${esc(e.repNombre)}` : ''}${e.repRut ? `<br>RUT ${esc(e.repRut)}` : ''}</div>
-      <div><b>Contador</b></div>
+      <div><b>Representante legal</b>${lineasFirma(enc.firmas?.representante).map(t => `<br>${esc(t)}`).join('')}</div>
+      <div>${enc.firmas?.imagen ? `<img src="${enc.firmas.imagen}" alt="">` : ''}<b>Contador</b>${lineasFirma(enc.firmas?.contador).map(t => `<br>${esc(t)}`).join('')}</div>
     </div>
     <div class="ef-pie">Emitido el ${esc(fechaLarga(new Date().toISOString().slice(0, 10)))} · Gest_OK</div>`;
 }
@@ -238,13 +240,15 @@ export function pdfEstado(enc: EncabezadoEstado, filas: FilaEstado[], op: Opcion
     return [sangria + cod + f.texto, f.monto === undefined ? '' : montoEstado(f.monto)];
   });
 
+  // Se prueba en una hoja de borrador para que las firmas queden siempre junto a los totales, nunca solas en otra hoja
+  const dibujar = (doc: jsPDF, aire: number, bottom: number) => {
   autoTable(doc, {
     startY: y + 1,
     head: [['', '$']],
     body,
     theme: 'plain',
-    margin: { left: M, right: M, bottom: 20 },
-    styles: { font: 'helvetica', fontSize: 9, cellPadding: { top: 0.9, bottom: 0.9, left: 1, right: 1 }, textColor: [17, 24, 39] },
+    margin: { left: M, right: M, bottom },
+    styles: { font: 'helvetica', fontSize: 9, cellPadding: { top: aire, bottom: aire, left: 1, right: 1 }, textColor: [17, 24, 39] },
     headStyles: { halign: 'right', fontSize: 8, textColor: [107, 114, 128], fontStyle: 'bold' },
     columnStyles: { 0: { cellWidth: 'auto' }, 1: { cellWidth: 38, halign: 'right' } },
     didParseCell: (data) => {
@@ -253,7 +257,7 @@ export function pdfEstado(enc: EncabezadoEstado, filas: FilaEstado[], op: Opcion
       if (!f) return;
       if (['seccion', 'grupo', 'subtotal', 'total', 'resultado'].includes(f.tipo)) data.cell.styles.fontStyle = 'bold';
       if (f.tipo === 'seccion' || f.tipo === 'total' || f.tipo === 'resultado') data.cell.styles.fontSize = 9.8;
-      if (f.tipo === 'seccion' || f.tipo === 'grupo') data.cell.styles.cellPadding = { top: 2.6, bottom: 0.9, left: 1, right: 1 };
+      if (f.tipo === 'seccion' || f.tipo === 'grupo') data.cell.styles.cellPadding = { top: aire * 2.9, bottom: aire, left: 1, right: 1 };
       if (f.tipo === 'cuenta') { data.cell.styles.fontSize = 8.2; data.cell.styles.textColor = [75, 85, 99]; }
       if (f.tipo === 'espacio') data.cell.styles.minCellHeight = 3;
     },
@@ -272,18 +276,25 @@ export function pdfEstado(enc: EncabezadoEstado, filas: FilaEstado[], op: Opcion
     },
   });
 
-  // Firmas: si no caben en la última hoja, van en una hoja nueva (nunca encima de la tabla)
-  let fy = ((doc as any).lastAutoTable?.finalY || y) + 26;
-  if (fy > H - 30) { doc.addPage(); fy = 50; }
+  return { fin: Number((doc as any).lastAutoTable?.finalY || y), hojas: doc.getNumberOfPages() };
+  };
+  const BAJO_LINEA = 26, sobre = ALTO_SOBRE_LINEA + 1; // mm bajo la línea (nombre, RUT y pie) y sobre ella (la firma)
+  const probar = (aire: number, bottom: number) => dibujar(new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' }), aire, bottom);
+  const cabe = (r: { fin: number }) => r.fin <= H - BAJO_LINEA - sobre;
+  const unaHoja = [0.9, 0.7, 0.5, 0.3].find(a => { const r = probar(a, 20); return r.hojas === 1 && cabe(r); });
+  const { fin } = unaHoja !== undefined ? dibujar(doc, unaHoja, 20) : dibujar(doc, 0.9, cabe(probar(0.9, 20)) ? 20 : BAJO_LINEA + sobre);
+
+  const fy = fin + sobre;
   doc.setDrawColor(55, 65, 81); doc.setLineWidth(0.3);
   const c1 = W * 0.28, c2 = W * 0.72;
+  dibujarFirma(doc, enc.firmas?.imagen, c2, fy);
   doc.line(c1 - 32, fy, c1 + 32, fy); doc.line(c2 - 32, fy, c2 + 32, fy);
   doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(17, 24, 39);
   doc.text('Representante legal', c1, fy + 4, { align: 'center' });
   doc.text('Contador', c2, fy + 4, { align: 'center' });
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(75, 85, 99);
-  if (e.repNombre) doc.text(e.repNombre, c1, fy + 8, { align: 'center' });
-  if (e.repRut) doc.text(`RUT ${e.repRut}`, c1, fy + (e.repNombre ? 12 : 8), { align: 'center' });
+  lineasFirma(enc.firmas?.representante).forEach((t, i) => doc.text(t, c1, fy + 8 + 4 * i, { align: 'center' }));
+  lineasFirma(enc.firmas?.contador).forEach((t, i) => doc.text(t, c2, fy + 8 + 4 * i, { align: 'center' }));
 
   const n = doc.getNumberOfPages();
   for (let i = 1; i <= n; i++) {

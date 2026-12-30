@@ -559,6 +559,17 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.98.0 — 30/12/2026
+
+**Firma del contador en el balance IFRS, el estado de resultados acumulado y las determinaciones de renta**
+
+- Balance IFRS y estado de resultados acumulado: nombre y RUT de quienes firman (se pregunta lo que falte) y "Firmar este documento con mi firma", siempre desmarcado al abrir.
+- Renta anual y Gest_Rta: botón "PDF y firma" (antes solo se exportaban a Excel). RLI e impuesto, capital propio y registros empresariales (14 A y 14 D N° 3); base imponible, capital propio simplificado y propietarios (14 D N° 8). Cada documento se autoriza por separado; en Gest_Rta avisa si el año sigue en borrador.
+- La firma sale más grande, en proporción a la línea del contador, y la cruza un poco como al firmar a mano.
+- Las firmas quedan siempre en la misma hoja que los totales.
+
+---
+
 ## 1.97.0 — 30/12/2026
 
 **Mi firma: el balance de 8 columnas sale firmado por el contador desde el sistema**

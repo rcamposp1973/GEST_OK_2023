@@ -76,6 +76,7 @@ export interface Study {
   subscriptionStatus?: StudySubscriptionStatus; // Vigente, Solo_Lectura (Gracia), Suspendido_Pago (Bloqueado)
   paymentNotes?: string;
   nextBillingDate?: string;
+  primerAnioContable?: number; // 2023 o 2024: años de solo registro (sin procesos). Sin dato: 2025
   maxCompanies?: number; // Cantidad límite de empresas permitidas
   maxUsers?: number; // Cantidad límite de usuarios permitidos
   modules?: StudyModulePermissions; // Matriz de accesos y módulos contratados

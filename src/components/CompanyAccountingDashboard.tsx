@@ -110,6 +110,7 @@ import ResumenPorRutModal from './ResumenPorRutModal';
 import { filasComprobantes, lineasParaCopiar, mismaFechaEnMes } from '../utils/comprobantesExcel';
 import { useProcess } from '../context/ProcessContext';
 import { validateVoucherLine, isCustomAnalysisRequired, sanitizeVoucherLine, sanitizeVoucherLines } from '../utils/voucherValidation';
+import { aniosDisponibles, esAnioRegistro, periodosDelEstudio, primerAnioDe, procesoBloqueado } from '../utils/aniosRegistro';
 import { getLatestOpenPeriod, getCurrentPeriodStr, checkIsPeriodClosed as checkIsPeriodClosedUtil, getNextOpenPeriodAndDate } from '../utils/periodUtils';
 import { pdfBoletaTerceros } from '../utils/btePdf';
 import { conceptoDeBoleta, idBoletaHonorarios } from '../utils/boletaHonorariosPdf';
@@ -225,9 +226,14 @@ class PreguntaCuenta extends Error {
 
 const TIPOS_DTE_CON_XML = new Set(['33', '34', '43', '46', '52', '56', '61', '110', '111', '112']);
 
-const PestanaViva: React.FC<{ visible: boolean; children?: React.ReactNode }> = ({ visible, children }) => (
+/** true: el módulo activo es un proceso y el período elegido es un año de registro (2023 o 2024). Se oculta sin perder lo que tenía abierto. */
+const ModuloBloqueado = React.createContext(false);
+const PestanaViva: React.FC<{ visible: boolean; children?: React.ReactNode }> = ({ visible: activa, children }) => {
+  const visible = !React.useContext(ModuloBloqueado) && activa;
+  return (
   <div style={{ display: visible ? 'contents' : 'none' }} aria-hidden={!visible}>{children}</div>
 );
+};
 
 export default function CompanyAccountingDashboard({ 
   studyId, 
@@ -258,6 +264,8 @@ export default function CompanyAccountingDashboard({
   const { withProcess } = useProcess();
   type RibbonGroup = 'FINANZAS' | 'OPERACIONES' | 'TESORERIA' | 'PERSONAL' | 'IMPORTACIONES' | 'IMPUESTOS' | 'INDICADORES' | 'CONFIGURACIONES' | 'FAVORITOS';
   const [activeRibbonGroup, setActiveRibbonGroup] = useState<RibbonGroup>('FINANZAS');
+  const [primerAnio, setPrimerAnio] = useState(2025);
+  const primerAnioRef = useRef(2025);
   const [studyModulesCompany, setStudyModulesCompany] = useState<Record<string, boolean | undefined>>({});
   const [studyGestRtaLicencia, setStudyGestRtaLicencia] = useState<LicenciaGestRta | null>(null);
   const comprasActivo = !!company.comprasHabilitado && studyModulesCompany.compras === true;
@@ -1228,7 +1236,10 @@ export default function CompanyAccountingDashboard({
         getDocs(collection(companyRef, 'inventoryMovements'))
       ]);
 
-      const loadedFys = fySnap.docs.map(d => ({ ...d.data(), id: d.id } as FiscalPeriodYear));
+      let desde = 2025;
+      try { desde = primerAnioDe((await getDoc(doc(db, 'studies', studyId))).data()?.primerAnioContable); } catch { /* sin lectura del estudio: solo desde 2025 */ }
+      primerAnioRef.current = desde; setPrimerAnio(desde);
+      const loadedFys = periodosDelEstudio(fySnap.docs.map(d => ({ ...d.data(), id: d.id } as FiscalPeriodYear)), desde);
       setFiscalYears(loadedFys);
       if (!periodoInicialAplicado.current) {
         periodoInicialAplicado.current = true;
@@ -1378,7 +1389,7 @@ export default function CompanyAccountingDashboard({
     }, (err) => console.warn("Realtime listener error rcv:", err));
 
     const unsubFiscal = onSnapshot(collection(companyRef, 'fiscalPeriods'), (fySnap) => {
-      setFiscalYears(fySnap.docs.map(d => ({ ...d.data(), id: d.id } as FiscalPeriodYear)));
+      setFiscalYears(periodosDelEstudio(fySnap.docs.map(d => ({ ...d.data(), id: d.id } as FiscalPeriodYear)), primerAnioRef.current));
     }, (err) => console.warn("Realtime listener error fiscal:", err));
 
     // Liquidaciones, trabajadores y parámetros RCV también en línea (los usan Renta anual / Gest_Rta y otros informes)
@@ -5990,13 +6001,13 @@ export default function CompanyAccountingDashboard({
 
   // Fiscal Period Initialization or Toggle Month
   const handleEnsureFiscalYear = async (year: number) => {
-    if (currentUserRole === UserRole.OBSERVER) return;
+    if (currentUserRole === UserRole.OBSERVER || year < primerAnio) return;
     const fyId = String(year);
     const existing = fiscalYears.find(f => f.id === fyId || Number(f.year) === year);
     if (!existing) {
       const defaultMonths: { [m: number]: 'Abierto' | 'Cerrado' } = {};
       for (let i = 1; i <= 12; i++) {
-        defaultMonths[i] = i === 1 ? 'Abierto' : 'Cerrado';
+        defaultMonths[i] = i === 1 && !esAnioRegistro(year) ? 'Abierto' : 'Cerrado';
       }
       const newFy: FiscalPeriodYear = {
         id: fyId,
@@ -6019,7 +6030,7 @@ export default function CompanyAccountingDashboard({
     if (!fy) {
       const defaultMonths: { [m: number]: 'Abierto' | 'Cerrado' } = {};
       for (let i = 1; i <= 12; i++) {
-        defaultMonths[i] = i === 1 ? 'Abierto' : 'Cerrado';
+        defaultMonths[i] = i === 1 && !esAnioRegistro(year) ? 'Abierto' : 'Cerrado';
       }
       fy = {
         id: fyId,
@@ -6128,7 +6139,11 @@ export default function CompanyAccountingDashboard({
     colCreditSearch
   ]);
 
+  const moduloDePestana = (id: string) => openTabs.find(t => t.moduleId === id)?.title || 'Este módulo';
+  const bloqueado = procesoBloqueado(activeTab, selectedRcvPeriod);
+
   return (
+    <ModuloBloqueado.Provider value={bloqueado}>
     <div 
       style={{ top: '0px' }}
       className={`fixed inset-0 z-40 bg-slate-950 text-slate-100 flex flex-col w-screen overflow-hidden select-none animate-in fade-in duration-150 ${isZenMode ? 'modo-presentacion' : ''}`}
@@ -6149,11 +6164,13 @@ export default function CompanyAccountingDashboard({
         selectedYear={selectedYear}
         onChangeYear={(yr) => {
           setSelectedYear(yr);
+          setSelectedRcvPeriod(p => `${yr}-${p.slice(5, 7) || '01'}`); // el período de trabajo es el que se ve en pantalla
           handleEnsureFiscalYear(yr);
         }}
         selectedPeriod={selectedRcvPeriod}
         onChangePeriod={(p) => { setSelectedRcvPeriod(p); setSelectedYear(parseInt(p.slice(0, 4), 10)); }}
         fiscalYears={fiscalYears}
+        anios={aniosDisponibles(primerAnio)}
         checkIsPeriodClosed={checkIsPeriodClosed}
         onOpenExcelImport={() => setShowExcelImportModal(true)}
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
@@ -6359,6 +6376,18 @@ export default function CompanyAccountingDashboard({
         </div>
       )}
 
+
+      {bloqueado && (
+        <div data-anio-registro className="bg-white border border-slate-200 rounded-xl p-6 max-w-2xl text-sm text-slate-700 space-y-3">
+          <h2 className="text-base font-semibold text-slate-900">{moduloDePestana(activeTab)} no opera en {selectedRcvPeriod.slice(0, 4)}</h2>
+          <p>{selectedRcvPeriod.slice(0, 4)} es un año de registro: se digitan o importan comprobantes y se trabajan auxiliares, cobros, pagos, conciliaciones y cierres. Los procesos operan desde 2025.</p>
+          <p>Para usar este módulo, elige arriba un período de 2025 en adelante.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setActiveTab('vouchers')} className="px-3 py-1.5 bg-slate-900 text-white font-semibold rounded-lg">Ir a Comprobantes</button>
+            <button type="button" onClick={() => setActiveTab('cargaMasiva')} className="px-3 py-1.5 border border-slate-300 rounded-lg hover:bg-slate-50">Importar comprobantes</button>
+          </div>
+        </div>
+      )}
 
       {/* TAB 1: PLAN DE CUENTAS (GRILLA DINÁMICA EXCEL) */}
       {pestanaViva('accounts') && <PestanaViva visible={activeTab === 'accounts'}>{(
@@ -6914,6 +6943,7 @@ export default function CompanyAccountingDashboard({
           rcvDocuments={rcvDocuments}
           onToggleMonthStatus={handleToggleMonthStatus}
           onEnsureFiscalYear={handleEnsureFiscalYear}
+          primerAnio={primerAnio}
         />
       )}</PestanaViva>}
 
@@ -8351,9 +8381,7 @@ export default function CompanyAccountingDashboard({
                 className="border border-slate-300 h-8 rounded-lg text-xs px-2.5 font-medium bg-white focus:ring-2 focus:ring-indigo-500"
               >
                 <option value="Todos">Todos los Años</option>
-                <option value="2027">2027</option>
-                <option value="2026">2026</option>
-                <option value="2025">2025</option>
+                {aniosDisponibles(primerAnio).map(y => <option key={y} value={String(y)}>{y}</option>)}
               </select>
 
               <select
@@ -11108,5 +11136,6 @@ export default function CompanyAccountingDashboard({
         onClose={() => setShowCalculator(false)}
       />
     </div>
+    </ModuloBloqueado.Provider>
   );
 }

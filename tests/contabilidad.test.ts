@@ -1,3 +1,6 @@
+import * as AR from '../src/utils/aniosRegistro';
+import * as PU from '../src/utils/periodUtils';
+import { ORIGEN_CIERRE as ORIGEN_CIERRE_T, ORIGEN_APERTURA as ORIGEN_APERTURA_T } from '../src/utils/cierreAnio';
 import * as AP from '../src/utils/gestRta/apertura';
 import * as C from '../src/utils/compras';
 import * as V from '../src/utils/ventas';
@@ -2474,6 +2477,21 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     const c = (x: any) => ({ id: 'c', studyId: 's', rut: '76.111.111-6', ...x }) as any;
     ok('Firmantes: el representante sale de la ficha y nunca es el RUT de la empresa', F.lineasFirma(F.leerRepresentante(c({ legalRepName: 'Ana Soto', legalRepRut: '111111111' }))).join('|') === 'ANA SOTO|RUT: 11.111.111-1' && F.leerRepresentante(c({ legalRepRut: '761111116' })).rut === '' && F.leerRepresentante(c({ legalRepRut: '761111116', dteConfig: { nombreRepresentante: 'Ana', rutRepresentante: '11.111.111-1' } })).rut === '11.111.111-1');
     ok('Firmantes: un correo no es un nombre; lo que falta se pregunta y un RUT malo se avisa', F.lineasFirma({ nombre: 'a@b.cl', rut: '' }).length === 0 && F.revisarFirmantes({ nombre: '', rut: '' }, { nombre: 'a@b.cl', rut: '11.111.111-2' }).faltan.length === 3 && F.revisarFirmantes({ nombre: 'A', rut: '11.111.111-1' }, { nombre: 'B', rut: '11.111.111-2' }).malos.length === 1);
+  }
+  { // Años de registro (2023 y 2024): solo estudios habilitados, sin procesos
+    const m = (e: number) => Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, i + 1 <= e ? 'Abierto' : 'Cerrado'])) as any;
+    const todos = [{ id: '2023', year: 2023, months: m(2) }, { id: '2026', year: 2026, months: m(12) }] as any[];
+    const con = AR.periodosDelEstudio(todos, 2023), sin = AR.periodosDelEstudio(todos, undefined as any);
+    ok('Años de registro: estudio habilitado registra en un mes abierto de 2023 y no en uno cerrado', !PU.checkIsPeriodClosed('2023-02', con).isClosed && PU.checkIsPeriodClosed('2023-03', con).isClosed);
+    ok('Años de registro: estudio sin habilitar no ve 2023 aunque el año exista', sin.length === 1 && PU.checkIsPeriodClosed('2023-02', sin).isClosed && !PU.checkIsPeriodClosed('2026-05', sin).isClosed);
+    ok('Años de registro: 2024 sin crear y 2022 siguen bloqueados', PU.checkIsPeriodClosed('2024-01', con).isClosed && PU.checkIsPeriodClosed('2022-01', [{ id: '2022', year: 2022, months: m(12) }] as any).isClosed);
+    ok('Años de registro: el primer año queda entre 2023 y 2025', AR.primerAnioDe(undefined) === 2025 && AR.primerAnioDe('2023') === 2023 && AR.primerAnioDe(2010) === 2023 && AR.primerAnioDe(2030) === 2025);
+    ok('Años de registro: años para elegir', AR.aniosDisponibles(2023).join() === '2027,2026,2025,2024,2023' && AR.aniosDisponibles(2025).join() === '2027,2026,2025');
+    const r = (origin?: string, date = '2023-05-10', enl: any[] = []) => AR.motivoNoRegistrable({ date, period: date.slice(0, 7), origin }, enl);
+    ok('Años de registro: se aceptan digitados, importados, banco, compensación, cierre y apertura', [undefined, '', 'MANUAL', 'BANCO', 'COMPENSACION', ORIGEN_CIERRE_T, ORIGEN_APERTURA_T].every(o => r(o) === null));
+    ok('Años de registro: se rechazan los procesos', ['REMUNERACIONES', 'PAGO_REMUNERACIONES', 'PERSONAL', 'ACTIVO_FIJO', 'F29', 'CENTRALIZACION_COMPRAS', 'VENTAS', 'COMPRAS', 'KARDEX', 'RENDICION_GASTOS', 'RENTA'].every(o => !!r(o)));
+    ok('Años de registro: contabilizar el RCV se rechaza en 2024 y sigue igual desde 2025', !!r(undefined, '2024-05-10', [{ coleccion: 'rcvDocuments' }]) && r(undefined, '2025-05-10', [{ coleccion: 'rcvDocuments' }]) === null && r('REMUNERACIONES', '2025-01-31') === null);
+    ok('Años de registro: los módulos de proceso se cierran solo en 2023 y 2024', AR.procesoBloqueado('liquidaciones', '2023-01') && !AR.procesoBloqueado('liquidaciones', '2025-01') && !['vouchers', 'cierreAnio', 'cobranza', 'nominasPago', 'analisisAuxiliares', 'conciliacionBancaria', 'cargaMasiva'].some(x => AR.procesoBloqueado(x, '2023-01')));
   }
   ok('Fechas chilenas: AAAA-MM-DD se muestra dd/mm/aaaa', fechasAChile('Desde 2026-01-01 hasta 2026-01-31') === 'Desde 01/01/2026 hasta 31/01/2026');
   ok('Fechas chilenas: con hora y sin tocar códigos ni periodos', fechasAChile('2026-12-05T16:20:00.000Z') === '05/12/2026 16:20' && fechasAChile('Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01') === 'Periodo 2026-01 · cuenta 1104-01-15 · folio 12026-01-01' && fechasAChile('2026-13-40') === '2026-13-40');

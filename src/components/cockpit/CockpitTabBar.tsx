@@ -35,6 +35,7 @@ interface CockpitTabBarProps {
   selectedPeriod: string;
   onChangePeriod: (period: string) => void;
   fiscalYears: FiscalPeriodYear[];
+  anios?: number[];
   checkIsPeriodClosed: (period: string) => { isClosed: boolean };
   // Acciones globales
   onOpenExcelImport: () => void;
@@ -67,6 +68,7 @@ export const CockpitTabBar: React.FC<CockpitTabBarProps> = ({
   selectedPeriod,
   onChangePeriod,
   fiscalYears,
+  anios = [2027, 2026, 2025],
   checkIsPeriodClosed,
   onOpenExcelImport,
   onOpenCommandPalette,
@@ -251,7 +253,7 @@ export const CockpitTabBar: React.FC<CockpitTabBarProps> = ({
                 onChange={e => onChangeYear(parseInt(e.target.value, 10))}
                 className="bg-transparent text-slate-900 font-bold font-mono focus:outline-none cursor-pointer text-xs"
               >
-                {[2027, 2026, 2025].map(y => (
+                {anios.map(y => (
                   <option key={y} value={y} className="bg-white text-slate-900">{y}</option>
                 ))}
               </select>

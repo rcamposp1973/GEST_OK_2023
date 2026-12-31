@@ -13,6 +13,7 @@ import {
   Clock
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
+import { aniosDisponibles, esAnioRegistro } from '../utils/aniosRegistro';
 
 interface PeriodsGridProps {
   selectedYear: number;
@@ -20,6 +21,8 @@ interface PeriodsGridProps {
   fiscalYears: FiscalYear[];
   vouchers: AccountingVoucher[];
   rcvDocuments: RCVDocument[];
+  /** Primer año contable del estudio (2025 si no está habilitado para años anteriores) */
+  primerAnio?: number;
   onToggleMonthStatus: (year: number, monthNum: number, currentStatus: 'Abierto' | 'Cerrado') => Promise<void>;
   onEnsureFiscalYear: (year: number) => Promise<void>;
 }
@@ -29,8 +32,6 @@ const MONTH_NAMES = [
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
 ];
 
-const AVAILABLE_YEARS = [2027, 2026, 2025];
-
 export default function PeriodsGrid({
   selectedYear,
   setSelectedYear,
@@ -38,8 +39,10 @@ export default function PeriodsGrid({
   vouchers,
   rcvDocuments,
   onToggleMonthStatus,
-  onEnsureFiscalYear
+  onEnsureFiscalYear,
+  primerAnio = 2025
 }: PeriodsGridProps) {
+  const AVAILABLE_YEARS = aniosDisponibles(primerAnio);
   const [globalSearch, setGlobalSearch] = useState('');
   const [columnFilters, setColumnFilters] = useState({
     year: 'ALL',
@@ -55,10 +58,10 @@ export default function PeriodsGrid({
 
   // Si no existe el registro del año fiscal seleccionado, crearlo automáticamente con todos los meses cerrados
   React.useEffect(() => {
-    if (!currentFy && selectedYear >= 2025) {
+    if (!currentFy && selectedYear >= primerAnio) {
       onEnsureFiscalYear(selectedYear);
     }
-  }, [selectedYear, currentFy, onEnsureFiscalYear]);
+  }, [selectedYear, currentFy, onEnsureFiscalYear, primerAnio]);
 
   // Resetear filtro de año al cambiar de año fiscal activo
   React.useEffect(() => {
@@ -198,6 +201,12 @@ export default function PeriodsGrid({
           </button>
         </div>
       </div>
+
+      {esAnioRegistro(selectedYear) && (
+        <p className="text-xs text-indigo-950 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2">
+          <strong>{selectedYear} es un año de registro.</strong> Se digitan o importan comprobantes y se trabajan auxiliares, cobros, pagos, conciliaciones y cierres. Sueldos, RCV, F29, activo fijo, corrección monetaria y renta operan desde 2025. <strong>Cuidado con la apertura:</strong> si la empresa ya tiene una apertura digitada o importada en un año posterior, anúlala y genera la apertura desde Cierre año; con las dos, los saldos se duplican.
+        </p>
+      )}
 
       {/* GRILLA ESTILO EXCEL */}
       <div className="bg-white rounded-xl border border-slate-300 shadow-sm overflow-hidden">

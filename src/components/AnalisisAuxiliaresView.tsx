@@ -279,7 +279,8 @@ export default function AnalisisAuxiliaresView({
   // Filtro de Fechas
   const [dateFilterMode, setDateFilterMode] = useState<'corte' | 'rango'>('corte');
   const [cutoffDate, setCutoffDate] = useState<string>(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }));
-  const [startDate, setStartDate] = useState<string>('2025-01-01');
+  // Parte en 2025, o antes si la empresa lleva años de registro (2023 o 2024)
+  const [startDate, setStartDate] = useState<string>(() => vouchers.reduce((m, v) => (v.date && v.date >= '2023-01-01' && v.date < m ? `${v.date.slice(0, 4)}-01-01` : m), '2025-01-01'));
   const [endDate, setEndDate] = useState<string>(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }));
 
   // Acordeones desplegados

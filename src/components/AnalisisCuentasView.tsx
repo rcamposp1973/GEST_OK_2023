@@ -1787,7 +1787,7 @@ export default function AnalisisCuentasView({
           {/* Meses de la cuenta: cada mes queda compuesto cuando se revisan sus partidas abiertas */}
           <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
             <select value={anioAnalisis} onChange={e => setAnioAnalisis(Number(e.target.value))} className="bg-slate-50 border border-slate-300 rounded px-1.5 py-0.5 text-[11px] font-bold" aria-label="Año del análisis">
-              {[0, 1, 2, 3].map(k => new Date().getFullYear() - k).map(a => <option key={a} value={a}>{a}</option>)}
+              {Array.from({ length: Math.max(4, new Date().getFullYear() - 2022) }, (_, k) => new Date().getFullYear() - k).map(a => <option key={a} value={a}>{a}</option>)}
             </select>
             {mesesCuenta.map(m => {
               const activo = fechaCorte === finDeMes(m.periodo);

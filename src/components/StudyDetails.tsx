@@ -1,3 +1,4 @@
+import { primerAnioDe } from '../utils/aniosRegistro';
 import { formatearRut } from '../utils/rutFormato';
 import GestRtaLicenciaPanel from './GestRtaLicenciaPanel';
 import type { LicenciaGestRta } from '../utils/gestRta/licencia';
@@ -153,6 +154,7 @@ export default function StudyDetails({ study: initialStudy, onBack, onCompanyCha
         gestRtaLicencia: studyModules.gestRta ? gestRtaLicencia : null,
         maxCompanies: Math.max(1, Number(dataToSave.maxCompanies) || 10),
         maxUsers: Math.max(1, Number(dataToSave.maxUsers) || 5),
+        primerAnioContable: primerAnioDe(dataToSave.primerAnioContable),
         estado: dataToSave.estado || 'Vigente'
       });
       setIsEditingStudy(false);
@@ -541,6 +543,16 @@ export default function StudyDetails({ study: initialStudy, onBack, onCompanyCha
               />
             </div>
             <div>
+              <label className="block font-semibold text-slate-700 mb-1" htmlFor="primer-anio">Primer año contable</label>
+              <select id="primer-anio" value={primerAnioDe(studyForm.primerAnioContable)} onChange={e => setStudyForm({...studyForm, primerAnioContable: Number(e.target.value)})}
+                className="p-2 border border-slate-300 rounded-lg w-full bg-white font-bold text-slate-900">
+                <option value={2025}>2025 (normal)</option>
+                <option value={2024}>2024, solo registro</option>
+                <option value={2023}>2023, solo registro</option>
+              </select>
+              <p className="mt-1 text-slate-500">2023 y 2024: comprobantes, auxiliares, cobros, pagos, conciliaciones y cierres. Sin sueldos ni otros procesos.</p>
+            </div>
+            <div>
               <label className="block font-semibold text-slate-700 mb-1">Estado de Vigencia del Estudio</label>
               <select
                 value={studyForm.estado || 'Vigente'}
@@ -575,6 +587,10 @@ export default function StudyDetails({ study: initialStudy, onBack, onCompanyCha
             <div>
               <p className="text-slate-500 font-semibold">Email Contacto:</p>
               <p className="text-slate-900">{study.email || 'No informado'}</p>
+            </div>
+            <div>
+              <p className="text-slate-500 font-semibold">Primer año contable:</p>
+              <p className="font-bold text-indigo-700">{primerAnioDe(study.primerAnioContable)}{primerAnioDe(study.primerAnioContable) < 2025 ? ' (solo registro hasta 2024)' : ''}</p>
             </div>
             <div>
               <p className="text-slate-500 font-semibold">Cupo Empresas:</p>

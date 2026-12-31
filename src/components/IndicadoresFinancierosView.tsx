@@ -596,7 +596,7 @@ export default function IndicadoresFinancierosView({
               onChange={(e) => setSelectedYear(parseInt(e.target.value))}
               className="bg-white border border-slate-300 rounded-md font-bold px-2 py-0.5 text-xs text-slate-800 focus:ring-2 focus:ring-indigo-500 font-mono"
             >
-              {[2027, 2026, 2025, 2024].map(y => (
+              {[2027, 2026, 2025, 2024, 2023].map(y => (
                 <option key={y} value={y}>{y}</option>
               ))}
             </select>

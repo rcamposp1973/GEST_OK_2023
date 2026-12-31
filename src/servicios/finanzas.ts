@@ -12,6 +12,7 @@ import type { ChartOfAccount, FiscalPeriodYear, Voucher } from '../types';
 import { getNextVoucherNumber, reserveVoucherNumberBatch } from '../utils/voucherCounter';
 import { validarComprobante } from '../utils/capaContable';
 import { checkIsPeriodClosed } from '../utils/periodUtils';
+import { esAnioRegistro, motivoNoRegistrable, periodosDelEstudio } from '../utils/aniosRegistro';
 import { logAuditEvent } from '../utils/auditLogger';
 
 /** Auditoría única de todo lo que pasa por Finanzas (no bloquea: si el registro falla, el comprobante ya quedó). */
@@ -76,7 +77,12 @@ function leerPlan(companyRef: ReturnType<typeof doc>): Promise<ChartOfAccount[]>
 }
 async function leerReglas(companyRef: ReturnType<typeof doc>) {
   const [plan, periodos] = await Promise.all([leerPlan(companyRef), getDocs(collection(companyRef, 'fiscalPeriods'))]);
-  const fiscalYears = periodos.docs.map(d => ({ ...(d.data() as any), id: d.id } as FiscalPeriodYear));
+  let fiscalYears = periodos.docs.map(d => ({ ...(d.data() as any), id: d.id } as FiscalPeriodYear));
+  // 2023 y 2024: solo si el estudio está habilitado en este momento
+  if (fiscalYears.some(f => esAnioRegistro(f.id))) {
+    const estudio = companyRef.parent.parent ? (await getDoc(companyRef.parent.parent)).data() as any : null;
+    fiscalYears = periodosDelEstudio(fiscalYears, estudio?.primerAnioContable);
+  }
   const periodoCerrado = (p: string) => { const r = checkIsPeriodClosed(p, fiscalYears); return r.isClosed ? (r.errorMsg || `El período ${p} está cerrado.`) : null; };
   return { plan, periodoCerrado };
 }
@@ -126,6 +132,8 @@ export async function registrarAsientos(ctx: ContextoFinanzas, pedidos: PedidoAs
     const r = { errores: resultados[k] };
     const etiqueta = pedidos.length > 1 ? `Comprobante ${v.voucherNumber ? `N° ${v.voucherNumber}` : k + 1} (${String(v.gloss || '').slice(0, 40)}): ` : '';
     errores.push(...r.errores.map(e => etiqueta + e));
+    const proceso = motivoNoRegistrable(v, p.enlaces);
+    if (proceso) errores.push(etiqueta + proceso);
     // Lo que se reemplaza debe existir, no estar anulado y estar en un período abierto
     const reemplazados: { id: string; numero: number }[] = [];
     for (const id of p.reemplaza?.ids || []) {
@@ -192,6 +200,8 @@ export async function actualizarAsiento(ctx: ContextoFinanzas, id: string, cambi
   if (actual.status === 'Anulado') errores.unshift(`El comprobante N° ${actual.voucherNumber} está anulado y no se puede modificar.`);
   const m = periodoCerrado(actual.period || String(actual.date || '').slice(0, 7));
   if (m && !errores.includes(m)) errores.unshift(`El comprobante N° ${actual.voucherNumber} pertenece a un período cerrado: ${m}`);
+  const proceso = motivoNoRegistrable({ ...cambios, origin: cambios.origin || actual.origin });
+  if (proceso) errores.push(proceso);
   if (errores.length) throw new ErrorAsiento(errores);
   const ahora = new Date().toISOString();
   const lote = writeBatch(db);

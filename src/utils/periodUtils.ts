@@ -1,6 +1,8 @@
 import { FiscalPeriodYear } from '../types';
 
 export const MIN_SYSTEM_YEAR = 2025;
+/** 2023 y 2024 existen solo como años de registro, en los estudios habilitados (utils/aniosRegistro.ts) */
+export const ANIO_REGISTRO_MIN = 2023;
 export const MAX_SYSTEM_YEAR = 2027;
 export const SYSTEM_AVAILABLE_YEARS = [2027, 2026, 2025];
 
@@ -12,7 +14,7 @@ const MONTH_NAMES = [
 /**
  * Verifica si un período contable (ej: "2026-01" o fecha "2026-01-15") se encuentra cerrado.
  * Por regla del sistema:
- * - Cualquier período anterior a 2025 no existe y se considera cerrado/bloqueado.
+ * - Un período anterior a 2025 solo existe si la empresa tiene ese año creado y su estudio está habilitado (quien llama ya filtra los años).
  * - Todos los períodos de una empresa nacen CERRADOS por defecto.
  * - Solo un período cuyo estado sea explícitamente 'Abierto' se considera abierto.
  */
@@ -35,11 +37,11 @@ export function checkIsPeriodClosed(
   }
 
   // El sistema solo existe desde 2025 en adelante
-  if (yearNum < MIN_SYSTEM_YEAR) {
+  if (yearNum < ANIO_REGISTRO_MIN || (yearNum < MIN_SYSTEM_YEAR && !fiscalYears.some(f => Number(f.id || f.year) === yearNum))) {
     return {
       isClosed: true,
       periodStr: clean,
-      errorMsg: `Período No Permitido: El sistema contable opera únicamente desde el año comercial ${MIN_SYSTEM_YEAR} en adelante.`
+      errorMsg: `Período No Permitido: El sistema contable opera únicamente desde el año comercial ${MIN_SYSTEM_YEAR} en adelante.${yearNum >= ANIO_REGISTRO_MIN && yearNum < MIN_SYSTEM_YEAR ? ` Si tu estudio está habilitado para ${yearNum}, elige ese año en Períodos Contables y abre el mes.` : ''}`
     };
   }
 
@@ -67,7 +69,7 @@ export function getAllOpenPeriods(fiscalYears: FiscalPeriodYear[] = []): { perio
 
   for (const fy of fiscalYears) {
     const y = Number(fy.id || fy.year);
-    if (!y || y < MIN_SYSTEM_YEAR || !fy.months) continue;
+    if (!y || y < ANIO_REGISTRO_MIN || !fy.months) continue;
 
     for (let m = 1; m <= 12; m++) {
       if (fy.months[m] === 'Abierto') {

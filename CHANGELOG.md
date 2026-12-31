@@ -559,6 +559,18 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.100.0 — 31/12/2026
+
+**Años de registro 2023 y 2024, por estudio**
+
+- Nuevo dato en Súper Admin → ficha del estudio: "Primer año contable" (2025, 2024 o 2023). Sin cambiarlo, todo sigue desde 2025.
+- En 2023 y 2024 se digitan o importan comprobantes y se trabajan auxiliares, cobros, pagos, conciliaciones, compensaciones y cierre/apertura de año.
+- Los procesos no operan en esos años: sueldos, RCV, centralizaciones, F29, activo fijo, rendiciones, compras, ventas, inventario y renta. El módulo lo avisa y Finanzas rechaza el asiento.
+- Los años nuevos se crean con sus 12 meses cerrados; se abren en Períodos Contables.
+- Al cambiar el año arriba, el mes de trabajo cambia también a ese año (antes quedaba en el año anterior).
+
+---
+
 ## 1.99.1 — 30/12/2026
 
 **Cobranza y Nóminas: se ven las partidas sin documento**

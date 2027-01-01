@@ -1,4 +1,10 @@
-import type { Observacion, Trabajador, MesTrabajador } from './tipos';
+/**
+ * DJ 1887 según instrucciones AT 2027.
+ * C3 renta neta, C4 IUSC, C5 mayor retención, C8 no gravada, C33 exenta, C9 zonas extremas: actualizados.
+ * C19-C30 letra del período; C31 certificado; C37-C48 ingreso mensual sin actualizar (C3 + C9 del mes).
+ * Sueldo empresarial: la colación y la movilización van en C3, no en C8.
+ */
+import type { MesTrabajador, Observacion, Opciones1887, Trabajador } from './tipos';
 import { Factores, MESES, estaLista, montoMalo, normalizarRut, porRut, revisarFactores, rutValido } from './comun';
 import { versionDe } from './versiones';
 
@@ -7,19 +13,26 @@ export interface SinActualizar1887 extends Montos1887 { cotizacionesTrabajador: 
 export interface Fila1887 {
   rut: string; nombre: string; certificado: number;
   actualizado: Montos1887; sinActualizar: SinActualizar1887;
-  /** Renta neta más zona extrema de cada mes, sin actualizar */
   ingresoMensual: number[];
-  /** 12 letras; '' = sin renta ese mes */
   letras: string[];
 }
-export interface Resultado1887 { at: number; filas: Fila1887[]; totalActualizado: Montos1887; totalSinActualizar: SinActualizar1887; observaciones: Observacion[]; lista: boolean }
+export interface Resultado1887 {
+  at: number; filas: Fila1887[];
+  /** C13, C14, C15, C16, C35 y C17 */
+  totalActualizado: Montos1887;
+  /** C6, C7, C10, C34 y C11 */
+  totalSinActualizar: SinActualizar1887;
+  leyesSociales: number;          // C36
+  imponibleActualizada: number;   // C12
+  ingresoMensualTotal: number[];  // C49-C60
+  observaciones: Observacion[]; lista: boolean;
+}
 
 const A: (keyof Montos1887)[] = ['rentaNeta', 'impuestoUnico', 'mayorRetencion', 'noGravada', 'exenta', 'zonaExtrema'];
 const S: (keyof SinActualizar1887)[] = [...A, 'cotizacionesTrabajador', 'aportesEmpleador', 'imponible'];
 const cero = <K extends string>(ks: K[]) => Object.fromEntries(ks.map(k => [k, 0])) as Record<K, number>;
-const conMovimiento = (m: MesTrabajador) => S.some(k => Number(m[k]) > 0);
 
-export function calcular1887(trabajadores: Trabajador[], anio: number, factores: Factores): Resultado1887 {
+export function calcular1887(trabajadores: Trabajador[], anio: number, factores: Factores, opciones: Opciones1887 = {}): Resultado1887 {
   const version = versionDe(anio + 1);
   const obs: Observacion[] = [];
   const grupos = new Map<string, Trabajador[]>();
@@ -31,50 +44,85 @@ export function calcular1887(trabajadores: Trabajador[], anio: number, factores:
   });
   const usados: number[] = [];
   const filas: Fila1887[] = [];
+  let sinExenta = 0, sinZona = 0, sinJornada = 0, imponibleActualizada = 0;
   grupos.forEach((ts, rut) => {
-    const nombre = ts.find(t => t.nombre)?.nombre || '';
-    const quien = `${nombre || rut}`;
+    const nombre = ts.find(t => t.nombre)?.nombre || '', quien = nombre || rut;
     const act = cero(A), sin = cero(S);
     const ingresoMensual = new Array(12).fill(0), letras = new Array(12).fill('');
-    let faltaExenta = false, faltaZona = false;
-    // El último término registrado manda: un recontratado que sigue trabajando no lleva término
-    const termino = ts.some(t => !t.termino) ? undefined : ts.map(t => t.termino!).sort().pop();
-    ts.forEach(t => t.meses.forEach(m => {
-      if (!Number.isInteger(m.mes) || m.mes < 1 || m.mes > 12) { obs.push({ nivel: 'ERROR', codigo: 'MES', rut, mensaje: `${quien}: mes inválido (${m.mes}).` }); return; }
-      const malos = S.filter(k => !((k === 'exenta' || k === 'zonaExtrema') && m[k] === undefined) && montoMalo(m[k]));
-      if (malos.length) { obs.push({ nivel: 'ERROR', codigo: 'MONTO', rut, mes: m.mes, mensaje: `${quien}, ${MESES[m.mes - 1]}: monto negativo, con decimales o vacío (${malos.join(', ')}).` }); return; }
-      if (!conMovimiento(m)) return;
-      usados.push(m.mes);
-      if (m.exenta === undefined) faltaExenta = true;
-      if (m.zonaExtrema === undefined) faltaZona = true;
-      const f = Number(factores[m.mes - 1]) || 0;
-      A.forEach(k => { act[k] += (m[k] || 0) * f; });
-      S.forEach(k => { sin[k] += m[k] || 0; });
-      ingresoMensual[m.mes - 1] += m.rentaNeta + (m.zonaExtrema || 0);
+    const falta = { exenta: false, zona: false, jornada: false };
+    const mesOk = (m: number) => Number.isInteger(m) && m >= 1 && m <= 12;
+    const sumar = (m: number, x: Partial<SinActualizar1887>) => {
+      const f = Number(factores[m - 1]) || 0;
+      usados.push(m);
+      A.forEach(k => { act[k] += (x[k] || 0) * f; });
+      S.forEach(k => { sin[k] += x[k] || 0; });
+      imponibleActualizada += (x.imponible || 0) * f;
+      ingresoMensual[m - 1] += (x.rentaNeta || 0) + (x.zonaExtrema || 0);
+    };
+    let colacionSocio = 0;
+    ts.forEach(t => t.meses.forEach((m: MesTrabajador) => {
+      if (!mesOk(m.mes)) { obs.push({ nivel: 'ERROR', codigo: 'MES', rut, mensaje: `${quien}: mes inválido (${m.mes}).` }); return; }
+      const malos: string[] = S.filter(k => !((k === 'exenta' || k === 'zonaExtrema') && m[k] === undefined) && montoMalo(m[k]));
+      const cm = m.colacionMovilizacion ?? 0;
+      if (montoMalo(cm) || cm > m.noGravada) malos.push('colación y movilización');
+      if (malos.length) { obs.push({ nivel: 'ERROR', codigo: 'MONTO', rut, mes: m.mes, mensaje: `${quien}, ${MESES[m.mes - 1]}: monto negativo, con decimales o inconsistente (${malos.join(', ')}).` }); return; }
+      if (!S.some(k => Number(m[k]) > 0)) return;
+      if (m.exenta === undefined) falta.exenta = true;
+      if (m.zonaExtrema === undefined) falta.zona = true;
+      if (!m.jornada) falta.jornada = true;
+      const mueve = t.sueldoEmpresarial ? cm : 0;
+      colacionSocio += mueve;
+      sumar(m.mes, { ...m, rentaNeta: m.rentaNeta + mueve, noGravada: m.noGravada - mueve });
       const letra = t.agricola ? (m.jornada === 'PARCIAL' ? 'B' : 'A') : (m.jornada === 'PARCIAL' ? 'P' : 'C');
       const previa = letras[m.mes - 1];
       if (previa && previa !== letra) obs.push({ nivel: 'PENDIENTE', codigo: 'JORNADA', rut, mes: m.mes, mensaje: `${quien}, ${MESES[m.mes - 1]}: tiene dos jornadas distintas en el mes. Define cuál se informa.` });
       letras[m.mes - 1] = previa || letra;
       if (m.impuestoUnico > m.rentaNeta) obs.push({ nivel: 'ERROR', codigo: 'IMPUESTO', rut, mes: m.mes, mensaje: `${quien}, ${MESES[m.mes - 1]}: el impuesto único es mayor que la renta neta.` });
     }));
-    if (!sin.rentaNeta && !letras.some(Boolean)) return;
-    if (termino?.startsWith(`${anio}-`)) {
-      const mt = Number(termino.slice(5, 7));
-      if (version.marcaFiniquitadoF === undefined) obs.push({ nivel: 'PENDIENTE', codigo: 'LETRA_F', rut, mes: mt, mensaje: `${quien}: terminó en ${MESES[mt - 1]}. Falta confirmar en las instrucciones del AT ${anio + 1} si ese mes se marca con F.` });
-      else if (version.marcaFiniquitadoF) letras[mt - 1] = 'F';
-      const despues = ingresoMensual.findIndex((x, i) => i + 1 > mt && x > 0);
-      if (despues >= 0) obs.push({ nivel: 'AVISO', codigo: 'PAGO_POST_TERMINO', rut, mes: despues + 1, mensaje: `${quien}: tiene renta en ${MESES[despues]}, después de su término.` });
-    }
-    if (ts.some(t => t.finiquitoSinClasificar)) obs.push({ nivel: 'PENDIENTE', codigo: 'FINIQUITO', rut, mensaje: `${quien}: clasifica los montos del finiquito (renta, no gravado o no renta).` });
-    if (ts.some(t => t.sueldoEmpresarial) && sin.noGravada > 0) obs.push({ nivel: 'PENDIENTE', codigo: 'SUELDO_EMPRESARIAL', rut, mensaje: `${quien}: es socio o dueño y tiene montos no gravados. Revisa si corresponden a sueldo empresarial.` });
-    if (faltaExenta) obs.push({ nivel: 'PENDIENTE', codigo: 'EXENTA', rut, mensaje: `${quien}: falta indicar si tuvo rentas exentas.` });
-    if (faltaZona) obs.push({ nivel: 'PENDIENTE', codigo: 'ZONA_EXTREMA', rut, mensaje: `${quien}: falta indicar si tuvo rebaja por zona extrema.` });
+    ts.flatMap(t => t.terminos || []).forEach(x => {
+      if (!mesOk(x.mes)) { obs.push({ nivel: 'ERROR', codigo: 'MES', rut, mensaje: `${quien}: mes de término inválido (${x.mes}).` }); return; }
+      const mes = MESES[x.mes - 1];
+      if (x.finiquitado === undefined) { obs.push({ nivel: 'PENDIENTE', codigo: 'TERMINO', rut, mes: x.mes, mensaje: `${quien}: terminó en ${mes}. Indica si tiene finiquito firmado ante ministro de fe y pagado.` }); return; }
+      if (!x.finiquitado) { obs.push({ nivel: 'AVISO', codigo: 'SIN_FINIQUITO', rut, mes: x.mes, mensaje: `${quien}: terminó en ${mes} sin finiquito. No se marca con F.` }); return; }
+      if (x.noGravada === undefined || x.renta === undefined) { obs.push({ nivel: 'PENDIENTE', codigo: 'FINIQUITO', rut, mes: x.mes, mensaje: `${quien}: confirma los montos del finiquito de ${mes}.` }); return; }
+      if (montoMalo(x.noGravada) || montoMalo(x.renta)) { obs.push({ nivel: 'ERROR', codigo: 'MONTO', rut, mes: x.mes, mensaje: `${quien}: los montos del finiquito deben ser enteros y no negativos.` }); return; }
+      sumar(x.mes, { noGravada: x.noGravada, rentaNeta: x.renta });
+      letras[x.mes - 1] = 'F';
+      if (x.renta) obs.push({ nivel: 'AVISO', codigo: 'RENTA_FINIQUITO', rut, mes: x.mes, mensaje: `${quien}: el finiquito tiene renta afecta. Revisa que su impuesto único esté en la liquidación.` });
+    });
+    if (!letras.some(Boolean)) return;
+    if (colacionSocio) obs.push({ nivel: 'AVISO', codigo: 'SUELDO_EMPRESARIAL', rut, mensaje: `${quien}: tiene sueldo empresarial, por eso su colación y movilización van como renta neta. Revisa si se les retuvo impuesto único.` });
+    if (falta.exenta) sinExenta++;
+    if (falta.zona) sinZona++;
+    if (falta.jornada) sinJornada++;
     A.forEach(k => { act[k] = Math.round(act[k]); });
     filas.push({ rut, nombre, certificado: 0, actualizado: act, sinActualizar: sin, ingresoMensual, letras });
   });
+  const pend = (codigo: string, mensaje: string) => obs.push({ nivel: 'PENDIENTE', codigo, mensaje });
+  if (sinJornada) pend('SIN_JORNADA', `${sinJornada} trabajador(es) sin ficha o sin jornada: se muestran con C hasta que lo definas.`);
+  if (sinExenta) pend('EXENTA', `Falta indicar si hubo rentas exentas (${sinExenta} trabajador(es)).`);
+  if (sinZona) pend('ZONA_EXTREMA', `Falta indicar si hubo rebaja por zonas extremas (${sinZona} trabajador(es)).`);
+  if (filas.length && opciones.agricolas !== false && !trabajadores.some(t => t.agricola)) pend('AGRICOLAS', 'Falta indicar si hay trabajadores agrícolas.');
+  if (filas.length && opciones.accesorias !== false) pend('ACCESORIAS', `Falta indicar si entre enero y abril de ${anio + 1} se pagaron rentas accesorias del año ${anio} (bonos, gratificaciones).`);
+  if (filas.length && !opciones.factoresConfirmados) pend('FACTORES', 'Los factores de actualización todavía no son los oficiales del SII.');
   obs.unshift(...revisarFactores(factores, usados));
   filas.sort(porRut).forEach((f, i) => { f.certificado = i + 1; });
-  const totalActualizado = cero(A), totalSinActualizar = cero(S);
-  filas.forEach(f => { A.forEach(k => { totalActualizado[k] += f.actualizado[k]; }); S.forEach(k => { totalSinActualizar[k] += f.sinActualizar[k]; }); });
-  return { at: anio + 1, filas, totalActualizado, totalSinActualizar, observaciones: obs, lista: filas.length > 0 && version.instruccionesRevisadas && estaLista(obs) };
+  const totalActualizado = cero(A), totalSinActualizar = cero(S), ingresoMensualTotal = new Array(12).fill(0);
+  filas.forEach(f => {
+    A.forEach(k => { totalActualizado[k] += f.actualizado[k]; });
+    S.forEach(k => { totalSinActualizar[k] += f.sinActualizar[k]; });
+    f.ingresoMensual.forEach((x, i) => { ingresoMensualTotal[i] += x; });
+  });
+  return {
+    at: anio + 1, filas, totalActualizado, totalSinActualizar, ingresoMensualTotal, observaciones: obs,
+    leyesSociales: totalSinActualizar.cotizacionesTrabajador + totalSinActualizar.aportesEmpleador, imponibleActualizada: Math.round(imponibleActualizada),
+    lista: filas.length > 0 && version.instruccionesRevisadas && estaLista(obs),
+  };
 }
+
+/** Valores de la Sección B en el orden del formulario del año. */
+export const columnas1887 = (f: Fila1887, at: number): (string | number)[] => {
+  const v: Record<string, string | number> = { C0: f.certificado, C2: f.rut, C3: f.actualizado.rentaNeta, C4: f.actualizado.impuestoUnico, C5: f.actualizado.mayorRetencion, C8: f.actualizado.noGravada, C33: f.actualizado.exenta, C9: f.actualizado.zonaExtrema, C31: f.certificado };
+  f.letras.forEach((x, i) => { v[`C${19 + i}`] = x; v[`C${37 + i}`] = f.ingresoMensual[i]; });
+  return versionDe(at).columnas['1887'].map(c => v[c]);
+};

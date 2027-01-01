@@ -248,6 +248,8 @@ export interface Company {
   kpiConfig?: { pack: string; enabled: string[] };
   /** Factores de actualización (IPC) por año comercial, 12 valores ene..dic, revisados por el contador para las DDJJ. */
   factoresActualizacion?: Record<string, (number | null)[]>;
+  /** Respuestas del contador para las DDJJ, por año comercial. */
+  ddjjConfirmaciones?: Record<string, ConfirmacionesDdjj>;
   /** Vitrina de informes: informes e indicadores elegidos por el contador para esta empresa (los ve el observador). */
   vitrina?: { seleccion: string[]; actualizado?: string };
   diferenciasPareo?: Record<string, string>; // cuenta analizada -> cuenta donde se registra la diferencia al parear (ej: fondos mutuos -> ingresos financieros)
@@ -1368,6 +1370,14 @@ export interface InventoryMovement {
 export type ContractType = 'INDEFINIDO' | 'PLAZO_FIJO' | 'OBRA_FAENA' | 'PART_TIME';
 
 /** Un contrato dentro de la relación con el trabajador. Al recontratar se agrega uno nuevo: la antigüedad no se acumula. */
+/** Lo que el contador confirma para las DDJJ de renta. Sin respuesta = pendiente. */
+export interface ConfirmacionesDdjj {
+  sinExentas?: boolean; sinZonaExtrema?: boolean; sinAgricolas?: boolean; sinAccesorias?: boolean;
+  /** clave: RUT|fecha de término */
+  terminos?: Record<string, { finiquitado?: boolean; noGravada?: number; renta?: number }>;
+  sinIslaPascua?: boolean; restoHonorarios?: boolean;
+  tipoHonorario?: Record<string, 'DIRECTOR_10' | 'DIRECTOR_35'>;
+}
 export interface ContratoLaboral {
   id: string;
   tipo: ContractType;

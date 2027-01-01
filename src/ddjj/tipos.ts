@@ -12,29 +12,38 @@ export interface MesTrabajador {
   rentaNeta: number;                 // afecta a impuesto único, ya descontadas las cotizaciones
   impuestoUnico: number;
   mayorRetencion: number;
-  noGravada: number;
+  noGravada: number;                 // incluye colación y movilización
+  colacionMovilizacion?: number;     // la parte de noGravada que es colación y movilización
   exenta?: number;                   // undefined = no se sabe
   zonaExtrema?: number;              // undefined = no se sabe
   cotizacionesTrabajador: number;
   aportesEmpleador: number;
   imponible: number;
-  jornada: 'COMPLETA' | 'PARCIAL';
+  jornada?: 'COMPLETA' | 'PARCIAL';  // undefined = no se sabe
+}
+export interface Termino {
+  mes: number;
+  /** Finiquito aprobado ante ministro de fe y pagado (letra F). undefined = no se sabe */
+  finiquitado?: boolean;
+  /** Montos del finiquito, ya clasificados por el contador. undefined = sin clasificar */
+  noGravada?: number; renta?: number;
 }
 export interface Trabajador {
   rut: string; nombre: string;
   agricola?: boolean;
   /** Socio, accionista o empresario individual con sueldo empresarial */
   sueldoEmpresarial?: boolean;
-  /** AAAA-MM-DD del último término de contrato, si lo hubo */
-  termino?: string;
-  /** Hay un finiquito cuyos montos todavía no se clasifican (renta, no gravado o no renta) */
-  finiquitoSinClasificar?: boolean;
+  /** Términos de contrato del año */
+  terminos?: Termino[];
   meses: MesTrabajador[];            // puede traer más de una fila por mes (recontratación)
 }
 export interface PagoHonorario {
   rut: string; nombre: string; mes: number;
   bruto: number; retencion: number;
-  /** undefined = no se sabe si es honorario (art. 42 N° 2) o participación de director (art. 48) */
-  tipo?: 'HONORARIO' | 'DIRECTOR';
+  /** Honorario art. 42 N° 2, director art. 48 con tasa 10% o 35%, o servicio en Isla de Pascua. undefined = no se sabe */
+  tipo?: 'HONORARIO' | 'DIRECTOR_10' | 'DIRECTOR_35' | 'ISLA_PASCUA';
 }
 export interface Declarante { rut: string; razonSocial: string }
+/** Respuestas del contador sobre toda la declaración. undefined = sin responder */
+export interface Opciones1887 { accesorias?: boolean; agricolas?: boolean; factoresConfirmados?: boolean }
+export interface Opciones1879 { islaPascua?: boolean; factoresConfirmados?: boolean }

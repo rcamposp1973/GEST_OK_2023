@@ -559,6 +559,18 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.101.0 — 31/12/2026
+
+**DJ 1887 y 1879 según las instrucciones AT 2027 del SII**
+
+- Las pantallas de la 1887 y la 1879 del año comercial 2026 usan el motor nuevo, con los códigos del formulario 2027. Los años anteriores quedan como estaban.
+- 1887: letra F para finiquitados, montos del finiquito, colación y movilización del sueldo empresarial como renta neta, ingreso mensual sin actualizar, leyes sociales e imponible actualizada.
+- 1879: una línea por RUT, directores con tasa 10% y 35%, y total de honorarios sin actualizar.
+- El sistema muestra lo que falta confirmar y guarda las respuestas del contador por empresa y año.
+- Planilla de revisión con los códigos del formulario. El archivo para el SII sigue bloqueado.
+
+---
+
 ## 1.100.1 — 31/12/2026
 
 **DDJJ de renta: archivo antiguo bloqueado y motor nuevo**

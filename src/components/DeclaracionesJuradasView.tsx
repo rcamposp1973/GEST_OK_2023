@@ -9,6 +9,8 @@ import { Company, Employee, PayrollSlip, ChartOfAccount, RCVDocument, Voucher } 
 import CertificadosOficialesSiiModal from './CertificadosOficialesSiiModal';
 import CuadraturaRetencionesView from './CuadraturaRetencionesView';
 import { Dj1887Panel, Dj1879Panel, FactoresEditor, useFactores } from './DdjjRentaPaneles';
+import { Dj1887Motor, Dj1879Motor } from './DdjjMotorPaneles';
+import { VERSIONES } from '../ddjj';
 import { calcularDj1887, calcularDj1879 } from '../utils/ddjjRenta';
 
 interface DeclaracionesJuradasViewProps {
@@ -32,6 +34,9 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
 }) => {
   const [selectedYear, setSelectedYear] = useState<number>(new Date().getMonth() >= 9 ? new Date().getFullYear() : new Date().getFullYear() - 1); // Año Comercial (AT = año + 1)
   const fact = useFactores(company, selectedYear);
+  // Desde el AT 2027 se usa el motor nuevo; los años anteriores quedan con el cálculo que ya tenían
+  const conMotor = !!VERSIONES[selectedYear + 1];
+  const factoresConfirmados = fact.oficial || fact.guardados;
   const [activeDjTab, setActiveDjTab] = useState<'DJ_1887' | 'DJ_1879' | 'DJ_1847' | 'CUADRATURA'>('CUADRATURA');
 
   // Modal de Certificados Oficiales SII
@@ -140,13 +145,19 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
       {(activeDjTab === 'DJ_1887' || activeDjTab === 'DJ_1879') && (
         <FactoresEditor company={company} anio={selectedYear} factores={fact.factores} setFactores={fact.setFactores} propuesta={fact.propuesta} guardados={fact.guardados} oficial={fact.oficial} />
       )}
-      {activeDjTab === 'DJ_1887' && (
+      {activeDjTab === 'DJ_1887' && conMotor && (
+        <Dj1887Motor company={company} anio={selectedYear} slips={savedSlips} employees={employees} factores={fact.factores} factoresConfirmados={factoresConfirmados} />
+      )}
+      {activeDjTab === 'DJ_1887' && !conMotor && (
         <Dj1887Panel company={company} anio={selectedYear} slips={savedSlips} employees={employees} factores={fact.factores} />
       )}
       {/* ========================================================================= */}
       {/* CONTENIDO TAB DJ 1879 (HONORARIOS Y RETENCIONES) */}
       {/* ========================================================================= */}
-      {activeDjTab === 'DJ_1879' && (
+      {activeDjTab === 'DJ_1879' && conMotor && (
+        <Dj1879Motor company={company} anio={selectedYear} rcv={rcvDocuments} factores={fact.factores} factoresConfirmados={factoresConfirmados} />
+      )}
+      {activeDjTab === 'DJ_1879' && !conMotor && (
         <Dj1879Panel company={company} anio={selectedYear} rcv={rcvDocuments} factores={fact.factores} />
       )}
       {/* ========================================================================= */}

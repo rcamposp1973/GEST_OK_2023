@@ -559,6 +559,16 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.100.1 — 31/12/2026
+
+**DDJJ de renta: archivo antiguo bloqueado y motor nuevo**
+
+- DJ 1887: se bloquea la descarga del archivo para el SII, porque generaba un formato antiguo. Los montos siguen como borrador.
+- Base del motor de DDJJ (1887 y 1879), separado de Gest_OK y con una ficha por año tributario. Todavía no está conectado a las pantallas.
+- El motor no supone datos: lo que falta queda pendiente y, sin estructura oficial del SII, no entrega archivo.
+
+---
+
 ## 1.100.0 — 31/12/2026
 
 **Años de registro 2023 y 2024, por estudio**

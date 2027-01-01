@@ -8,7 +8,7 @@ import { ipcPuntosOficial } from '../utils/ipcOficial';
 import { ipcMensualOficial } from '../utils/chileanEconomicIndicators';
 import { factoresOficialesSii } from '../utils/factoresActualizacionSii';
 import {
-  Factores, factoresDesdeIpc, factoresCompletos, calcularDj1887, archivoDj1887, calcularDj1879, MESES_DJ,
+  Factores, factoresDesdeIpc, factoresCompletos, calcularDj1887, calcularDj1879, MESES_DJ,
 } from '../utils/ddjjRenta';
 
 const pesos = (n: number) => Math.round(n || 0).toLocaleString('es-CL');
@@ -92,19 +92,18 @@ function Avisos({ avisos }: { avisos: string[] }) {
 export function Dj1887Panel({ company, anio, slips, employees, factores }: { company: Company; anio: number; slips: PayrollSlip[]; employees: Employee[]; factores: Factores }) {
   const listo = factoresCompletos(factores);
   const r = useMemo(() => calcularDj1887(slips, employees, anio, factores), [slips, employees, anio, factores]);
-  const rutEmp = (company.rut || '').replace(/[^0-9kK]/g, '').slice(0, -1);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-slate-600">DJ 1887 · Año tributario {anio + 1} · {r.filas.length} trabajador(es). Montos actualizados al 31 de diciembre de {anio}.</p>
-        <button
-          disabled={!listo || r.filas.length === 0}
-          onClick={() => descargar(`${rutEmp}_1887_AT${anio + 1}.csv`, archivoDj1887(r.filas))}
-          title="Archivo para el Importador de datos del SII (Formato Simple). Los totales del cuadro resumen se ingresan en el formulario."
-          className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-40">
-          <Download className="w-3.5 h-3.5" /> Archivo para el importador del SII
+        <button disabled title="Falta confirmar la estructura oficial del SII"
+          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-100 text-slate-500 text-xs font-bold flex items-center gap-1.5 cursor-not-allowed">
+          <Download className="w-3.5 h-3.5" /> Archivo para el SII: bloqueado
         </button>
       </div>
+      <p className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-[11px] text-amber-900">
+        <strong>El archivo para el SII está bloqueado.</strong> El formato que se descargaba antes quedó antiguo. Se habilita cuando esté confirmada la estructura oficial del año. Estos montos sirven como borrador: falta marcar el mes de término y revisar finiquitos, rentas exentas y zonas extremas.
+      </p>
       <Avisos avisos={r.avisos} />
       <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
         <table className="w-full text-[11px] whitespace-nowrap">

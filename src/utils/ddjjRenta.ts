@@ -9,9 +9,8 @@
  *  - DJ 1887: solo liquidaciones aprobadas o centralizadas. Letra por mes con renta (tabla del SII): C no agrícola con
  *    jornada completa, P no agrícola con jornada parcial (A y B son para trabajadores agrícolas, que Gest_OK no registra).
  *    Mes sin renta = vacío.
- *  - Archivo DJ 1887 para el "Importador de datos" del SII, Formato Simple (AT2014 en adelante):
- *    RUT sin DV; DV; renta neta; IUSC; mayor retención; no gravada; exenta; zonas extremas; Ene..Dic; N° certificado.
- *    Separador ";", sin títulos, números sin puntos, meses vacíos cuando no hubo renta.
+ *  - Aquí no se genera archivo para el SII: el formato anterior quedó obsoleto. El archivo saldrá de src/ddjj cuando
+ *    esté confirmada la estructura oficial del año.
  */
 import { factorPorPuntos } from './ipcOficial';
 import type { Employee, PayrollSlip, RCVDocument } from '../types';
@@ -119,14 +118,6 @@ export function calcularDj1887(slips: PayrollSlip[], employees: Employee[], anio
   const sinEmp = filas.filter(f => !empPorRut.get(partirRut(f.rut).cuerpo)).length;
   if (sinEmp) avisos.push(`${sinEmp} trabajador(es) con liquidaciones no están en la ficha de trabajadores: revisa su jornada y fecha de término.`);
   return { filas, totales: tot, avisos };
-}
-
-/** Archivo para el Importador de datos del SII (Formato Simple F1887). Sin títulos; ";" como separador. */
-export function archivoDj1887(filas: Fila1887[]): string {
-  return filas.map(f => {
-    const { cuerpo, dv } = partirRut(f.rut);
-    return [cuerpo, dv, f.rentaNeta, f.iusc, f.mayorRetencion, f.noGravada, f.exenta, f.zonasExtremas, ...f.marcas, f.certificado].join(';');
-  }).join('\r\n') + '\r\n';
 }
 
 // ───────────────────────────── DJ 1879 ─────────────────────────────

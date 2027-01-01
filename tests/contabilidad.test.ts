@@ -1341,15 +1341,51 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
   const r = D.calcularDj1887([slip(10), slip(11), slip(12, { estado: 'BORRADOR' })] as any, [emp], 2026, f);
   ok('DDJJ 1887: borradores fuera', r.filas[0].sinActualizar.rentaNeta === 2000000 && r.avisos.some(a => a.includes('borrador')));
   ok('DDJJ 1887: renta actualizada con factor del mes', r.filas[0].rentaNeta === Math.round(1000000 * f[9]! + 1000000 * f[10]!));
-  ok('DDJJ 1887: letras C por mes con renta (no existe F en el SII)', r.filas[0].marcas[10] === 'C' && r.filas[0].marcas[9] === 'C' && r.filas[0].marcas[0] === '');
-  const linea = D.archivoDj1887(r.filas).trim().split(';');
-  ok('DDJJ 1887: archivo formato simple (21 campos, RUT sin DV)', linea.length === 21 && linea[0] === '12345678' && linea[1] === '5' && linea[20] === '1');
+  ok('DDJJ 1887: letras C por mes con renta', r.filas[0].marcas[10] === 'C' && r.filas[0].marcas[9] === 'C' && r.filas[0].marcas[0] === '');
   const rcv: any[] = [
     { tipoRegistro: 'Honorarios', period: '2026-03', rutEmisor: '9.876.543-3', razonSocialEmisor: 'ANA', montoNeto: 100000, montoIva: 15250 },
     { tipoRegistro: 'Honorarios', period: '2026-04', rutEmisor: '9.876.543-3', razonSocialEmisor: 'ANA', montoNeto: 100000, montoIva: 0 },
   ];
   const h = D.calcularDj1879(rcv, 2026, f);
   ok('DDJJ 1879: retención actualizada y mes marcado', h.filas.length === 1 && h.filas[0].retencionActualizada === Math.round(15250 * f[2]!) && h.filas[0].meses[2] && !h.filas[0].meses[3]);
+}
+
+// ── Motor de DDJJ (src/ddjj), con datos ficticios ──
+{
+  const M = await import('../src/ddjj');
+  const fs = await import('fs');
+  const fac = [1.04, 1.035, 1.03, 1.025, 1.02, 1.018, 1.015, 1.01, 1.008, 1.005, 1.002, 1];
+  const dv = (n: number) => '0123456789K'.split('').find(d => M.rutValido(`${n}-${d}`))!;
+  const mes = (m: number, x: any = {}) => ({ mes: m, rentaNeta: 1000000, impuestoUnico: 4000, mayorRetencion: 0, noGravada: 80000, exenta: 0, zonaExtrema: 0, cotizacionesTrabajador: 200000, aportesEmpleador: 50000, imponible: 1200000, jornada: 'COMPLETA' as const, ...x });
+  const tr = (n: number, meses: any[], x: any = {}) => ({ rut: `${n}-${dv(n)}`, nombre: `FICTICIO ${n}`, meses, ...x });
+  const cod = (r: any) => r.observaciones.map((o: any) => o.codigo);
+  ok('Motor DDJJ: dígito verificador', M.rutValido('12.345.678-5') && !M.rutValido('12.345.678-4') && M.rutValido('6-K') && !M.rutValido(''));
+  const r = M.calcular1887([tr(20000002, [mes(1), mes(12)]), tr(10000001, [mes(3, { jornada: 'PARCIAL', zonaExtrema: 50000 })])], 2026, fac);
+  ok('Motor 1887: actualiza cada mes, ordena por RUT y numera', r.filas[0].rut.startsWith('10000001') && r.filas[1].certificado === 2 && r.filas[1].actualizado.rentaNeta === 2040000 && r.filas[1].sinActualizar.rentaNeta === 2000000);
+  ok('Motor 1887: ingreso mensual = renta neta + zona extrema, sin actualizar; letras por jornada', r.filas[0].ingresoMensual[2] === 1050000 && r.filas[0].letras[2] === 'P' && r.filas[1].letras[0] === 'C' && r.filas[1].letras[1] === '');
+  ok('Motor 1887: totales = suma de las filas', r.totalActualizado.rentaNeta === 2040000 + 1030000 && r.totalSinActualizar.imponible === 3600000);
+  ok('Motor 1887: recontratado queda en una sola fila', M.calcular1887([tr(10000001, [mes(1)], { termino: '2026-01-31' }), tr(10000001, [mes(5)])], 2026, fac).filas.length === 1);
+  ok('Motor 1887: dato desconocido queda pendiente, no en cero', ['EXENTA', 'ZONA_EXTREMA'].every(c => cod(M.calcular1887([tr(1, [mes(1, { exenta: undefined, zonaExtrema: undefined })])], 2026, fac)).includes(c)));
+  ok('Motor 1887: término, finiquito y sueldo empresarial piden decisión', ['LETRA_F', 'FINIQUITO', 'SUELDO_EMPRESARIAL'].every(c => cod(M.calcular1887([tr(1, [mes(1)], { termino: '2026-01-31', finiquitoSinClasificar: true, sueldoEmpresarial: true })], 2026, fac)).includes(c)));
+  ok('Motor 1887: mes sin factor, RUT malo, decimales y negativos son error', cod(M.calcular1887([tr(1, [mes(1)])], 2026, [null, ...fac.slice(1)])).includes('FACTOR_FALTA') && cod(M.calcular1887([{ rut: '1-1', nombre: 'X', meses: [mes(1)] }], 2026, fac)).includes('RUT') && [1.5, -1, NaN].every(n => cod(M.calcular1887([tr(1, [mes(1, { rentaNeta: n })])], 2026, fac)).includes('MONTO')));
+  const pg = (n: number, m: number, bruto: number, retencion: number, tipo: any = 'HONORARIO') => ({ rut: `${n}-${dv(n)}`, nombre: `FICTICIO ${n}`, mes: m, bruto, retencion, tipo });
+  const h = M.calcular1879([pg(5, 1, 1000000, 152500), pg(5, 12, 1000000, 152500), pg(5, 2, 1000000, 100000, 'DIRECTOR'), pg(7, 3, 500000, 0)], 2026, fac);
+  ok('Motor 1879: suma por RUT, separa directores y deja fuera lo no retenido', h.filas.length === 2 && h.filas.find(f => f.tipo === 'HONORARIO')!.retencionActualizada === 311100 && h.totales.retencionSinActualizar === 405000 && cod(h).join() === 'SIN_RETENCION');
+  ok('Motor 1879: retención fuera de tasa se avisa y no se corrige; sin tipo queda pendiente', (() => { const x = M.calcular1879([{ ...pg(5, 12, 1000000, 145000), tipo: undefined }], 2026, fac); return cod(x).includes('TASA') && cod(x).includes('TIPO') && x.filas[0].retencionActualizada === 145000; })());
+  ok('Motor DDJJ: sin estructura oficial no hay archivo ni declaración lista', !!M.motivoSinArchivo(2027, '1887') && !!M.motivoSinArchivo(2027, '1879') && !r.lista && !h.lista);
+  ok('Motor DDJJ: un año no preparado se rechaza', (() => { try { M.calcular1887([], 2027, fac); return false; } catch { return true; } })());
+  ok('Motor DDJJ: es independiente del resto de Gest_OK', fs.readdirSync('src/ddjj').every(a => [...fs.readFileSync(`src/ddjj/${a}`, 'utf8').matchAll(/from '([^']+)'/g)].every(x => x[1].startsWith('./'))));
+  // Contraste: el motor y el cálculo actual deben dar lo mismo con los mismos datos
+  const D = await import('../src/utils/ddjjRenta');
+  let sem = 7; const az = (n: number) => { sem = (sem * 16807) % 2147483647; return sem % n; };
+  let iguales = true;
+  for (let c = 0; c < 300; c++) {
+    const ts = Array.from({ length: 1 + az(5) }, (_, i) => tr(10000000 + i * 97 + c, Array.from({ length: 1 + az(12) }, (_, k) => mes(k + 1, { rentaNeta: 1 + az(5000000), impuestoUnico: 0, noGravada: az(300000) }))));
+    const slips = ts.flatMap(t => t.meses.map(m => ({ employeeRut: t.rut, employeeName: t.nombre, year: 2026, month: m.mes, period: '', estado: 'APROBADA', rentaAfectaImpuesto: m.rentaNeta, impuestoUnicoSegundaCategoria: 0, totalHaberesNoImponibles: m.noGravada, totalDescuentosPrevisionales: m.cotizacionesTrabajador, totalAportesPatronales: m.aportesEmpleador, totalHaberesImponibles: m.imponible })));
+    const a = M.calcular1887(ts, 2026, fac), b = D.calcularDj1887(slips as any, [], 2026, fac);
+    if (a.totalActualizado.rentaNeta !== b.totales.rentaNeta || a.totalActualizado.noGravada !== b.totales.noGravada || a.totalSinActualizar.imponible !== b.totales.sinActualizar.imponible || a.filas.some((f, i) => f.actualizado.rentaNeta !== b.filas[i].rentaNeta)) iguales = false;
+  }
+  ok('Motor 1887: 300 casos al azar cuadran al peso con el cálculo actual', iguales);
 }
 
 // ── XML del software del cliente: ZIP y codificación ──

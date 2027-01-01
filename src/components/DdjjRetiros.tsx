@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import type { ChartOfAccount, Company, ConfirmacionesDdjj, Voucher } from '../types';
-import { calcular1948, columnas1948, rutValido, SALDOS_VACIOS, versionDe, type Saldos1948 } from '../ddjj';
-import { movimientosDeRetiros, saldosDesdeGestRta } from '../utils/retirosContables';
+import { calcular1948, columnas1948, csv1948, rutValido, SALDOS_VACIOS, versionDe, type Saldos1948 } from '../ddjj';
+import { movimientosDeRetiros, type MovimientoRetiro, saldosDesdeGestRta } from '../utils/retirosContables';
 import { formatearRut } from '../utils/rutFormato';
 import { factoresCompletos, type Factores } from '../utils/ddjjRenta';
-import { avisoEmpresa, Casilla, Encabezado, Estado, Guardar, Num, pesos, planilla, TH, Totales, useConfirmaciones } from './DdjjMotorPaneles';
+import { avisoEmpresa, Casilla, CsvSii, Encabezado, Estado, Guardar, Num, pesos, planilla, TH, Totales, useConfirmaciones } from './DdjjMotorPaneles';
 
 const campo = 'px-2 py-1 border border-slate-300 rounded text-xs bg-white';
 const num = (x: string) => (x.replace(/\D/g, '') === '' ? undefined : Number(x.replace(/\D/g, '')));
@@ -15,7 +15,25 @@ const SALDOS: [keyof Saldos1948, string, boolean?][] = [
   ['sacSin', 'SAC sin derecho a devolución'], ['sacCon', 'SAC con derecho a devolución'], ['C9', 'RAP o diferencia ex 14 ter (C9)'], ['C12', 'ISFUT Ley 20.780 (C12)'],
   ['C13', 'ISFUT Ley 21.210 o ISIF (C13)'], ['C10', 'Otras con tributación cumplida (C10)'], ['C11', 'Distribuciones desproporcionadas (C11)'], ['C32', 'Devolución formal de capital (C32)'],
 ];
-const Paso = ({ n, t, children }: { n: number; t: string; children: React.ReactNode }) => <section className="bg-white border border-slate-200 rounded-xl p-3 space-y-2"><h4 className="text-xs font-semibold text-slate-900">{n}. {t}</h4>{children}</section>;
+export const Paso = ({ n, t, children }: { n: number; t: string; children: React.ReactNode }) => <section className="bg-white border border-slate-200 rounded-xl p-3 space-y-2"><h4 className="text-xs font-semibold text-slate-900">{n}. {t}</h4>{children}</section>;
+
+/** Elige las cuentas de retiros y completa el RUT de los movimientos que no lo traen. Lo usan la DJ 1948 y la DJ 1947. */
+export function PasoCuentasRetiros({ conf, set, accounts, movimientos }: { conf: ConfirmacionesDdjj; set: (x: Partial<ConfirmacionesDdjj>) => void; accounts: ChartOfAccount[]; movimientos: MovimientoRetiro[] }) {
+  const elegidas = conf.cuentasRetiros || [];
+  const imputables = useMemo(() => accounts.filter(x => x.isImputable !== false).sort((a, b) => a.code.localeCompare(b.code)), [accounts]);
+  const sugeridas = imputables.filter(x => !elegidas.includes(x.id) && /retiro|dividendo|remesa/i.test(x.name));
+  const sinRut = movimientos.filter(m => !m.rutEnLinea);
+  return (
+    <Paso n={1} t="Cuentas donde se registran">
+      <div className="flex flex-wrap gap-2">{elegidas.map(id => { const a = accounts.find(x => x.id === id); return <span key={id} className="text-xs bg-slate-100 border border-slate-200 rounded-lg px-2 py-1 flex items-center gap-1.5">{a ? `${a.code} ${a.name}` : 'Cuenta eliminada'}{a && <em className="not-italic text-slate-500">{a.requiereAuxiliarRUT ? 'exige RUT' : 'no exige RUT'}</em>}<button aria-label={`Quitar ${a?.name || 'cuenta'}`} onClick={() => set({ cuentasRetiros: elegidas.filter(x => x !== id) })}><X className="w-3 h-3" /></button></span>; })}</div>
+      {sugeridas.length > 0 && <p className="text-xs text-slate-600 flex flex-wrap gap-2 items-center">Sugeridas por su nombre: {sugeridas.map(a => <button key={a.id} onClick={() => set({ cuentasRetiros: [...elegidas, a.id] })} className="px-2 py-1 border border-indigo-200 text-indigo-800 rounded-lg">+ {a.code} {a.name}</button>)}</p>}
+      <select aria-label="Agregar cuenta de retiros" className={campo} value="" onChange={e => e.target.value && set({ cuentasRetiros: [...elegidas, e.target.value] })}><option value="">Agregar otra cuenta…</option>{imputables.filter(a => !elegidas.includes(a.id)).map(a => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select>
+      {sinRut.length > 0 && <div className="overflow-x-auto"><table className="w-full text-xs"><thead className="text-slate-600"><tr><TH>Fecha</TH><TH>Comprobante</TH><TH>Glosa</TH><TH der>Monto</TH><TH>RUT del socio</TH></tr></thead>
+        <tbody>{sinRut.map(m => <tr key={m.clave} className="border-t border-slate-100"><td className="px-2 py-1">{fecha(m.fecha)}</td><td className="px-2 py-1">{m.comprobante}</td><td className="px-2 py-1">{m.glosa}</td><Num v={m.monto} /><td className="px-2 py-1"><input aria-label={`RUT del comprobante ${m.comprobante}`} defaultValue={conf.rutPorMovimiento?.[m.clave] ? formatearRut(conf.rutPorMovimiento[m.clave]) : ''} onBlur={e => { const x = { ...conf.rutPorMovimiento }; if (e.target.value.trim()) x[m.clave] = formatearRut(e.target.value); else delete x[m.clave]; set({ rutPorMovimiento: x }); }} className={`${campo} w-32`} /></td></tr>)}</tbody></table>
+        <p className="text-xs text-slate-500 mt-1">Esto completa solo la declaración. Lo correcto es corregir el comprobante con el RUT del socio.</p></div>}
+    </Paso>
+  );
+}
 
 interface Props { company: Company; anio: number; regimen: '14A' | '14D3'; factores: Factores; factoresConfirmados: boolean; vouchers: Voucher[]; accounts: ChartOfAccount[] }
 
@@ -25,11 +43,9 @@ export function Dj1948Motor({ company, anio, regimen, factores, factoresConfirma
   const set = (x: Partial<ConfirmacionesDdjj>) => cambiar(p => ({ ...p, ...x }));
   const [msg, setMsg] = useState('');
   const elegidas = conf.cuentasRetiros || [];
-  const imputables = useMemo(() => accounts.filter(x => x.isImputable !== false).sort((a, b) => a.code.localeCompare(b.code)), [accounts]);
-  const sugeridas = imputables.filter(x => !elegidas.includes(x.id) && /retiro|dividendo|remesa/i.test(x.name));
   const mov = useMemo(() => movimientosDeRetiros(vouchers, conf.cuentasRetiros || [], anio, conf.rutPorMovimiento), [vouchers, conf.cuentasRetiros, conf.rutPorMovimiento, anio]);
   const r = useMemo(() => calcular1948(mov.retiros, conf.propietarios || [], anio, factores, { regimen, saldos: conf.saldos1948, porAcciones: conf.porAcciones, sinCreditos2016: conf.sinCreditos2016, sinExcesosPrevios: conf.sinExcesosPrevios, factoresConfirmados }), [mov, conf, anio, factores, regimen, factoresConfirmados]);
-  const listo = factoresCompletos(factores), sinRut = mov.retiros.filter(m => !m.rutEnLinea);
+  const listo = factoresCompletos(factores);
   const noVaDeclaracion = elegidas.length > 0 && conf.porAcciones === false && !mov.retiros.length;
   const extra = [
     ...(elegidas.length ? [] : [{ nivel: 'PENDIENTE' as const, codigo: 'CUENTAS', mensaje: 'Indica en qué cuentas se registran los retiros, dividendos y remesas.' }]),
@@ -57,14 +73,7 @@ export function Dj1948Motor({ company, anio, regimen, factores, factoresConfirma
       {noVaDeclaracion ? <p className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">Sin retiros en {anio} y sin ser sociedad por acciones, la empresa no presenta la DJ 1948, salvo que tenga retiros en exceso pendientes de años anteriores.</p>
         : <Estado lista={r.lista && elegidas.length > 0} observaciones={[...extra, ...r.observaciones, ...(r.filas.length ? avisoEmpresa(company) : [])]} at={r.at} dj="1948" />}
 
-      <Paso n={1} t="Cuentas donde se registran">
-        <div className="flex flex-wrap gap-2">{elegidas.map(id => { const a = accounts.find(x => x.id === id); return <span key={id} className="text-xs bg-slate-100 border border-slate-200 rounded-lg px-2 py-1 flex items-center gap-1.5">{a ? `${a.code} ${a.name}` : 'Cuenta eliminada'}{a && <em className="not-italic text-slate-500">{a.requiereAuxiliarRUT ? 'exige RUT' : 'no exige RUT'}</em>}<button aria-label={`Quitar ${a?.name || 'cuenta'}`} onClick={() => set({ cuentasRetiros: elegidas.filter(x => x !== id) })}><X className="w-3 h-3" /></button></span>; })}</div>
-        {sugeridas.length > 0 && <p className="text-xs text-slate-600 flex flex-wrap gap-2 items-center">Sugeridas por su nombre: {sugeridas.map(a => <button key={a.id} onClick={() => set({ cuentasRetiros: [...elegidas, a.id] })} className="px-2 py-1 border border-indigo-200 text-indigo-800 rounded-lg">+ {a.code} {a.name}</button>)}</p>}
-        <select aria-label="Agregar cuenta de retiros" className={campo} value="" onChange={e => e.target.value && set({ cuentasRetiros: [...elegidas, e.target.value] })}><option value="">Agregar otra cuenta…</option>{imputables.filter(a => !elegidas.includes(a.id)).map(a => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select>
-        {sinRut.length > 0 && <div className="overflow-x-auto"><table className="w-full text-xs"><thead className="text-slate-600"><tr><TH>Fecha</TH><TH>Comprobante</TH><TH>Glosa</TH><TH der>Monto</TH><TH>RUT del socio</TH></tr></thead>
-          <tbody>{sinRut.map(m => <tr key={m.clave} className="border-t border-slate-100"><td className="px-2 py-1">{fecha(m.fecha)}</td><td className="px-2 py-1">{m.comprobante}</td><td className="px-2 py-1">{m.glosa}</td><Num v={m.monto} /><td className="px-2 py-1"><input aria-label={`RUT del comprobante ${m.comprobante}`} defaultValue={conf.rutPorMovimiento?.[m.clave] ? formatearRut(conf.rutPorMovimiento[m.clave]) : ''} onBlur={e => { const x = { ...conf.rutPorMovimiento }; if (e.target.value.trim()) x[m.clave] = formatearRut(e.target.value); else delete x[m.clave]; set({ rutPorMovimiento: x }); }} className={`${campo} w-32`} /></td></tr>)}</tbody></table>
-          <p className="text-xs text-slate-500 mt-1">Esto completa solo la declaración. Lo correcto es corregir el comprobante con el RUT del socio.</p></div>}
-      </Paso>
+      <PasoCuentasRetiros conf={conf} set={set} accounts={accounts} movimientos={mov.retiros} />
 
       <Paso n={2} t="Sociedad y propietarios">
         <div className="flex flex-wrap gap-4">{([[true, 'Es sociedad por acciones (SpA, S.A. o en comandita por acciones)'], [false, 'No es por acciones']] as const).map(([v, t]) => <label key={t} className="flex items-center gap-2 text-xs cursor-pointer"><input type="radio" name="acc1948" checked={conf.porAcciones === v} onChange={() => set({ porAcciones: v })} />{t}</label>)}</div>
@@ -102,6 +111,7 @@ export function Dj1948Motor({ company, anio, regimen, factores, factoresConfirma
           <thead className="bg-slate-50 text-slate-600"><tr><TH>C1 Fecha</TH><TH>C2 RUT</TH><TH>Nombre</TH><TH>Comprobante</TH>{conf.porAcciones && <TH der>C4 Acciones</TH>}<TH der>Monto</TH><TH der>Actualizado</TH>{colsUsadas.map(k => <TH key={k} der>{k}</TH>)}<TH>C33 Cert.</TH></tr></thead>
           <tbody>{r.filas.map((f, i) => <tr key={i} className="border-t border-slate-100"><td className="px-2 py-1">{f.fecha ? fecha(f.fecha) : ''}</td><td className="px-2 py-1">{formatearRut(f.rut)}</td><td className="px-2 py-1">{f.nombre}</td><td className="px-2 py-1">{f.origen.replace(/comprobante /g, 'N° ')}</td>{conf.porAcciones && <Num v={f.acciones} />}<Num v={f.monto} />{listo ? <Num v={f.actualizado} /> : <td className="px-2 py-1 text-right">—</td>}{colsUsadas.map(k => <Num key={k} v={f.v[k]} />)}<td className="px-2 py-1">{f.certificado}</td></tr>)}</tbody>
         </table></div>
+        <CsvSii at={r.at} dj="1948" lista={r.lista && elegidas.length > 0} generar={() => csv1948(r)} enPantalla="el RUT del profesional que elaboró los registros" />
         {listo && saldos && <Totales titulo="Totales" items={[['', 'Afectos con crédito (C5)', r.totales.C5], ['', 'Afectos sin crédito (C8)', r.totales.C8], ['', 'No renta (C16)', r.totales.C16], ['', 'Crédito sin devolución', r.totales.C19 + r.totales.C21], ['', 'Crédito con devolución', r.totales.C20 + r.totales.C22], ['', 'Líneas', r.filas.length]]} />}
       </>}
     </div>

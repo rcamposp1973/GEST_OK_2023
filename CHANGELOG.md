@@ -559,6 +559,16 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.105.0 — 01/01/2027
+
+**CSV para el Importador de Datos del SII, DJ 1909 y DJ 1947**
+
+- Descargar CSV para el SII en la 1835, 1909, 1947 y 1948. No requiere certificación: el contador lo sube y confirma en sii.cl. La 1887 y la 1879 esperan que el SII publique el formato 2027.
+- DJ 1909 (14 A y 14 D N° 3): lee los gastos rechazados de la contabilidad, pregunta a quién benefició cada uno y calcula el beneficio mínimo por uso de bienes.
+- DJ 1947 (14 D N° 8): trae base imponible, PPM y propietarios de Gest_Rta, reparte por participación y suma los retiros de cada uno.
+
+---
+
 ## 1.104.0 — 01/01/2027
 
 **DDJJ según el régimen, DJ 1948 y configuración de arriendos**

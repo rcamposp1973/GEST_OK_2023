@@ -9,7 +9,7 @@
  * No se calculan: créditos hasta 2016, capitalismo popular, IPE, IDPC voluntario y retiros en exceso de años anteriores (quedan pendientes).
  */
 import type { Observacion } from './tipos';
-import { Factores, estaLista, montoMalo, normalizarRut, revisarFactores, rutValido } from './comun';
+import { Factores, estaLista, montoMalo, normalizarRut, repartir, revisarFactores, rutValido } from './comun';
 import { versionDe } from './versiones';
 
 export interface Retiro { fecha: string; rut: string; nombre?: string; monto: number; origen?: string }
@@ -23,16 +23,6 @@ export const COL_CREDITOS = Array.from({ length: 15 }, (_, i) => `C${17 + i}`);
 const COLS = [...COL_MONTOS, ...COL_CREDITOS, 'C32'];
 export interface Fila1948 { fecha: string; rut: string; nombre: string; calidad?: 1 | 2; acciones: number; monto: number; actualizado: number; v: Record<string, number>; certificado: number; origen: string }
 export interface Resultado1948 { at: number; filas: Fila1948[]; totales: Record<string, number>; acciones: number; observaciones: Observacion[]; corresponde: boolean; lista: boolean }
-
-/** Reparte un total en proporción a los pesos; las partes suman exactamente el total. */
-const repartir = (total: number, pesos: number[]): number[] => {
-  const s = pesos.reduce((a, b) => a + b, 0);
-  if (!s) return pesos.map(() => 0);
-  const ex = pesos.map(p => (total * p) / s), r = ex.map(Math.floor);
-  let falta = total - r.reduce((a, b) => a + b, 0);
-  ex.map((x, i) => [x - r[i], i] as const).sort((a, b) => b[0] - a[0] || a[1] - b[1]).forEach(([, i]) => { if (falta > 0) { r[i]++; falta--; } });
-  return r;
-};
 
 export function calcular1948(retiros: Retiro[], propietarios: Propietario1948[], anio: number, factores: Factores, o: Opciones1948): Resultado1948 {
   const version = versionDe(anio + 1), obs: Observacion[] = [];

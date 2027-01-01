@@ -1378,7 +1378,12 @@ export interface ConfirmacionesDdjj {
   sinIslaPascua?: boolean; restoHonorarios?: boolean;
   /** DJ 1948: cuentas donde se registran retiros, dividendos y remesas, y datos para imputarlos */
   cuentasRetiros?: string[]; rutPorMovimiento?: Record<string, string>; porAcciones?: boolean; sinCreditos2016?: boolean; sinExcesosPrevios?: boolean; rutElaborador?: string;
-  propietarios?: { rut: string; nombre?: string; calidad?: 1 | 2; acciones?: number }[];
+  propietarios?: { rut: string; nombre?: string; calidad?: 1 | 2; acciones?: number; porcentaje?: number; tipo?: 'PN' | 'PE' | 'JE' | 'EI' | 'ER' | 'OT' }[];
+  /** DJ 1909: cuentas de gastos rechazados, a quién benefició cada gasto ('NO' = a ningún propietario) y uso de bienes */
+  cuentasRechazados?: string[]; cuentasSinBeneficiario?: string[]; beneficiarioPorMovimiento?: Record<string, string>; sinMasBeneficios?: boolean; sinBeneficios1909?: boolean;
+  usos1909?: { rut: string; clase: 'AUTO' | 'RAIZ' | 'OTRO' | 'GARANTIA'; detalle?: string; valor?: number; depreciacion?: number; meses?: number; pagado?: number }[];
+  /** DJ 1947: totales de la empresa por asignar */
+  totales1947?: { C3: number; C4: number; C6: number; C7: number; C8: number; C9: number; C11: number; C12: number; C13: number; C14: number };
   saldos1948?: { C9: number; C12: number; C13: number; rai: number; ddan: number; C10: number; C11: number; C15: number; C16: number; C32: number; sacSin: number; sacCon: number; tasaIdpc: number };
   /** DJ 1835: A arrendataria, C corredora */
   tipoDeclarante1835?: 'A' | 'C';

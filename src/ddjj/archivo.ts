@@ -14,6 +14,8 @@ import type { Declarante } from './tipos';
 import type { Resultado1887 } from './dj1887';
 import type { Resultado1879 } from './dj1879';
 import type { Resultado1835 } from './dj1835';
+import { COL_1909, type Resultado1909 } from './dj1909';
+import { COL_1947, type Resultado1947 } from './dj1947';
 import type { Resultado1948 } from './dj1948';
 import { normalizarRut, rutValido } from './comun';
 import type { TipoDj } from './versiones';
@@ -52,6 +54,18 @@ export const REGISTROS: Record<TipoDj, { largo: number; tipos: Record<string, Ca
     'R2': [...cuerpo.slice(0, -2), ['tipoDeclarante', 'C', 1], ['manzana', 'N', 5], ['predio', 'N', 3], ['comunaCod', 'N', 3], ['comunaNom', 'C', 15], ...rut('C3'), ...rut('C4'), ['C5', 'N', 15], ...MES12.map((i): Campo => [`C${8 + i}`, 'C', 1]), ['C20', 'N', 1], ['C21', 'N', 1], ['C22', 'C', 1], ['C23', 'N', 1], ['b', 'C', 12]],
     'R3': [['tipo', 'N', 1], ['form', 'N', 4], ['pres', 'C', 1], ['folio', 'N', 7], ...rut('rut'), ['C6', 'N', 7], ['C7', 'N', 18], ...pie, ['b', 'C', 46]],
   } },
+  '1909': { largo: 204, tipos: {
+    'R0': [...control(10, 204).slice(0, -1), ['at00', 'N', 6], ['b', 'C', 109]],
+    'R1.1': [['tipo', 'N', 1], ['orden', 'N', 1], ['at00', 'N', 6], ['form', 'N', 4], ['pres', 'C', 1], ['folio', 'N', 7], ...folioAnterior.slice(0, -1), ['b', 'C', 1], ...Array.from({ length: 5 }, (): Campo => ['cero', 'N', 1]), ...rut('rut'), ['razon', 'C', 30], ['direccion', 'C', 35], ['comuna', 'C', 15], ['correo', 'C', 30], ...fax, ...fono, ['empresa', 'C', 2], ['cliente', 'N', 4], ...caja],
+    'R2': [...cuerpo.slice(0, -2), ...rut('C16'), ...rut('C2'), ['C3', 'C', 2], ...COL_1909.map((c): Campo => [c, 'N', 15]), ['C17', 'N', 15], ['C9', 'N', 7], ['b', 'C', 64]],
+    'R3.1': [...resumen, ['C15', 'N', 10], ...['C10', 'C11', 'C12', 'C13', 'C14', 'C18'].map((c): Campo => [c, 'N', 18]), ...pie, ['b', 'C', 45]],
+  } },
+  '1947': { largo: 271, tipos: {
+    'R0': control(10, 271),
+    'R1.1': [['tipo', 'N', 1], ['orden', 'N', 1], ['at00', 'N', 6], ['form', 'N', 4], ['pres', 'C', 1], ['folio', 'N', 7], ...folioAnterior, ...rut('rut'), ['razon', 'C', 30], ['direccion', 'C', 35], ['comuna', 'C', 15], ['correo', 'C', 30], ...fax, ...fono, ['empresa', 'C', 2], ['cliente', 'N', 4], ...caja, ['b', 'C', 67]],
+    'R2': [...cuerpo, ...COL_1947.map((c): Campo => [c, 'N', 18]), ['C15', 'N', 7], ['b', 'C', 34]],
+    'R3.1': [...resumen, ['C16', 'N', 10], ...COL_1947.map((c): Campo => [`C${Number(c.slice(1)) + 14}`, 'N', 20]), ...pie],
+  } },
   '1948': { largo: 658, tipos: {
     'R0': control(10, 658),
     'R1.1': [['tipo', 'N', 1], ['orden', 'N', 1], ['at00', 'N', 6], ['form', 'N', 4], ['pres', 'C', 1], ['folio', 'N', 7], ...folioAnterior, ...rut('rut'), ['razon', 'C', 30], ['direccion', 'C', 35], ['comuna', 'C', 15], ['correo', 'C', 30], ...fax, ...fono, ['empresa', 'C', 2], ['cliente', 'N', 4], ...caja, ['b', 'C', 454]],
@@ -70,7 +84,7 @@ export const REGISTROS: Record<TipoDj, { largo: number; tipos: Record<string, Ca
 };
 
 const texto = (x: string) => x.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-const limpio = (x: string) => texto(x).replace(/[^A-Z0-9 .,\-/]/g, ' ').replace(/\s+/g, ' ').trim();
+export const limpio = (x: string) => texto(x).replace(/[^A-Z0-9 .,\-/]/g, ' ').replace(/\s+/g, ' ').trim();
 const correoOk = (x: string) => /^[\x21-\x7e]+@[\x21-\x7e]+\.[a-z]{2,}$/i.test(x) && x.length <= 30;
 const fonoDe = (x = '') => { const n = x.replace(/\D/g, '').replace(/^56(?=\d{9}$)/, ''); return n.length === 9 ? n : ''; };
 
@@ -151,6 +165,16 @@ export function archivo1948(r: Resultado1948, d: Declarante, o: OpcionesArchivo)
   return armar('1948', r.at, d, o, r.filas.map(f => ({
     ...f.v, seccion: 1, C1: f.fecha ? Number(f.fecha.split('-').reverse().join('')) : 0, ...conRut('C2', f.rut), C3: f.calidad || 0, C4: f.acciones, C33: f.certificado, C34: 0, C34Dv: '', C35: 0,
   })), { C36: r.acciones, ...Object.fromEntries(Array.from({ length: 28 }, (_, i) => [`C${37 + i}`, r.totales[`C${5 + i}`]])), C65: 0, C66: r.filas.length, ...conRut('prof', d.rutElaborador!) });
+}
+export function archivo1909(r: Resultado1909, d: Declarante, o: OpcionesArchivo) {
+  if (!r.lista) throw new Error('La declaración todavía tiene errores o datos pendientes.');
+  return armar('1909', r.at, d, o, r.filas.map(f => ({ ...f.v, C16: 0, C16Dv: '', ...conRut('C2', f.rut), C3: f.tipo, C17: 0, C9: f.certificado })),
+    { C15: r.filas.length, C10: r.totales.C4, C11: r.totales.C5, C12: r.totales.C6, C13: r.totales.C7, C14: r.totales.C8, C18: 0 });
+}
+export function archivo1947(r: Resultado1947, d: Declarante, o: OpcionesArchivo) {
+  if (!r.lista) throw new Error('La declaración todavía tiene errores o datos pendientes.');
+  return armar('1947', r.at, d, o, r.filas.map(f => ({ ...f.v, ...conRut('C2', f.rut), C15: f.certificado })),
+    { C16: r.filas.length, ...Object.fromEntries(COL_1947.map(c => [`C${Number(c.slice(1)) + 14}`, r.totales[c]])) });
 }
 export function archivo1879(r: Resultado1879, d: Declarante, o: OpcionesArchivo) {
   if (!r.lista) throw new Error('La declaración todavía tiene errores o datos pendientes.');

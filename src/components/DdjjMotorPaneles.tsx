@@ -4,7 +4,7 @@ import { AlertTriangle, CheckCircle2, CircleHelp, FileSpreadsheet, Lock, Save } 
 import { db } from '../lib/firebase';
 import type { Company, ConfirmacionesDdjj, Employee, PayrollSlip, RCVDocument } from '../types';
 import type { TipoDj } from '../ddjj/versiones';
-import { calcular1879, calcular1887, columnas1879, columnas1887, faltaDelDeclarante, motivoSinArchivo, versionDe, type Observacion } from '../ddjj';
+import { calcular1879, calcular1887, columnas1879, columnas1887, faltaDelDeclarante, csvHabilitado, motivoSinArchivo, versionDe, type Observacion } from '../ddjj';
 import { declaranteDe, pagosParaDj, terminosDelAnio, trabajadoresParaDj } from '../utils/ddjjAdaptador';
 import { escucharFiniquitos, type FiniquitoGuardado } from '../utils/finiquitosGuardados';
 import { formatearRut } from '../utils/rutFormato';
@@ -15,7 +15,7 @@ const fecha = (f: string) => f.split('-').reverse().join('/');
 type Cambiar = (f: (c: ConfirmacionesDdjj) => ConfirmacionesDdjj) => void;
 
 /** Un año nuevo parte con la configuración del anterior (cuentas, socios), nunca con sus respuestas ni montos. */
-const configuracionHeredada = (a?: ConfirmacionesDdjj): ConfirmacionesDdjj => (a ? { cuentasRetiros: a.cuentasRetiros, porAcciones: a.porAcciones, rutElaborador: a.rutElaborador, tipoDeclarante1835: a.tipoDeclarante1835, propietarios: a.propietarios?.map(({ acciones: _, ...p }) => p) } : {});
+const configuracionHeredada = (a?: ConfirmacionesDdjj): ConfirmacionesDdjj => (a ? { cuentasRetiros: a.cuentasRetiros, cuentasRechazados: a.cuentasRechazados, cuentasSinBeneficiario: a.cuentasSinBeneficiario, porAcciones: a.porAcciones, rutElaborador: a.rutElaborador, tipoDeclarante1835: a.tipoDeclarante1835, propietarios: a.propietarios?.map(({ acciones: _, ...p }) => p) } : {});
 
 /** Respuestas del contador de un año: se editan en pantalla y se guardan con el botón. */
 export function useConfirmaciones(company: Company, anio: number) {
@@ -72,7 +72,7 @@ export function Estado({ lista, observaciones, at, dj }: { lista: boolean; obser
           </details>
         ) : null;
       })}
-      {motivoSinArchivo(at, dj) && <p className="text-xs text-slate-600 flex items-center gap-1.5"><Lock className="w-3.5 h-3.5" /> {motivoSinArchivo(at, dj)}</p>}
+      {motivoSinArchivo(at, dj) && !csvHabilitado(at, dj) && <p className="text-xs text-slate-600 flex items-center gap-1.5"><Lock className="w-3.5 h-3.5" /> {motivoSinArchivo(at, dj)}</p>}
     </div>
   );
 }
@@ -90,6 +90,35 @@ export function planilla(nombre: string, filas: (string | number)[][]) {
   const a = document.createElement('a'); a.href = url; a.download = nombre; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
+/** Descarga el CSV del Importador de Datos tal como lo pide el SII: sin encabezado ni marca de codificación. */
+const descargarCsv = (f: { nombre: string; contenido: string }) => {
+  const url = URL.createObjectURL(new Blob([f.contenido], { type: 'text/csv' }));
+  const a = document.createElement('a'); a.href = url; a.download = f.nombre; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+};
+export const CsvSii = ({ at, dj, lista, generar, enPantalla }: { at: number; dj: TipoDj; lista: boolean; generar?: () => { nombre: string; contenido: string }; enPantalla?: string }) => {
+  const [msg, setMsg] = useState('');
+  if (!csvHabilitado(at, dj) || !generar) return <p className="text-xs text-slate-600">El CSV para el Importador de Datos del SII se habilitará cuando el SII publique el formato {at} de esta declaración.</p>;
+  return (
+    <section className="bg-white border border-slate-200 rounded-xl p-3 space-y-2 text-xs text-slate-700">
+      <div className="flex flex-wrap items-center gap-3">
+        <button disabled={!lista} onClick={() => { try { descargarCsv(generar()); setMsg('Archivo descargado. No lo abras con Excel antes de subirlo, porque puede cambiar los datos.'); } catch (e: any) { setMsg(e?.message || String(e)); } }}
+          className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold disabled:opacity-40">Descargar CSV para el SII</button>
+        <span>{lista ? 'No requiere certificación. Tú lo subes y confirmas en sii.cl.' : 'Se habilita cuando no queden errores ni datos pendientes.'}</span>
+      </div>
+      {msg && <p className="bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3 py-2">{msg}</p>}
+      <details><summary className="cursor-pointer font-semibold text-slate-900">Cómo subirlo</summary>
+        <ol className="list-decimal ml-5 mt-1 space-y-1">
+          <li>En sii.cl entra a Servicios online, Declaraciones juradas, Declaraciones juradas de Renta, "Enviar o corregir por Importador de datos".</li>
+          <li>Ingresa con el RUT y la clave de la empresa, elige el año tributario {at} y el formulario {dj}.</li>
+          <li>Carga el archivo y completa en pantalla los datos de la empresa{enPantalla ? ` y ${enPantalla}` : ''}.</li>
+          <li>Compara los totales del SII con los de esta pantalla. Si no son iguales, no envíes.</li>
+        </ol>
+        <p className="mt-1">El formato es el del manual vigente del SII y coincide con las columnas {at}. El SII aún no publica el manual {at}: si rechaza el archivo, no lo corrijas a mano y avísanos.</p>
+      </details>
+    </section>
+  );
+};
 export const Encabezado = ({ titulo, at, dj, n, onPlanilla }: { titulo: string; at: number; dj: TipoDj; n: number; onPlanilla: () => void }) => (
   <div className="flex flex-wrap items-center justify-between gap-2">
     <p className="text-xs text-slate-600">{titulo} · Año tributario {at} · {n} informado(s) · Vence el {fecha(versionDe(at).vencimientos[dj])}</p>
@@ -128,6 +157,7 @@ export function Dj1887Motor({ company, anio, factores, factoresConfirmados, slip
   return (
     <div className="space-y-3" data-dj="1887">
       <Encabezado titulo="DJ 1887" at={r.at} dj="1887" n={r.filas.length} onPlanilla={() => planilla(`DJ1887_revision_AT${r.at}.csv`, [versionDe(r.at).columnas['1887'], ...r.filas.map(f => columnas1887(f, r.at))])} />
+      <CsvSii at={r.at} dj="1887" lista={r.lista} />
       <Estado lista={r.lista && !borradores} observaciones={todas} at={r.at} dj="1887" />
       {r.filas.length > 0 && (
         <section className="bg-white border border-slate-200 rounded-xl p-3 space-y-3">
@@ -195,6 +225,7 @@ export function Dj1879Motor({ company, anio, factores, factoresConfirmados, rcv 
   return (
     <div className="space-y-3" data-dj="1879">
       <Encabezado titulo="DJ 1879" at={r.at} dj="1879" n={r.filas.length} onPlanilla={() => planilla(`DJ1879_revision_AT${r.at}.csv`, [versionDe(r.at).columnas['1879'], ...r.filas.map(f => columnas1879(f, r.at))])} />
+      <CsvSii at={r.at} dj="1879" lista={r.lista} />
       <Estado lista={r.lista} observaciones={r.filas.length ? [...r.observaciones, ...avisoEmpresa(company)] : r.observaciones} at={r.at} dj="1879" />
       {r.filas.length > 0 && (
         <section className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">

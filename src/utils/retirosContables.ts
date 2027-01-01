@@ -6,7 +6,7 @@ import { normalizarRut, SALDOS_VACIOS, type Retiro, type Saldos1948 } from '../d
 import { calcularRegistros, type SaldosRegistros } from './gestRta/registros';
 import { tasaIdpcSugerida } from './rentaAnual';
 
-export interface MovimientoRetiro extends Retiro { clave: string; cuenta: string; comprobante: number; glosa: string; rutEnLinea: string }
+export interface MovimientoRetiro extends Retiro { clave: string; cuenta: string; cuentaId: string; comprobante: number; glosa: string; rutEnLinea: string }
 /** Los cargos son retiros. Los abonos no se restan solos: se entregan aparte para que el contador los revise. */
 export function movimientosDeRetiros(vouchers: Voucher[], cuentas: string[], anio: number, rutPorMovimiento: Record<string, string> = {}): { retiros: MovimientoRetiro[]; abonos: MovimientoRetiro[] } {
   const retiros: MovimientoRetiro[] = [], abonos: MovimientoRetiro[] = [];
@@ -18,7 +18,7 @@ export function movimientosDeRetiros(vouchers: Voucher[], cuentas: string[], ani
       const neto = Math.round((Number(l.debit) || 0) - (Number(l.credit) || 0));
       if (!neto) return;
       const clave = `${v.id}|${i}`, rutEnLinea = normalizarRut(l.auxiliaryRut || '');
-      (neto > 0 ? retiros : abonos).push({ clave, fecha: v.date.slice(0, 10), rut: rutEnLinea || rutPorMovimiento[clave] || '', rutEnLinea, nombre: l.auxiliaryName || '', monto: Math.abs(neto), origen: `comprobante ${v.voucherNumber}`, comprobante: v.voucherNumber, cuenta: `${l.accountCode} ${l.accountName}`, glosa: l.gloss || v.gloss || '' });
+      (neto > 0 ? retiros : abonos).push({ clave, fecha: v.date.slice(0, 10), rut: rutEnLinea || rutPorMovimiento[clave] || '', rutEnLinea, nombre: l.auxiliaryName || '', monto: Math.abs(neto), origen: `comprobante ${v.voucherNumber}`, comprobante: v.voucherNumber, cuentaId: l.accountId, cuenta: `${l.accountCode} ${l.accountName}`, glosa: l.gloss || v.gloss || '' });
     });
   });
   const orden = (a: MovimientoRetiro, b: MovimientoRetiro) => a.fecha.localeCompare(b.fecha) || a.comprobante - b.comprobante;
@@ -40,4 +40,11 @@ export async function saldosDesdeGestRta(studyId: string, companyId: string, reg
     origen: previo?.resumen?.registrosFinales ? `Gest_Rta AT ${anio}` : 'saldos de apertura de Gest_Rta', retirosEnRegistros: Math.round(n(mov.retiros)),
     saldos: { ...SALDOS_VACIOS, rai: r.raiDeterminado, ddan: regimen === '14A' ? Math.max(0, r.iniciales.ddan + Math.round(n(mov.ddanDelAnio))) : 0, C16: Math.max(0, r.iniciales.rex + Math.round(n(mov.rexDelAnio))), sacSin: Math.max(0, r.iniciales.sacSinDevolucion), sacCon: Math.max(0, r.iniciales.sacConDevolucion), tasaIdpc },
   };
+}
+
+/** DJ 1947: propone base imponible, PPM y propietarios guardados en Gest_Rta (14 D N° 8). null si no hay. */
+export async function totales1947DesdeGestRta(studyId: string, companyId: string, anio: number): Promise<{ base: number; ppm: number; propietarios: { rut: string; nombre: string; porcentaje: number }[] } | null> {
+  const a = (await getDoc(doc(db, 'studies', studyId, 'companies', companyId, 'gestRta', `AT${anio + 1}`))).data() as any;
+  if (!a?.resumen || a.regimen !== '14_D8') return null;
+  return { base: Math.max(0, Math.round(Number(a.resumen.baseImponible) || 0)), ppm: Math.max(0, Math.round(Number(a.resumen.ppm) || 0)), propietarios: (a.hoja?.propietarios || []).map((p: any) => ({ rut: p.rut || '', nombre: p.nombre || '', porcentaje: Number(p.porcentaje) || 0 })) };
 }

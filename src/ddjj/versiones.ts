@@ -2,7 +2,7 @@
  * Una ficha por año tributario. Para un año nuevo se agrega una ficha; las anteriores no se tocan, para poder rectificar.
  * `archivoHabilitado` pasa a true solo cuando el SII certifique el archivo de ESE año y entregue el código de casa de software.
  */
-export type TipoDj = '1887' | '1879' | '1835' | '1948';
+export type TipoDj = '1887' | '1879' | '1835' | '1948' | '1909' | '1947';
 export interface VersionDj {
   at: number;
   vencimientos: Record<TipoDj, string>;         // AAAA-MM-DD
@@ -18,15 +18,17 @@ const rango = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i)
 export const VERSIONES: Record<number, VersionDj> = {
   // Res. Ex. SII N° 116 de 31/08/2026: instrucciones_dj1887, layout_f1887, instrucciones_dj1879 y layout_f1879 del suplemento 2027
   2027: {
-    at: 2027, vencimientos: { '1887': '2027-03-29', '1879': '2027-03-29', '1835': '2027-03-24', '1948': '2027-03-29' }, instruccionesRevisadas: true,
+    at: 2027, vencimientos: { '1887': '2027-03-29', '1879': '2027-03-29', '1835': '2027-03-24', '1948': '2027-03-29', '1909': '2027-03-23', '1947': '2027-03-29' }, instruccionesRevisadas: true,
     tasas: { HONORARIO: 15.25, DIRECTOR_10: 10, DIRECTOR_35: 35 },
     columnas: {
       '1887': ['C0', 'C2', 'C3', 'C4', 'C5', 'C8', 'C33', 'C9', ...rango(19, 30), 'C31', ...rango(37, 48)],
       '1879': ['C0', 'C2', 'C3', 'C4', 'C5', ...rango(12, 23), 'C25', 'C11'],
       '1835': ['C0', 'C1', 'C2', 'C3', 'C4', 'C5', ...rango(8, 19), 'C20', 'C21', 'C22', 'C23'],
       '1948': rango(1, 33),
+      '1909': ['C16', 'C2', 'C3', ...rango(4, 8), 'C17', 'C9'],
+      '1947': ['C1', 'C2', ...rango(3, 9), ...rango(11, 15)],
     },
-    archivoHabilitado: { '1887': false, '1879': false, '1835': false, '1948': false },
+    archivoHabilitado: { '1887': false, '1879': false, '1835': false, '1948': false, '1909': false, '1947': false },
     fuente: 'https://www.sii.cl/ayudas/ayudas_por_servicios/2120-formularios_y_plazos_2027-2171.html',
   },
 };

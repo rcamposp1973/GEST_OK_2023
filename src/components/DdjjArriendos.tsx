@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { BookOpen, FileText, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import type { ChartOfAccount, Company, Voucher } from '../types';
-import { calcular1835, columnas1835, COMUNAS, DESTINOS, versionDe } from '../ddjj';
+import { calcular1835, csv1835, columnas1835, COMUNAS, DESTINOS, versionDe } from '../ddjj';
 import { abrirArchivo, eliminarArchivo, subirArchivo } from '../utils/archivosEmpresa';
 import { getOfficialUF } from '../utils/chileanEconomicIndicators';
 import { arriendoContabilizado, arriendoPorContrato, type ContratoArriendo, type ReglaArriendo, eliminarArriendo, escucharArriendos, guardarArriendo, nuevoArriendoId, propiedadDelAnio, type ArriendoGuardado } from '../utils/arriendos';
 import { formatearRut } from '../utils/rutFormato';
 import { factoresCompletos, MESES_DJ, type Factores } from '../utils/ddjjRenta';
-import { avisoEmpresa, Casilla, Encabezado, Estado, Guardar, Num, pesos, planilla, TH, Totales, useConfirmaciones } from './DdjjMotorPaneles';
+import { avisoEmpresa, Casilla, CsvSii, Encabezado, Estado, Guardar, Num, pesos, planilla, TH, Totales, useConfirmaciones } from './DdjjMotorPaneles';
 
 const campo = 'w-full px-2 py-1.5 border border-slate-300 rounded text-xs bg-white';
 const Et = ({ t, children }: { t: string; children: React.ReactNode }) => <label className="block text-xs text-slate-700 space-y-1"><span>{t}</span>{children}</label>;
@@ -94,6 +94,7 @@ export function Dj1835Motor({ company, anio, factores, factoresConfirmados, vouc
               </tr>))}</tbody>
           </table>
         </div>
+        <CsvSii at={r.at} dj="1835" lista={r.lista} generar={() => csv1835(r)} enPantalla="si declara como arrendataria o corredora" />
         {listo && <Totales titulo="Cuadro resumen final" items={[['C6', 'Casos', r.filas.length], ['C7', 'Total arriendo', r.total]]} />}
       </>}
     </div>

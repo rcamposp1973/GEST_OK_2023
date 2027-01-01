@@ -25,3 +25,12 @@ export const revisarFactores = (factores: Factores, mesesConMovimiento: Iterable
 export const cuerpoRut = (rut: string) => Number(normalizarRut(rut).split('-')[0]) || 0;
 export const montoMalo = (n: unknown) => typeof n !== 'number' || !Number.isInteger(n) || n < 0;
 export const estaLista = (obs: Observacion[]) => !obs.some(o => o.nivel !== 'AVISO');
+/** Reparte un total en proporción a los pesos; las partes suman exactamente el total. */
+export const repartir = (total: number, pesos: number[]): number[] => {
+  const s = pesos.reduce((a, b) => a + b, 0);
+  if (!s) return pesos.map(() => 0);
+  const ex = pesos.map(p => (total * p) / s), r = ex.map(Math.floor);
+  let falta = total - r.reduce((a, b) => a + b, 0);
+  ex.map((x, i) => [x - r[i], i] as const).sort((a, b) => b[0] - a[0] || a[1] - b[1]).forEach(([, i]) => { if (falta > 0) { r[i]++; falta--; } });
+  return r;
+};

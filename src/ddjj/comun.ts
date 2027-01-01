@@ -21,5 +21,7 @@ export const porRut = (a: { rut: string }, b: { rut: string }) => Number(a.rut.s
 export const revisarFactores = (factores: Factores, mesesConMovimiento: Iterable<number>): Observacion[] =>
   [...new Set(mesesConMovimiento)].sort((a, b) => a - b).filter(m => !(Number(factores[m - 1]) > 0))
     .map(m => ({ nivel: 'ERROR' as const, codigo: 'FACTOR_FALTA', mes: m, mensaje: `Falta el factor de actualización de ${MESES[m - 1]}.` }));
+/** Cuerpo numérico del RUT. */
+export const cuerpoRut = (rut: string) => Number(normalizarRut(rut).split('-')[0]) || 0;
 export const montoMalo = (n: unknown) => typeof n !== 'number' || !Number.isInteger(n) || n < 0;
 export const estaLista = (obs: Observacion[]) => !obs.some(o => o.nivel !== 'AVISO');

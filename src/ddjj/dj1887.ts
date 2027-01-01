@@ -5,7 +5,7 @@
  * Sueldo empresarial: la colación y la movilización van en C3, no en C8.
  */
 import type { MesTrabajador, Observacion, Opciones1887, Trabajador } from './tipos';
-import { Factores, MESES, estaLista, montoMalo, normalizarRut, porRut, revisarFactores, rutValido } from './comun';
+import { cuerpoRut, Factores, MESES, estaLista, montoMalo, normalizarRut, porRut, revisarFactores, rutValido } from './comun';
 import { versionDe } from './versiones';
 
 export interface Montos1887 { rentaNeta: number; impuestoUnico: number; mayorRetencion: number; noGravada: number; exenta: number; zonaExtrema: number }
@@ -98,6 +98,18 @@ export function calcular1887(trabajadores: Trabajador[], anio: number, factores:
     A.forEach(k => { act[k] = Math.round(act[k]); });
     filas.push({ rut, nombre, certificado: 0, actualizado: act, sinActualizar: sin, ingresoMensual, letras });
   });
+  // Validaciones publicadas por el SII (Set de Validaciones AT 2027); entre paréntesis, su código
+  const err = (codigo: string, rut: string | undefined, mensaje: string) => obs.push({ nivel: 'ERROR', codigo, rut, mensaje });
+  filas.forEach(f => {
+    const q = f.nombre || f.rut, a = f.actualizado, n = cuerpoRut(f.rut);
+    if (n >= 50000000) err('H2989', f.rut, `${q}: el RUT es de empresa; solo se informan personas (H2989).`);
+    if (n === 33333333) err('H657', f.rut, `${q}: el SII no acepta el RUT 33.333.333-3 (H657).`);
+    if (a.rentaNeta <= 0) err('RENTA_CERO', f.rut, `${q}: no tiene renta neta y el formato del SII la exige mayor que cero.`);
+    if (a.impuestoUnico > a.rentaNeta * 0.43) err('H3093', f.rut, `${q}: el impuesto único supera el 43% de la renta neta (H3093).`);
+    if (a.mayorRetencion > a.rentaNeta - a.impuestoUnico) err('H238', f.rut, `${q}: la mayor retención supera la renta neta menos el impuesto (H238).`);
+  });
+  const suma = (k: keyof Montos1887) => filas.reduce((s, f) => s + f.actualizado[k], 0);
+  if (filas.length && Math.round(imponibleActualizada) < suma('rentaNeta')) obs.push({ nivel: 'AVISO', codigo: 'H1894', mensaje: 'La remuneración imponible actualizada (C12) es menor que la renta neta (C13). El SII puede observarlo (H1894).' });
   const pend = (codigo: string, mensaje: string) => obs.push({ nivel: 'PENDIENTE', codigo, mensaje });
   if (sinJornada) pend('SIN_JORNADA', `${sinJornada} trabajador(es) sin ficha o sin jornada: se muestran con C hasta que lo definas.`);
   if (sinExenta) pend('EXENTA', `Falta indicar si hubo rentas exentas (${sinExenta} trabajador(es)).`);

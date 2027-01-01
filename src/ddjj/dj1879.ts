@@ -3,7 +3,7 @@
  * C3 honorarios 15,25%; C4 y C5 directores 10% y 35%; C12-C23 meses; C25 Isla de Pascua (pagos, sin retención); C11 certificado.
  */
 import type { Observacion, Opciones1879, PagoHonorario } from './tipos';
-import { Factores, MESES, estaLista, montoMalo, normalizarRut, porRut, revisarFactores, rutValido } from './comun';
+import { cuerpoRut, Factores, MESES, estaLista, montoMalo, normalizarRut, porRut, revisarFactores, rutValido } from './comun';
 import { versionDe } from './versiones';
 
 interface Montos1879 { honorarios: number; directores10: number; directores35: number; islaPascua: number }
@@ -49,10 +49,11 @@ export function calcular1879(pagos: PagoHonorario[], anio: number, factores: Fac
     const f = filas.get(k) || { rut: rut || p.rut, nombre: p.nombre, certificado: 0, documentos: 0, actualizado: ceros(), brutoSinActualizar: 0, retencionSinActualizar: 0, meses: new Array(12).fill(false), sinDefinir: false };
     f.documentos++;
     f.actualizado[DESTINO[p.tipo || 'HONORARIO']] += (isla ? p.bruto : p.retencion) * (Number(factores[p.mes - 1]) || 0);
-    if (!isla) { f.brutoSinActualizar += p.bruto; f.retencionSinActualizar += p.retencion; f.meses[p.mes - 1] = true; }
+    f.brutoSinActualizar += p.bruto; f.retencionSinActualizar += p.retencion; f.meses[p.mes - 1] = true;
     if (!p.tipo) f.sinDefinir = true;
     filas.set(k, f);
   });
+  if (opciones.rutDeclarante) filas.forEach(f => { if (cuerpoRut(f.rut) === cuerpoRut(opciones.rutDeclarante!)) obs.push({ nivel: 'ERROR', codigo: 'H2212', rut: f.rut, mensaje: `${f.nombre || f.rut}: el RUT informado es el mismo de la empresa (H2212).` }); });
   const pend = (codigo: string, mensaje: string) => obs.push({ nivel: 'PENDIENTE', codigo, mensaje });
   if (sinTipo) pend('TIPO', `Falta confirmar si ${sinTipo} boleta(s) son honorarios o remuneraciones de directores (art. 48).`);
   if (filas.size && opciones.islaPascua !== false && !pagos.some(p => p.tipo === 'ISLA_PASCUA')) pend('ISLA_PASCUA', 'Falta indicar si hubo pagos por servicios prestados en Isla de Pascua.');

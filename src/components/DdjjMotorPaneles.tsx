@@ -3,8 +3,8 @@ import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { AlertTriangle, CheckCircle2, CircleHelp, FileSpreadsheet, Lock, Save } from 'lucide-react';
 import { db } from '../lib/firebase';
 import type { Company, ConfirmacionesDdjj, Employee, PayrollSlip, RCVDocument } from '../types';
-import { calcular1879, calcular1887, columnas1879, columnas1887, motivoSinArchivo, versionDe, type Observacion } from '../ddjj';
-import { pagosParaDj, terminosDelAnio, trabajadoresParaDj } from '../utils/ddjjAdaptador';
+import { calcular1879, calcular1887, columnas1879, columnas1887, faltaDelDeclarante, motivoSinArchivo, versionDe, type Observacion } from '../ddjj';
+import { declaranteDe, pagosParaDj, terminosDelAnio, trabajadoresParaDj } from '../utils/ddjjAdaptador';
 import { escucharFiniquitos, type FiniquitoGuardado } from '../utils/finiquitosGuardados';
 import { formatearRut } from '../utils/rutFormato';
 import { factoresCompletos, MESES_DJ, type Factores } from '../utils/ddjjRenta';
@@ -37,6 +37,12 @@ function useConfirmaciones(company: Company, anio: number) {
   };
   return { conf, cambiar, guardar, sucio, msg };
 }
+
+/** Datos de la empresa que pide el archivo: no afectan los montos, por eso son aviso. */
+const avisoEmpresa = (c: Company): Observacion[] => {
+  const f = faltaDelDeclarante(declaranteDe(c));
+  return f.length ? [{ nivel: 'AVISO', codigo: 'DECLARANTE', mensaje: `Completa en la ficha de la empresa: ${f.join(', ')}. Los pide el archivo del SII.` }] : [];
+};
 
 const Casilla = ({ marcada, onChange, children }: { marcada?: boolean; onChange: (x: boolean) => void; children: React.ReactNode }) => (
   <label className="flex items-start gap-2 text-xs text-slate-800 cursor-pointer">
@@ -111,13 +117,14 @@ export function Dj1887Motor({ company, anio, factores, factoresConfirmados, slip
     return { borradores: e.borradores, r: calcular1887(e.trabajadores, anio, factores, { accesorias: conf.sinAccesorias ? false : undefined, agricolas: conf.sinAgricolas ? false : undefined, factoresConfirmados }) };
   }, [slips, employees, terminos, anio, conf, factores, factoresConfirmados]);
   const obs: Observacion[] = borradores ? [{ nivel: 'PENDIENTE', codigo: 'BORRADORES', mensaje: `${borradores} liquidación(es) están en borrador y no se incluyen. Apruébalas o elimínalas.` }, ...r.observaciones] : r.observaciones;
+  const todas = r.filas.length ? [...obs, ...avisoEmpresa(company)] : obs;
   const t = r.totalActualizado, s = r.totalSinActualizar, listo = factoresCompletos(factores);
   const responder = (k: string, x: { finiquitado?: boolean; noGravada?: number; renta?: number }) => cambiar(p => ({ ...p, terminos: { ...p.terminos, [k]: { ...p.terminos?.[k], ...x } } }));
   const monto = (x: string) => (x.replace(/\D/g, '') === '' ? undefined : Number(x.replace(/\D/g, '')));
   return (
     <div className="space-y-3" data-dj="1887">
       <Encabezado titulo="DJ 1887" at={r.at} n={r.filas.length} onPlanilla={() => planilla(`DJ1887_revision_AT${r.at}.csv`, [versionDe(r.at).columnas['1887'], ...r.filas.map(f => columnas1887(f, r.at))])} />
-      <Estado lista={r.lista && !borradores} observaciones={obs} at={r.at} dj="1887" />
+      <Estado lista={r.lista && !borradores} observaciones={todas} at={r.at} dj="1887" />
       {r.filas.length > 0 && (
         <section className="bg-white border border-slate-200 rounded-xl p-3 space-y-3">
           <h4 className="text-xs font-semibold text-slate-900">Confirma estos datos</h4>
@@ -178,13 +185,13 @@ export function Dj1887Motor({ company, anio, factores, factoresConfirmados, slip
 export function Dj1879Motor({ company, anio, factores, factoresConfirmados, rcv }: Comun & { rcv: RCVDocument[] }) {
   const c = useConfirmaciones(company, anio);
   const { conf, cambiar } = c;
-  const r = useMemo(() => calcular1879(pagosParaDj(rcv, anio, conf), anio, factores, { islaPascua: conf.sinIslaPascua ? false : undefined, factoresConfirmados }), [rcv, anio, conf, factores, factoresConfirmados]);
+  const r = useMemo(() => calcular1879(pagosParaDj(rcv, anio, conf), anio, factores, { islaPascua: conf.sinIslaPascua ? false : undefined, factoresConfirmados, rutDeclarante: company.rut }), [rcv, anio, conf, factores, factoresConfirmados, company.rut]);
   const t = r.totalActualizado, listo = factoresCompletos(factores);
   const tipo = (rut: string, x: string) => cambiar(p => { const m = { ...p.tipoHonorario }; if (x) m[rut] = x as 'DIRECTOR_10'; else delete m[rut]; return { ...p, tipoHonorario: m }; });
   return (
     <div className="space-y-3" data-dj="1879">
       <Encabezado titulo="DJ 1879" at={r.at} n={r.filas.length} onPlanilla={() => planilla(`DJ1879_revision_AT${r.at}.csv`, [versionDe(r.at).columnas['1879'], ...r.filas.map(f => columnas1879(f, r.at))])} />
-      <Estado lista={r.lista} observaciones={r.observaciones} at={r.at} dj="1879" />
+      <Estado lista={r.lista} observaciones={r.filas.length ? [...r.observaciones, ...avisoEmpresa(company)] : r.observaciones} at={r.at} dj="1879" />
       {r.filas.length > 0 && (
         <section className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
           <h4 className="text-xs font-semibold text-slate-900">Confirma estos datos</h4>

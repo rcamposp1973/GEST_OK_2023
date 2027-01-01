@@ -1,6 +1,6 @@
 /**
  * Una ficha por año tributario. Para un año nuevo se agrega una ficha; las anteriores no se tocan, para poder rectificar.
- * `archivo` queda en null mientras no se tenga la estructura oficial del SII de ESE año: sin ella no se entrega archivo.
+ * `archivoHabilitado` pasa a true solo cuando el SII certifique el archivo de ESE año y entregue el código de casa de software.
  */
 export type TipoDj = '1887' | '1879';
 export interface VersionDj {
@@ -11,7 +11,7 @@ export interface VersionDj {
   tasas: { HONORARIO: number; DIRECTOR_10: number; DIRECTOR_35: number };
   /** Columnas de la Sección B en el orden del formulario */
   columnas: Record<TipoDj, string[]>;
-  archivo: Record<TipoDj, null>;
+  archivoHabilitado: Record<TipoDj, boolean>;
   fuente: string;
 }
 const rango = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => `C${a + i}`);
@@ -24,7 +24,7 @@ export const VERSIONES: Record<number, VersionDj> = {
       '1887': ['C0', 'C2', 'C3', 'C4', 'C5', 'C8', 'C33', 'C9', ...rango(19, 30), 'C31', ...rango(37, 48)],
       '1879': ['C0', 'C2', 'C3', 'C4', 'C5', ...rango(12, 23), 'C25', 'C11'],
     },
-    archivo: { '1887': null, '1879': null },
+    archivoHabilitado: { '1887': false, '1879': false },
     fuente: 'https://www.sii.cl/ayudas/ayudas_por_servicios/2120-formularios_y_plazos_2027-2171.html',
   },
 };
@@ -35,4 +35,4 @@ export const versionDe = (at: number): VersionDj => {
 };
 /** Motivo por el que no se entrega el archivo, o null si se puede. */
 export const motivoSinArchivo = (at: number, dj: TipoDj): string | null =>
-  versionDe(at).archivo[dj] ? null : `El archivo de la DJ ${dj} para el AT ${at} está bloqueado: falta incorporar el formato de registro oficial del SII.`;
+  versionDe(at).archivoHabilitado[dj] ? null : `El archivo de la DJ ${dj} para el AT ${at} está bloqueado: falta la certificación del SII como casa de software.`;

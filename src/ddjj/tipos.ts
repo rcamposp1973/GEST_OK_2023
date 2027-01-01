@@ -43,7 +43,7 @@ export interface PagoHonorario {
   /** Honorario art. 42 N° 2, director art. 48 con tasa 10% o 35%, o servicio en Isla de Pascua. undefined = no se sabe */
   tipo?: 'HONORARIO' | 'DIRECTOR_10' | 'DIRECTOR_35' | 'ISLA_PASCUA';
 }
-export interface Declarante { rut: string; razonSocial: string }
+export interface Declarante { rut: string; razonSocial: string; direccion?: string; comuna?: string; correo?: string; telefono?: string; rutRepresentante?: string }
 /** Respuestas del contador sobre toda la declaración. undefined = sin responder */
-export interface Opciones1887 { accesorias?: boolean; agricolas?: boolean; factoresConfirmados?: boolean }
-export interface Opciones1879 { islaPascua?: boolean; factoresConfirmados?: boolean }
+export interface Opciones1887 { accesorias?: boolean; agricolas?: boolean; factoresConfirmados?: boolean; rutDeclarante?: string }
+export interface Opciones1879 { islaPascua?: boolean; factoresConfirmados?: boolean; rutDeclarante?: string }

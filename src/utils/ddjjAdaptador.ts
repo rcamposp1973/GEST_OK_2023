@@ -1,12 +1,14 @@
 /** Traduce los datos de una empresa de Gest_OK a las entradas del motor de DDJJ (src/ddjj). No calcula ni supone. */
-import { normalizarRut, type PagoHonorario, type Trabajador } from '../ddjj';
-import type { ConfirmacionesDdjj, Employee, PayrollSlip, RCVDocument } from '../types';
+import { normalizarRut, type Declarante, type PagoHonorario, type Trabajador } from '../ddjj';
+import type { Company, ConfirmacionesDdjj, Employee, PayrollSlip, RCVDocument } from '../types';
 import type { FiniquitoGuardado } from './finiquitosGuardados';
 
 const r0 = (x: unknown) => Math.round(Number(x) || 0);
 const anioDe = (s: PayrollSlip) => s.year || Number((s.period || '').slice(0, 4));
 const mesDe = (s: PayrollSlip) => s.month || Number((s.period || '').slice(5, 7));
 const clave = (rut: string) => normalizarRut(rut) || rut;
+
+export const declaranteDe = (c: Company): Declarante => ({ rut: c.rut, razonSocial: c.razonSocial || c.name, direccion: c.address, comuna: c.comuna, correo: c.email, telefono: c.phone, rutRepresentante: c.legalRepRut });
 
 export interface TerminoGestok { clave: string; rut: string; nombre: string; fecha: string; finiquitado?: boolean; propuesto?: number; respuesta?: { finiquitado?: boolean; noGravada?: number; renta?: number } }
 

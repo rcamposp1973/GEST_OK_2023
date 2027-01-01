@@ -559,6 +559,17 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.102.0 — 01/01/2027
+
+**DJ 1887 y 1879: archivo con el formato oficial AT 2027 y validaciones del SII**
+
+- Generador del archivo para el SII según el Formato de Registro AT 2027. Sigue bloqueado en pantalla hasta tener la certificación como casa de software.
+- Se revisan validaciones publicadas por el SII antes de declarar: RUT de empresa, impuesto sobre 43%, mayor retención, renta en cero y RUT propio.
+- Avisa qué datos faltan en la ficha de la empresa para el archivo.
+- 1879: los pagos por Isla de Pascua marcan su mes y suman en los honorarios sin actualizar, como lo valida el SII.
+
+---
+
 ## 1.101.0 — 31/12/2026
 
 **DJ 1887 y 1879 según las instrucciones AT 2027 del SII**

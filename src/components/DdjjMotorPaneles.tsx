@@ -14,6 +14,9 @@ export const pesos = (n: number) => Math.round(n || 0).toLocaleString('es-CL');
 const fecha = (f: string) => f.split('-').reverse().join('/');
 type Cambiar = (f: (c: ConfirmacionesDdjj) => ConfirmacionesDdjj) => void;
 
+/** Un año nuevo parte con la configuración del anterior (cuentas, socios), nunca con sus respuestas ni montos. */
+const configuracionHeredada = (a?: ConfirmacionesDdjj): ConfirmacionesDdjj => (a ? { cuentasRetiros: a.cuentasRetiros, porAcciones: a.porAcciones, rutElaborador: a.rutElaborador, tipoDeclarante1835: a.tipoDeclarante1835, propietarios: a.propietarios?.map(({ acciones: _, ...p }) => p) } : {});
+
 /** Respuestas del contador de un año: se editan en pantalla y se guardan con el botón. */
 export function useConfirmaciones(company: Company, anio: number) {
   const [conf, setConf] = useState<ConfirmacionesDdjj>({});
@@ -25,7 +28,7 @@ export function useConfirmaciones(company: Company, anio: number) {
     let vigente = true;
     setConf({}); setSucio(false); setCargado(false); setMsg('');
     getDoc(doc(db, 'studies', company.studyId, 'companies', company.id))
-      .then(s => { if (vigente) { setConf(((s.data() as Company | undefined)?.ddjjConfirmaciones || {})[String(anio)] || {}); setCargado(true); } })
+      .then(s => { if (vigente) { const t = (s.data() as Company | undefined)?.ddjjConfirmaciones || {}; setConf(t[String(anio)] || configuracionHeredada(t[String(anio - 1)])); setCargado(true); } })
       .catch(() => { if (vigente) setMsg('No se pudieron leer las respuestas guardadas. Vuelve a abrir esta pestaña.'); });
     return () => { vigente = false; };
   }, [company.studyId, company.id, anio]);

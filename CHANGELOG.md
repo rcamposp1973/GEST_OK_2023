@@ -559,6 +559,18 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.104.0 — 01/01/2027
+
+**DDJJ según el régimen, DJ 1948 y configuración de arriendos**
+
+- Declaraciones Juradas parte en "Las de esta empresa": muestra solo las que corresponden a su régimen, con condición y plazo. Si el régimen no está definido, lo pregunta.
+- DJ 1948 de retiros, remesas y dividendos para 14 A y 14 D N° 3: se configuran las cuentas, avisa si no exigen RUT, lee los movimientos, imputa por fecha contra los registros y calcula el crédito. Informa accionistas aunque no haya dividendos.
+- DJ 1835: cada propiedad define su cuenta, cómo se reconoce (RUT, centro de costo o cuenta exclusiva) y a qué mes corresponde el comprobante. Avisa diferencias con la contabilidad.
+- DJ 1835: contrato por propiedad, con archivo en PDF o foto, y cálculo de los montos en pesos o UF.
+- La configuración pasa al año siguiente; las respuestas y los montos no.
+
+---
+
 ## 1.103.0 — 01/01/2027
 
 **DJ 1835: bienes raíces arrendados (AT 2027)**

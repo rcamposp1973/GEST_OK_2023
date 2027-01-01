@@ -1376,6 +1376,10 @@ export interface ConfirmacionesDdjj {
   /** clave: RUT|fecha de término */
   terminos?: Record<string, { finiquitado?: boolean; noGravada?: number; renta?: number }>;
   sinIslaPascua?: boolean; restoHonorarios?: boolean;
+  /** DJ 1948: cuentas donde se registran retiros, dividendos y remesas, y datos para imputarlos */
+  cuentasRetiros?: string[]; rutPorMovimiento?: Record<string, string>; porAcciones?: boolean; sinCreditos2016?: boolean; sinExcesosPrevios?: boolean; rutElaborador?: string;
+  propietarios?: { rut: string; nombre?: string; calidad?: 1 | 2; acciones?: number }[];
+  saldos1948?: { C9: number; C12: number; C13: number; rai: number; ddan: number; C10: number; C11: number; C15: number; C16: number; C32: number; sacSin: number; sacCon: number; tasaIdpc: number };
   /** DJ 1835: A arrendataria, C corredora */
   tipoDeclarante1835?: 'A' | 'C';
   tipoHonorario?: Record<string, 'DIRECTOR_10' | 'DIRECTOR_35'>;

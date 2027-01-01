@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
+import { BookOpen, FileText, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import type { ChartOfAccount, Company, Voucher } from '../types';
 import { calcular1835, columnas1835, COMUNAS, DESTINOS, versionDe } from '../ddjj';
-import { arriendoContabilizado, eliminarArriendo, escucharArriendos, guardarArriendo, nuevoArriendoId, propiedadDelAnio, type ArriendoGuardado } from '../utils/arriendos';
+import { abrirArchivo, eliminarArchivo, subirArchivo } from '../utils/archivosEmpresa';
+import { getOfficialUF } from '../utils/chileanEconomicIndicators';
+import { arriendoContabilizado, arriendoPorContrato, type ContratoArriendo, type ReglaArriendo, eliminarArriendo, escucharArriendos, guardarArriendo, nuevoArriendoId, propiedadDelAnio, type ArriendoGuardado } from '../utils/arriendos';
 import { formatearRut } from '../utils/rutFormato';
 import { factoresCompletos, MESES_DJ, type Factores } from '../utils/ddjjRenta';
 import { avisoEmpresa, Casilla, Encabezado, Estado, Guardar, Num, pesos, planilla, TH, Totales, useConfirmaciones } from './DdjjMotorPaneles';
@@ -23,14 +25,25 @@ export function Dj1835Motor({ company, anio, factores, factoresConfirmados, vouc
   useEffect(() => { setLista(null); setError(''); setEdita(null); return escucharArriendos(company.studyId, company.id, setLista, () => setError('No se pudieron leer las propiedades. Vuelve a abrir esta pestaña.')); }, [company.studyId, company.id]);
   const r = useMemo(() => calcular1835((lista || []).map(a => propiedadDelAnio(a, anio)), anio, factores, { tipoDeclarante: tipo, factoresConfirmados, rutDeclarante: company.rut }), [lista, anio, factores, tipo, factoresConfirmados, company.rut]);
   const listo = factoresCompletos(factores);
+  // Lo que falta configurar y lo que no calza con la contabilidad
+  const avisos = useMemo(() => (lista || []).flatMap(x => {
+    const q = x.etiqueta || 'Propiedad sin dirección', m = propiedadDelAnio(x, anio).montos, aviso = (codigo: string, t: string) => ({ nivel: 'AVISO' as const, codigo, mensaje: `${q}: ${t}` });
+    const vacio = m.every(y => y === null), contratoVigente = !!x.contrato?.inicio && x.contrato.inicio.slice(0, 4) <= String(anio) && (!x.contrato.termino || x.contrato.termino.slice(0, 4) >= String(anio));
+    if (vacio && contratoVigente) return [aviso('SIN_MONTOS', `tiene contrato vigente, pero no tiene montos en ${anio}. No se está informando.`)];
+    if (!x.contable?.cuentaId) return x.contrato?.monto ? [] : [aviso('CONTABLE', 'indica en qué cuenta se contabiliza o ingresa los datos del contrato.')];
+    const t = arriendoContabilizado(vouchers, x.contable, x.arrendadores?.[0]?.rut || '', anio).montos;
+    const dif = MESES_DJ.filter((_, i) => (t[i] || 0) !== (m[i] || 0));
+    if (vacio && t.some(y => y)) return [aviso('SIN_MONTOS', `la contabilidad tiene arriendos en ${anio}, pero la propiedad no tiene montos. No se está informando.`)];
+    return dif.length && m.some(y => y !== null) ? [aviso('DIFERENCIA', `los montos no son iguales a la contabilidad en ${dif.join(', ')}.`)] : [];
+  }), [lista, vouchers, anio]);
   const nueva = () => setEdita({ id: nuevoArriendoId(company.studyId, company.id), etiqueta: '', arrendadores: [{ rut: '', nombre: '' }], anios: {} });
-  const quitar = async (id: string) => { try { await eliminarArriendo(company.studyId, company.id, id); setBorrar(''); } catch (e: any) { setError('No se pudo eliminar: ' + (e?.message || e)); } };
+  const quitar = async (id: string) => { try { const arch = lista?.find(x => x.id === id)?.contrato?.archivoId; await eliminarArriendo(company.studyId, company.id, id); if (arch) await eliminarArchivo(company.studyId, company.id, arch).catch(() => {}); setBorrar(''); } catch (e: any) { setError('No se pudo eliminar: ' + (e?.message || e)); } };
   return (
     <div className="space-y-3" data-dj="1835">
       <Encabezado titulo="DJ 1835 Bienes raíces arrendados" at={r.at} dj="1835" n={r.filas.length} onPlanilla={() => planilla(`DJ1835_revision_AT${r.at}.csv`, [versionDe(r.at).columnas['1835'], ...r.filas.map(f => columnas1835(f, r.at))])} />
       <p className="text-xs text-slate-600">La presenta la empresa que <strong>arrienda</strong> una propiedad para su actividad, o el corredor que la administra o firma el contrato. El dueño no la presenta. El leasing no se informa.</p>
       {error && <p className="text-xs bg-rose-50 border border-rose-200 text-rose-900 rounded-xl px-3 py-2">{error}</p>}
-      <Estado lista={r.lista} observaciones={r.filas.length ? [...r.observaciones, ...avisoEmpresa(company)] : r.observaciones} at={r.at} dj="1835" />
+      <Estado lista={r.lista} observaciones={r.filas.length ? [...r.observaciones, ...avisos, ...avisoEmpresa(company)] : [...r.observaciones, ...avisos]} at={r.at} dj="1835" />
       <section className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
         <h4 className="text-xs font-semibold text-slate-900">¿Cómo declara la empresa en {anio}?</h4>
         <div className="flex flex-wrap gap-4">
@@ -95,25 +108,46 @@ function Formulario({ a, otras, anio, corredor, company, vouchers, accounts, onC
   const [guardando, setGuardando] = useState(false);
   useEffect(() => { const p = propiedadDelAnio(a, anio); setMontos(p.montos); setMesFirma(p.mesFirma); setMsg(''); }, [anio, a]);
   const cuentas = useMemo(() => accounts.filter(x => x.isImputable !== false).sort((x, y) => x.code.localeCompare(y.code)), [accounts]);
-  const [cuenta, setCuenta] = useState(() => (accounts.filter(x => x.isImputable !== false && x.type === 'Gasto' && /arriend/i.test(x.name))[0]?.id) || '');
+  const centros = useMemo(() => [...new Set(vouchers.flatMap(v => (v.lines || []).map(l => l.costCenter || '')).filter(Boolean))].sort(), [vouchers]);
+  const regla: ReglaArriendo = f.contable || { cuentaId: '', reconoce: 'RUT', desfase: 0 };
+  const ctr: ContratoArriendo = f.contrato || {};
+  const setRegla = (x: Partial<ReglaArriendo>) => setF(p => ({ ...p, contable: { ...(p.contable || { cuentaId: '', reconoce: 'RUT', desfase: 0 }), ...x } }));
+  const setCtr = (x: Partial<ContratoArriendo>) => setF(p => ({ ...p, contrato: { ...p.contrato, ...x } }));
   const set = (x: Partial<ArriendoGuardado>) => setF(p => ({ ...p, ...x }));
   const arr = f.arrendadores.length ? f.arrendadores : [{ rut: '', nombre: '' }];
   const setArr = (i: number, x: { rut?: string; nombre?: string }) => set({ arrendadores: arr.map((y, k) => (k === i ? { ...y, ...x } : y)) });
   const traer = () => {
     const rut = arr[0].rut;
-    if (!rut || !cuenta) { setMsg('Ingresa primero el RUT del arrendador y elige la cuenta.'); return; }
-    const t = arriendoContabilizado(vouchers, cuenta, rut, anio);
-    const partes: string[] = [];
+    if (!regla.cuentaId) { setMsg('Elige primero la cuenta donde se contabiliza el arriendo.'); return; }
+    if (regla.reconoce === 'RUT' && !rut) { setMsg('Ingresa primero el RUT del arrendador.'); return; }
+    if (regla.reconoce === 'CENTRO' && !regla.centro) { setMsg('Elige el centro de costo de esta propiedad.'); return; }
+    const t = arriendoContabilizado(vouchers, regla, rut, anio), partes: string[] = [];
     if (t.comprobantes.length) { setMontos(t.montos); partes.push(`Propuesta desde ${t.comprobantes.length} comprobante(s): N° ${t.comprobantes.slice(0, 15).join(', ')}${t.comprobantes.length > 15 ? '…' : ''}. Revisa cada mes antes de guardar.`); }
-    else partes.push(`No hay comprobantes de ${anio} con ese RUT en esa cuenta.`);
+    else partes.push(`No hay comprobantes de ${anio} que cumplan esa regla.`);
     if (t.conVariosRut.length) partes.push(`No se incluyeron, por tener más de un RUT: N° ${t.conVariosRut.join(', ')}.`);
-    if (otras.some(o => (o.arrendadores || []).some(x => formatearRut(x.rut) === formatearRut(rut)))) partes.push('Ojo: otra propiedad tiene el mismo arrendador. El monto es de las dos; repártelo.');
+    const igual = (o: ArriendoGuardado) => o.contable?.cuentaId === regla.cuentaId && o.contable.reconoce === regla.reconoce && (regla.reconoce === 'CUENTA' || (regla.reconoce === 'CENTRO' ? o.contable.centro === regla.centro : (o.arrendadores || []).some(x => formatearRut(x.rut) === formatearRut(rut))));
+    if (otras.some(igual)) partes.push('Ojo: otra propiedad usa la misma regla, así que el monto es de las dos. Repártelo o sepáralas por centro de costo.');
     setMsg(partes.join(' '));
+  };
+  const desdeContrato = () => {
+    if (!ctr.inicio || !ctr.monto) { setMsg('Ingresa la fecha de inicio y el arriendo mensual del contrato.'); return; }
+    const t = arriendoPorContrato(ctr, anio, getOfficialUF);
+    setMontos(t.montos);
+    setMsg(`Propuesta según el contrato. Revisa reajustes y meses de gracia.${t.sinUf.length ? ` Sin UF publicada para: ${t.sinUf.map(m => MESES_DJ[m - 1]).join(', ')}; ingrésalos a mano.` : ''}`);
+  };
+  const subir = async (file?: File) => {
+    if (!file) return;
+    setGuardando(true); setMsg('Subiendo el contrato…');
+    try { const x = await subirArchivo(company.studyId, company.id, file, `arriendo ${f.id}`); setCtr({ archivoId: x.id, archivoNombre: x.nombre }); setMsg('Contrato cargado. Guarda la propiedad para dejarlo asociado.'); }
+    catch (e: any) { setMsg(e?.message || String(e)); }
+    setGuardando(false);
   };
   const guardar = async () => {
     setGuardando(true);
     try {
+      const previo = a.contrato?.archivoId;
       await guardarArriendo(company.studyId, company.id, { ...f, arrendadores: arr.filter(x => x.rut.trim() || x.nombre?.trim()), anios: { ...f.anios, [String(anio)]: { montos, mesFirma } } });
+      if (previo && previo !== ctr.archivoId) await eliminarArchivo(company.studyId, company.id, previo).catch(() => {});
       onCerrar();
     } catch (e: any) { setMsg('No se pudo guardar: ' + (e?.message || e)); setGuardando(false); }
   };
@@ -151,9 +185,30 @@ function Formulario({ a, otras, anio, corredor, company, vouchers, accounts, onC
           {MESES_DJ.map((m, i) => <Et key={m} t={m}><input aria-label={`Arriendo ${m}`} inputMode="numeric" className={`${campo} text-right tabular-nums`} value={montos[i] === null ? '' : pesos(montos[i]!)} onChange={e => { const n = numero(e.target.value); setMontos(montos.map((x, k) => (k === i ? n ?? null : x))); }} /></Et>)}
         </div>
         <button onClick={repetir} disabled={montos.every(m => m === null)} className="text-xs text-indigo-700 font-semibold disabled:opacity-40">Repetir el monto en los meses vacíos que siguen</button>
-        <div className="flex flex-wrap items-end gap-2 bg-slate-50 border border-slate-200 rounded-lg p-2">
-          <div className="min-w-0 flex-1"><Et t="Traer desde la contabilidad, cuenta de arriendo"><select className={campo} value={cuenta} onChange={e => setCuenta(e.target.value)}><option value="">Elige la cuenta</option>{cuentas.map(x => <option key={x.id} value={x.id}>{x.code} {x.name}</option>)}</select></Et></div>
-          <button onClick={traer} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold flex items-center gap-1.5"><BookOpen className="w-3.5 h-3.5" /> Proponer montos</button>
+      </div>
+      <div className="grid lg:grid-cols-2 gap-3">
+        <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
+          <p className="text-xs font-semibold text-slate-900">¿Dónde y cómo se contabiliza este arriendo?</p>
+          <Et t="Cuenta donde queda el gasto"><select className={campo} value={regla.cuentaId} onChange={e => setRegla({ cuentaId: e.target.value })}><option value="">Falta indicar</option>{cuentas.map(x => <option key={x.id} value={x.id}>{x.code} {x.name}{/arriend/i.test(x.name) ? ' (sugerida)' : ''}</option>)}</select></Et>
+          <Et t="Cómo se reconoce esta propiedad en la cuenta"><select className={campo} value={regla.reconoce} onChange={e => setRegla({ reconoce: e.target.value as 'RUT' })}><option value="RUT">Por el RUT del arrendador</option><option value="CENTRO">Por centro de costo</option><option value="CUENTA">La cuenta es solo de esta propiedad</option></select></Et>
+          {regla.reconoce === 'CENTRO' && <Et t="Centro de costo"><select className={campo} value={regla.centro || ''} onChange={e => setRegla({ centro: e.target.value })}><option value="">Falta indicar</option>{centros.map(x => <option key={x}>{x}</option>)}</select></Et>}
+          <Et t="El comprobante corresponde al arriendo de"><select className={campo} value={regla.desfase} onChange={e => setRegla({ desfase: Number(e.target.value) as 0 })}><option value={0}>El mismo mes de su fecha</option><option value={-1}>El mes anterior (se contabiliza después)</option><option value={1}>El mes siguiente (se contabiliza por anticipado)</option></select></Et>
+          <button onClick={traer} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold flex items-center gap-1.5"><BookOpen className="w-3.5 h-3.5" /> Traer montos de la contabilidad</button>
+        </div>
+        <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
+          <p className="text-xs font-semibold text-slate-900">Contrato</p>
+          <div className="grid grid-cols-2 gap-2">
+            <Et t="Inicio"><input type="date" className={campo} value={ctr.inicio || ''} onChange={e => setCtr({ inicio: e.target.value })} /></Et>
+            <Et t="Término (vacío si sigue vigente)"><input type="date" className={campo} value={ctr.termino || ''} onChange={e => setCtr({ termino: e.target.value })} /></Et>
+            <Et t="Moneda"><select className={campo} value={ctr.moneda || 'CLP'} onChange={e => setCtr({ moneda: e.target.value as 'UF' })}><option value="CLP">Pesos</option><option value="UF">UF</option></select></Et>
+            <Et t="Arriendo mensual sin IVA"><input aria-label="Arriendo mensual del contrato" inputMode="decimal" className={`${campo} text-right`} defaultValue={ctr.monto ? String(ctr.monto).replace('.', ',') : ''} onBlur={e => { const n = Number(e.target.value.replace(/\./g, '').replace(',', '.')); setCtr({ monto: n > 0 ? n : undefined }); }} /></Et>
+            {ctr.moneda === 'UF' && <Et t="Día de pago (para la UF)"><input inputMode="numeric" className={campo} value={ctr.diaPago ?? ''} onChange={e => setCtr({ diaPago: numero(e.target.value) })} /></Et>}
+          </div>
+          <div className="flex flex-wrap gap-2 items-center">
+            <button onClick={desdeContrato} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold">Calcular montos del contrato</button>
+            <label className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold cursor-pointer">{ctr.archivoId ? 'Cambiar archivo' : 'Subir contrato (PDF o foto)'}<input type="file" accept=".pdf,.jpg,.jpeg,.png" className="hidden" disabled={guardando} onChange={e => { subir(e.target.files?.[0]); e.target.value = ''; }} /></label>
+            {ctr.archivoId && <button onClick={() => abrirArchivo(company.studyId, company.id, ctr.archivoId!).catch(e => setMsg(e?.message || String(e)))} className="text-xs text-indigo-700 font-semibold flex items-center gap-1"><FileText className="w-3.5 h-3.5" /> {ctr.archivoNombre || 'Ver contrato'}</button>}
+          </div>
         </div>
       </div>
       {msg && <p className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3 py-2">{msg}</p>}

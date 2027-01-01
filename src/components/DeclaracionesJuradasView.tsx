@@ -1,5 +1,5 @@
 import { formatearRut } from '../utils/rutFormato';
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { 
   FileText, Download, CheckCircle2, AlertTriangle, 
   Building2, Users, FileSpreadsheet, ShieldCheck, Sparkles, HelpCircle,
@@ -11,7 +11,10 @@ import CuadraturaRetencionesView from './CuadraturaRetencionesView';
 import { Dj1887Panel, Dj1879Panel, FactoresEditor, useFactores } from './DdjjRentaPaneles';
 import { Dj1887Motor, Dj1879Motor } from './DdjjMotorPaneles';
 import { Dj1835Motor } from './DdjjArriendos';
-import { VERSIONES } from '../ddjj';
+import { Dj1948Motor } from './DdjjRetiros';
+import { DdjjResumen } from './DdjjResumen';
+import { aplicaDj, VERSIONES, type RegimenDj } from '../ddjj';
+import { regimenRes19 } from '../utils/res19/exigibilidad';
 import { calcularDj1887, calcularDj1879 } from '../utils/ddjjRenta';
 
 interface DeclaracionesJuradasViewProps {
@@ -38,7 +41,14 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
   // Desde el AT 2027 se usa el motor nuevo; los años anteriores quedan con el cálculo que ya tenían
   const conMotor = !!VERSIONES[selectedYear + 1];
   const factoresConfirmados = fact.oficial || fact.guardados;
-  const [activeDjTab, setActiveDjTab] = useState<'DJ_1887' | 'DJ_1879' | 'DJ_1835' | 'DJ_1847' | 'CUADRATURA'>('CUADRATURA');
+  const [activeDjTab, setActiveDjTab] = useState<'RESUMEN' | 'DJ_1887' | 'DJ_1879' | 'DJ_1835' | 'DJ_1948' | 'DJ_1847' | 'CUADRATURA'>('RESUMEN');
+  // Solo se muestran las DDJJ del régimen de la empresa
+  const regimenDe = (x?: string): RegimenDj | null => { const r = regimenRes19(x); return r === 'SIN_DEFINIR' ? null : r; };
+  const [regimen, setRegimen] = useState<RegimenDj | null>(() => regimenDe(company.regimenTributario));
+  useEffect(() => { setRegimen(regimenDe(company.regimenTributario)); setActiveDjTab('RESUMEN'); }, [company.id, company.regimenTributario]);
+  const de1948 = conMotor && (regimen === '14A' || regimen === '14D3') ? regimen : null;
+  const ve1847 = aplicaDj('1847', regimen);
+  useEffect(() => { if ((activeDjTab === 'DJ_1948' && !de1948) || (activeDjTab === 'DJ_1847' && !ve1847)) setActiveDjTab('RESUMEN'); }, [activeDjTab, de1948, ve1847]);
 
   // Modal de Certificados Oficiales SII
   const [showCertModal, setShowCertModal] = useState<boolean>(false);
@@ -66,7 +76,7 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
             </h2>
           </div>
           <p className="text-xs text-slate-300 mt-1">
-            Confección de declaraciones juradas oficiales (DJ 1887, DJ 1879, DJ 1835) y emisión de certificados legales para trabajadores y profesionales
+            Confección de declaraciones juradas oficiales según el régimen de la empresa, y emisión de certificados legales para trabajadores y profesionales
           </p>
         </div>
 
@@ -88,6 +98,14 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
 
       {/* TABS DE DDJJ */}
       <div className="flex border-b border-slate-200 gap-2 overflow-x-auto whitespace-nowrap">
+        <button
+          onClick={() => setActiveDjTab('RESUMEN')}
+          className={`pb-3 px-4 text-xs font-bold border-b-2 transition-all cursor-pointer ${
+            activeDjTab === 'RESUMEN' ? 'border-slate-900 text-slate-900 font-extrabold' : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          Las de esta empresa
+        </button>
         <button
           onClick={() => setActiveDjTab('CUADRATURA')}
           className={`pb-3 px-4 text-xs font-bold border-b-2 transition-all cursor-pointer ${
@@ -132,7 +150,17 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
           <span>DJ 1835 - Arriendos</span>
         </button>}
 
-        <button
+        {de1948 && <button
+          onClick={() => setActiveDjTab('DJ_1948')}
+          className={`pb-3 px-4 text-xs font-bold border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
+            activeDjTab === 'DJ_1948' ? 'border-violet-600 text-violet-950 font-extrabold' : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Users className="w-4 h-4 text-violet-600" />
+          <span>DJ 1948 - Retiros y dividendos</span>
+        </button>}
+
+        {ve1847 && <button
           onClick={() => setActiveDjTab('DJ_1847')}
           className={`pb-3 px-4 text-xs font-bold border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
             activeDjTab === 'DJ_1847' ? 'border-emerald-600 text-emerald-950 font-extrabold' : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -140,10 +168,12 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
         >
           <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
           <span>DJ 1847 - Balance 8 Columnas e Inventario</span>
-        </button>
+        </button>}
       </div>
 
       {/* ========================================================================= */}
+      {activeDjTab === 'RESUMEN' && <DdjjResumen company={company} regimen={regimen} onRegimen={r => setRegimen(r)} onAbrir={dj => setActiveDjTab(`DJ_${dj}` as 'DJ_1887')} />}
+      {activeDjTab === 'DJ_1948' && de1948 && <Dj1948Motor company={company} anio={selectedYear} regimen={de1948} factores={fact.factores} factoresConfirmados={factoresConfirmados} vouchers={vouchers} accounts={accounts} />}
       {activeDjTab === 'CUADRATURA' && (
         <CuadraturaRetencionesView
           studyId={studyId} company={company} anio={selectedYear}
@@ -153,7 +183,7 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
 
       {/* CONTENIDO TAB DJ 1887 (SUELDOS Y REMUNERACIONES) */}
       {/* ========================================================================= */}
-      {(activeDjTab === 'DJ_1887' || activeDjTab === 'DJ_1879' || (activeDjTab === 'DJ_1835' && conMotor)) && (
+      {(activeDjTab === 'DJ_1887' || activeDjTab === 'DJ_1879' || ((activeDjTab === 'DJ_1835' || activeDjTab === 'DJ_1948') && conMotor)) && (
         <FactoresEditor company={company} anio={selectedYear} factores={fact.factores} setFactores={fact.setFactores} propuesta={fact.propuesta} guardados={fact.guardados} oficial={fact.oficial} />
       )}
       {activeDjTab === 'DJ_1835' && (conMotor

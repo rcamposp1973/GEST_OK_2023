@@ -6,6 +6,7 @@
  *  - Formato múltiple: primero el tipo de sección y todas las columnas; las de otras secciones quedan vacías.
  * El manual publicado todavía es el del año anterior. Solo se habilitan las DJ cuyas columnas coinciden, campo a campo y largo a largo,
  * con el formato de registro AT 2027: 1835, 1909, 1947 y 1948. La 1887 y la 1879 cambiaron (ya no llevan el préstamo del 3 %) y esperan el manual 2027.
+ * La 1943 también espera: el manual pide secciones B y C que el formato 2027 ya no tiene.
  */
 import type { Fila1835, Resultado1835 } from './dj1835';
 import type { Fila1948, Resultado1948 } from './dj1948';

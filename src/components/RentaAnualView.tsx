@@ -16,7 +16,7 @@ import { db, auth } from '../lib/firebase';
 import type { Company, ChartOfAccount, Voucher } from '../types';
 import { getNaturaleza } from '../utils/ifrsClassification';
 import {
-  AjusteRenta, ID_AJUSTE_CPT_AF, AJUSTES_SUGERIDOS, NOMBRE_REGIMEN, TASA_IDPC_SUGERIDA, RegimenRenta, HojaRenta, ResultadoRenta, tasaIdpcSugerida,
+  AjusteRenta, ID_AJUSTE_CPT_AF, AJUSTES_SUGERIDOS, NOMBRE_REGIMEN, RegimenRenta, HojaRenta, ResultadoRenta, tasaIdpcSugerida,
   calcularRenta, datosContablesDelAnio, hojaInicial, normalizarRegimen, movimientoCuentaDelAnio, sugerirCuentaPpm, esquemaAnexo2,
 } from '../utils/rentaAnual';
 
@@ -55,7 +55,7 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
   const [anio, setAnio] = useState<number>(anioControlado ?? anioDefecto);
   useEffect(() => { if (anioControlado !== undefined && anioControlado !== anio) setAnio(anioControlado); }, [anioControlado]); // eslint-disable-line react-hooks/exhaustive-deps
   const datos = useMemo(() => datosContablesDelAnio(vouchers as any, accounts, anio), [vouchers, accounts, anio]);
-  const [hoja, setHoja] = useState<HojaRenta>(() => hojaInicial(normalizarRegimen(company.regimenTributario), datos));
+  const [hoja, setHoja] = useState<HojaRenta>(() => hojaInicial(normalizarRegimen(company.regimenTributario), datos, anio));
   const [guardando, setGuardando] = useState(false);
   const [aviso, setAviso] = useState<string>('');
   const [guardadaEnBD, setGuardadaEnBD] = useState(false);
@@ -67,8 +67,8 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
     getDoc(ref).then(s => {
       if (!vivo) return;
       setGuardadaEnBD(s.exists());
-      if (s.exists()) setHoja({ ...hojaInicial(normalizarRegimen(company.regimenTributario), datos), ...(s.data() as any).hoja });
-      else setHoja({ ...hojaInicial(normalizarRegimen(company.regimenTributario), datos), cuentaPpmId: sugerirCuentaPpm(accounts) });
+      if (s.exists()) setHoja({ ...hojaInicial(normalizarRegimen(company.regimenTributario), datos, anio), ...(s.data() as any).hoja });
+      else setHoja({ ...hojaInicial(normalizarRegimen(company.regimenTributario), datos, anio), cuentaPpmId: sugerirCuentaPpm(accounts) });
     }).catch(() => {});
     return () => { vivo = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -347,6 +347,7 @@ export const RentaAnualView: React.FC<Props> = ({ studyId, company, accounts, vo
                 onChange={n => set({ tasaIdpc: n })}
                 className="w-24 border border-slate-300 rounded-lg px-2 py-1 text-right font-mono text-sm" />
             </div>
+            {hoja.tasaIdpc !== tasaIdpcSugerida(hoja.regimen, anio) && <p className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3 py-2">La tasa legal del año {anio} para este régimen es {String(tasaIdpcSugerida(hoja.regimen, anio)).replace('.', ',')} %.{!soloLectura && <button type="button" onClick={() => set({ tasaIdpc: tasaIdpcSugerida(hoja.regimen, anio) })} className="ml-2 font-semibold underline">Usar esa tasa</button>}</p>}
             <Fila label="Impuesto de Primera Categoría" value={res.idpc} />
             <div className="flex flex-wrap items-center justify-between gap-2 py-1.5">
               <div className="flex flex-wrap items-center gap-2">

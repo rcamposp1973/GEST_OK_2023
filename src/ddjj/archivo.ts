@@ -15,6 +15,7 @@ import type { Resultado1887 } from './dj1887';
 import type { Resultado1879 } from './dj1879';
 import type { Resultado1835 } from './dj1835';
 import { COL_1909, type Resultado1909 } from './dj1909';
+import { COL_1943, TOTAL_1943, type Resultado1943 } from './dj1943';
 import { COL_1947, type Resultado1947 } from './dj1947';
 import type { Resultado1948 } from './dj1948';
 import { normalizarRut, rutValido } from './comun';
@@ -59,6 +60,12 @@ export const REGISTROS: Record<TipoDj, { largo: number; tipos: Record<string, Ca
     'R1.1': [['tipo', 'N', 1], ['orden', 'N', 1], ['at00', 'N', 6], ['form', 'N', 4], ['pres', 'C', 1], ['folio', 'N', 7], ...folioAnterior.slice(0, -1), ['b', 'C', 1], ...Array.from({ length: 5 }, (): Campo => ['cero', 'N', 1]), ...rut('rut'), ['razon', 'C', 30], ['direccion', 'C', 35], ['comuna', 'C', 15], ['correo', 'C', 30], ...fax, ...fono, ['empresa', 'C', 2], ['cliente', 'N', 4], ...caja],
     'R2': [...cuerpo.slice(0, -2), ...rut('C16'), ...rut('C2'), ['C3', 'C', 2], ...COL_1909.map((c): Campo => [c, 'N', 15]), ['C17', 'N', 15], ['C9', 'N', 7], ['b', 'C', 64]],
     'R3.1': [...resumen, ['C15', 'N', 10], ...['C10', 'C11', 'C12', 'C13', 'C14', 'C18'].map((c): Campo => [c, 'N', 18]), ...pie, ['b', 'C', 45]],
+  } },
+  '1943': { largo: 211, tipos: {
+    'R0': control(10, 211),
+    'R1.1': [['tipo', 'N', 1], ['orden', 'N', 1], ['at00', 'N', 6], ['form', 'N', 4], ['pres', 'C', 1], ['folio', 'N', 7], ...folioAnterior, ...rut('rut'), ['razon', 'C', 30], ['direccion', 'C', 35], ['comuna', 'C', 15], ['correo', 'C', 30], ...fax, ...fono, ['empresa', 'C', 2], ['cliente', 'N', 4], ...caja, ['b', 'C', 7]],
+    'R2': [...cuerpo.slice(0, -2), ...rut('C13'), ...COL_1943.map((c): Campo => [c, 'N', 18]), ['C22', 'N', 7], ['b', 'C', 28]],
+    'R3.1': [...resumen, ...COL_1943.map((c): Campo => [TOTAL_1943[c], 'N', 20]), ['C30', 'N', 10], ...pie],
   } },
   '1947': { largo: 271, tipos: {
     'R0': control(10, 271),
@@ -170,6 +177,10 @@ export function archivo1909(r: Resultado1909, d: Declarante, o: OpcionesArchivo)
   if (!r.lista) throw new Error('La declaración todavía tiene errores o datos pendientes.');
   return armar('1909', r.at, d, o, r.filas.map(f => ({ ...f.v, C16: 0, C16Dv: '', ...conRut('C2', f.rut), C3: f.tipo, C17: 0, C9: f.certificado })),
     { C15: r.filas.length, C10: r.totales.C4, C11: r.totales.C5, C12: r.totales.C6, C13: r.totales.C7, C14: r.totales.C8, C18: 0 });
+}
+export function archivo1943(r: Resultado1943, d: Declarante, o: OpcionesArchivo) {
+  if (!r.lista) throw new Error('La declaración todavía tiene errores o datos pendientes.');
+  return armar('1943', r.at, d, o, r.filas.map(f => ({ ...f.v, ...conRut('C13', f.rut), C22: f.certificado })), { ...Object.fromEntries(COL_1943.map(c => [TOTAL_1943[c], r.totales[c]])), C30: r.filas.length });
 }
 export function archivo1947(r: Resultado1947, d: Declarante, o: OpcionesArchivo) {
   if (!r.lista) throw new Error('La declaración todavía tiene errores o datos pendientes.');

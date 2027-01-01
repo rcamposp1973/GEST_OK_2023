@@ -1,5 +1,6 @@
 // Hoja de trabajo de Renta: RLI / base imponible y Capital Propio Tributario por régimen.
 // Es un papel de trabajo REFERENCIAL: el contador revisa y valida cada ajuste. No reemplaza al F22.
+import { tasaIdpc } from './normativaRenta';
 import { getNaturaleza } from './ifrsClassification';
 import { ORIGEN_APERTURA, ORIGEN_CIERRE } from './cierreAnio';
 
@@ -11,18 +12,9 @@ export const NOMBRE_REGIMEN: Record<RegimenRenta, string> = {
   '14_D8_PROPYME_TRANSPARENTE': 'Pro Pyme Transparente (14 D N° 8)',
 };
 
-// Tasas del Impuesto de Primera Categoría para el año comercial 2026 (AT 2027). Editables en pantalla.
-export const TASA_IDPC_SUGERIDA: Record<RegimenRenta, number> = {
-  '14_A_SEMI_INTEGRADO': 27,
-  '14_D3_PROPYME_GENERAL': 12.5,
-  '14_D8_PROPYME_TRANSPARENTE': 0, // la base imponible se atribuye a los dueños
-};
-
-/** Tasa IDPC sugerida según régimen y año comercial. Pro Pyme General: 12,5% en 2025-2027, 15% en 2028 y 25% desde 2029 (Ley 21.755). */
-export function tasaIdpcSugerida(r: RegimenRenta, anio: number): number {
-  if (r === '14_D3_PROPYME_GENERAL') return anio >= 2025 && anio <= 2027 ? 12.5 : anio === 2028 ? 15 : anio >= 2029 ? 25 : 10;
-  return TASA_IDPC_SUGERIDA[r];
-}
+/** Tasa de Primera Categoría del año comercial. El transparente no paga: tributan sus dueños. */
+export const tasaIdpcSugerida = (r: RegimenRenta, anio: number): number =>
+  (r === '14_D8_PROPYME_TRANSPARENTE' ? 0 : tasaIdpc(r === '14_A_SEMI_INTEGRADO' ? '14A' : '14D3', anio));
 
 export interface AjusteRenta { id: string; concepto: string; tipo: 'AGREGADO' | 'DEDUCCION'; monto: number; }
 
@@ -201,9 +193,9 @@ export function calcularRenta(datos: DatosContablesAnio, hoja: HojaRenta): Resul
   };
 }
 
-export function hojaInicial(regimen: RegimenRenta, datos: DatosContablesAnio): HojaRenta {
+export function hojaInicial(regimen: RegimenRenta, datos: DatosContablesAnio, anio: number): HojaRenta {
   return {
-    regimen, tasaIdpc: tasaIdpcSugerida(regimen, new Date().getFullYear() - 1), ajustes: [], ppmPagados: 0, otrosCreditos: 0, ajustesCpt: [],
+    regimen, tasaIdpc: tasaIdpcSugerida(regimen, anio), ajustes: [], ppmPagados: 0, otrosCreditos: 0, ajustesCpt: [],
     capitalAportado: datos.capitalSugerido, aumentosCapital: 0, disminucionesCapital: 0,
     utilidadesTributariasAnteriores: 0, retirosDelAnio: 0,
   };

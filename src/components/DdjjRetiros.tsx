@@ -18,13 +18,13 @@ const SALDOS: [keyof Saldos1948, string, boolean?][] = [
 export const Paso = ({ n, t, children }: { n: number; t: string; children: React.ReactNode }) => <section className="bg-white border border-slate-200 rounded-xl p-3 space-y-2"><h4 className="text-xs font-semibold text-slate-900">{n}. {t}</h4>{children}</section>;
 
 /** Elige las cuentas de retiros y completa el RUT de los movimientos que no lo traen. Lo usan la DJ 1948 y la DJ 1947. */
-export function PasoCuentasRetiros({ conf, set, accounts, movimientos }: { conf: ConfirmacionesDdjj; set: (x: Partial<ConfirmacionesDdjj>) => void; accounts: ChartOfAccount[]; movimientos: MovimientoRetiro[] }) {
+export function PasoCuentasRetiros({ conf, set, accounts, movimientos, n = 1 }: { conf: ConfirmacionesDdjj; set: (x: Partial<ConfirmacionesDdjj>) => void; accounts: ChartOfAccount[]; movimientos: MovimientoRetiro[]; n?: number }) {
   const elegidas = conf.cuentasRetiros || [];
   const imputables = useMemo(() => accounts.filter(x => x.isImputable !== false).sort((a, b) => a.code.localeCompare(b.code)), [accounts]);
   const sugeridas = imputables.filter(x => !elegidas.includes(x.id) && /retiro|dividendo|remesa/i.test(x.name));
   const sinRut = movimientos.filter(m => !m.rutEnLinea);
   return (
-    <Paso n={1} t="Cuentas donde se registran">
+    <Paso n={n} t="Cuentas donde se registran los retiros">
       <div className="flex flex-wrap gap-2">{elegidas.map(id => { const a = accounts.find(x => x.id === id); return <span key={id} className="text-xs bg-slate-100 border border-slate-200 rounded-lg px-2 py-1 flex items-center gap-1.5">{a ? `${a.code} ${a.name}` : 'Cuenta eliminada'}{a && <em className="not-italic text-slate-500">{a.requiereAuxiliarRUT ? 'exige RUT' : 'no exige RUT'}</em>}<button aria-label={`Quitar ${a?.name || 'cuenta'}`} onClick={() => set({ cuentasRetiros: elegidas.filter(x => x !== id) })}><X className="w-3 h-3" /></button></span>; })}</div>
       {sugeridas.length > 0 && <p className="text-xs text-slate-600 flex flex-wrap gap-2 items-center">Sugeridas por su nombre: {sugeridas.map(a => <button key={a.id} onClick={() => set({ cuentasRetiros: [...elegidas, a.id] })} className="px-2 py-1 border border-indigo-200 text-indigo-800 rounded-lg">+ {a.code} {a.name}</button>)}</p>}
       <select aria-label="Agregar cuenta de retiros" className={campo} value="" onChange={e => e.target.value && set({ cuentasRetiros: [...elegidas, e.target.value] })}><option value="">Agregar otra cuenta…</option>{imputables.filter(a => !elegidas.includes(a.id)).map(a => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select>

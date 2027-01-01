@@ -1382,6 +1382,9 @@ export interface ConfirmacionesDdjj {
   /** DJ 1909: cuentas de gastos rechazados, a quién benefició cada gasto ('NO' = a ningún propietario) y uso de bienes */
   cuentasRechazados?: string[]; cuentasSinBeneficiario?: string[]; beneficiarioPorMovimiento?: Record<string, string>; sinMasBeneficios?: boolean; sinBeneficios1909?: boolean;
   usos1909?: { rut: string; clase: 'AUTO' | 'RAIZ' | 'OTRO' | 'GARANTIA'; detalle?: string; valor?: number; depreciacion?: number; meses?: number; pagado?: number }[];
+  /** DJ 1943: renta presunta y contabilidad simplificada; retiros por RUT si la contabilidad no está en el sistema */
+  datos1943?: { presunta?: boolean; simplificada?: boolean; actividades?: { clase: 'AGRICOLA' | 'PASAJEROS' | 'CARGA' | 'MINERA'; detalle?: string; valor?: number }[]; totales?: { C15?: number; C19?: number; C20?: number; C21?: number; C32?: number; C33?: number } };
+  retirosManuales?: Record<string, number>;
   /** DJ 1947: totales de la empresa por asignar */
   totales1947?: { C3: number; C4: number; C6: number; C7: number; C8: number; C9: number; C11: number; C12: number; C13: number; C14: number };
   saldos1948?: { C9: number; C12: number; C13: number; rai: number; ddan: number; C10: number; C11: number; C15: number; C16: number; C32: number; sacSin: number; sacCon: number; tasaIdpc: number };

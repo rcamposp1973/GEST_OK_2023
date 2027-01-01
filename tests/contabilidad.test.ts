@@ -199,13 +199,13 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
   const d=R.datosContablesDelAnio(vs as any,plan,2026);
   ok('renta: utilidad contable 2026 = 3.000 (excluye anulados y otros años)', d.utilidadContable===3000 && d.ingresos===5000 && d.gastos===2000);
   ok('renta: activos/pasivos al 31-12 con historia previa', d.activos===6000 && d.pasivos===2000 && d.capitalSugerido===1000);
-  const h=R.hojaInicial('14_D3_PROPYME_GENERAL',d); h.ajustes=[{id:'a',concepto:'GR',tipo:'AGREGADO',monto:500},{id:'b',concepto:'DNP',tipo:'DEDUCCION',monto:1500}]; h.ppmPagados=100;
+  const h=R.hojaInicial('14_D3_PROPYME_GENERAL', d, 2026); h.ajustes=[{id:'a',concepto:'GR',tipo:'AGREGADO',monto:500},{id:'b',concepto:'DNP',tipo:'DEDUCCION',monto:1500}]; h.ppmPagados=100;
   const r=R.calcularRenta(d,h);
   ok('renta 14D3: RLI 2.000, IDPC 12,5% = 250, saldo 150', r.rli===2000 && r.idpc===250 && r.saldoImpuesto===150);
   ok('renta 14D3: CPT simplificado = capital 1.000 + base 2.000', r.cpt===3000);
-  const ra=R.calcularRenta(d,{...R.hojaInicial('14_A_SEMI_INTEGRADO',d),ajustes:h.ajustes});
+  const ra=R.calcularRenta(d,{...R.hojaInicial('14_A_SEMI_INTEGRADO', d, 2026),ajustes:h.ajustes});
   ok('renta 14A: IDPC 27% y CPT = activos - pasivos', ra.idpc===540 && ra.cpt===4000);
-  const r8=R.calcularRenta(d,{...R.hojaInicial('14_D8_PROPYME_TRANSPARENTE',d),ajustes:[{id:'x',concepto:'p',tipo:'DEDUCCION',monto:9000}]});
+  const r8=R.calcularRenta(d,{...R.hojaInicial('14_D8_PROPYME_TRANSPARENTE', d, 2026),ajustes:[{id:'x',concepto:'p',tipo:'DEDUCCION',monto:9000}]});
   ok('renta 14D8: sin IDPC; pérdida tributaria si la base es negativa', r8.idpc===0 && r8.rli===0 && r8.perdidaTributaria===6000);
 }
 {
@@ -1461,6 +1461,23 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
   ok('Motor 1947: participación incompleta, retiro ajeno y empresario individual', cod(M.calcular1947([{ rut: R(1), porcentaje: 50 }], tt, [{ rut: R(9), monto: 1 }], 2026, '76000000-0')).filter(c => c === 'SUMA' || c === 'RETIRO_AJENO').length === 2 && cod(M.calcular1947([{ rut: R(1), porcentaje: 100 }], tt, [], 2026, '12345678-5')).includes('H2992') && !M.calcular1947(p47, M.TOTALES_1947_VACIOS, [], 2026, '76000000-0').corresponde);
   const a47 = M.archivo1947(n7, dec, { certificacion: cer, correlativo: 1 });
   ok('CSV y archivo 1947 según formato', M.csv1947(n7).contenido.split('\r\n')[1] === `2;${dv(2)};333;0;77;0;33;0;0;0;0;0;${n7.filas[1].v.C14};2` && a47.registros.every(x => x.length === 271) && Number(en(a47.registros[5], 34, 53)) === 1000 && Number(en(a47.registros[5], 234, 253)) === 10);
+  // DJ 1943 y reforma tributaria
+  const N = await import('../src/utils/normativaRenta');
+  const serie = (r: any) => [2023, 2024, 2026, 2027, 2028, 2029, 2035].map(a => N.tasaIdpc(r, a)).join();
+  ok('Tasas de Primera Categoría por año y régimen (Leyes 21.755, 21.850 y 21.866)', serie('14A') === '27,27,27,25.5,24,23,23' && serie('14B') === '25,25,25,25,24,23,23' && serie('14D3') === '10,12.5,12.5,12.5,15,23,23');
+  ok('Restitución según el año del crédito y rebaja de PPM', [2026, 2027, 2028, 2029].map(N.restitucionCredito).join() === '35,30,20,0' && [2026, 2027, 2028, 2029, 2030].map(N.rebajaPpmEneroMarzo).join() === '0,5.56,5.88,4.17,0');
+  const Pp = await import('../src/utils/f29Ppm');
+  ok('PPM: avisa la rebaja de enero a marzo en 14 A y baja Pro Pyme desde 2029', Pp.tasaPpmSugerida('14_A_SEMI_INTEGRADO', 2027).nota.includes('5,56%') && !Pp.tasaPpmSugerida('14_A_SEMI_INTEGRADO', 2026).nota.includes('Enero') && Pp.tasaPpmSugerida('14_D3_PROPYME_GENERAL', 2029).tasa === 0.23);
+  const Ra = await import('../src/utils/rentaAnual');
+  ok('Renta: la hoja nueva usa la tasa del año que se está viendo', Ra.hojaInicial('14_A_SEMI_INTEGRADO', {} as any, 2027).tasaIdpc === 25.5 && Ra.hojaInicial('14_D3_PROPYME_GENERAL', {} as any, 2024).tasaIdpc === 12.5 && Ra.tasaIdpcSugerida('14_D8_PROPYME_TRANSPARENTE', 2027) === 0);
+  const pr43 = [{ rut: R(1), porcentaje: 60 }, { rut: R(2), porcentaje: 40 }];
+  const n3 = M.calcular1943({ presunta: true, actividades: [{ clase: 'AGRICOLA', valor: 100000005 }, { clase: 'CARGA', valor: 20000000 }, { clase: 'MINERA', valor: 1000000 }] }, pr43, [{ rut: R(2), monto: 77 }], 2026, '76000000-0');
+  ok('Motor 1943: 10 % del avalúo o valor, crédito de 25 % y reparto al peso', n3.lista && n3.totales.C14 === 13000001 && n3.totales.C15 === 3250000 && n3.filas[1].v.C17 === 77 && n3.filas[0].v.C17 === 0 && n3.filas[0].v.C14 + n3.filas[1].v.C14 === 13000001);
+  const s3 = M.calcular1943({ simplificada: true, actividades: [{ clase: 'AGRICOLA', valor: 999 }], totales: { C15: 50, C19: 1000, C20: 250 } }, pr43, [], 2026, '76000000-0');
+  ok('Motor 1943: contabilidad simplificada no mezcla la renta presunta', s3.lista && s3.totales.C14 === 0 && s3.totales.C15 === 0 && s3.totales.C19 === 1000 && s3.totales.C20 === 250);
+  ok('Motor 1943: crédito excedido, repetido, participación y persona natural', cod(M.calcular1943({ presunta: true, actividades: [{ clase: 'AGRICOLA', valor: 1000 }], totales: { C15: 26 } }, pr43, [], 2026, '76000000-0')).includes('H2441') && cod(M.calcular1943({ simplificada: true, totales: { C19: 1 } }, [pr43[0], pr43[0]], [], 2026, '76000000-0')).filter(c => c === 'H2446' || c === 'SUMA').length === 2 && cod(M.calcular1943({}, pr43, [], 2026, '12345678-5')).filter(c => c === 'TIPO' || c === 'PERSONA').length === 2);
+  const a43 = M.archivo1943(n3, dec, { certificacion: cer, correlativo: 1 });
+  ok('Archivo 1943 según formato', a43.registros.every(x => x.length === 211) && Number(en(a43.registros[3], 69, 86)) === 77 && Number(en(a43.registros[4], 24, 43)) === 13000001 && Number(en(a43.registros[4], 184, 193)) === 2 && !M.csvHabilitado(2027, '1943'));
   ok('DDJJ por régimen: cada empresa ve solo las suyas', M.ddjjDelRegimen('14D3').map(d => d.dj).join() === '1835,1879,1887,1909,1948,1946' && M.ddjjDelRegimen('14D8').some(d => d.dj === '1947') && !M.aplicaDj('1926', '14D3') && M.aplicaDj('1926', '14A') && !M.aplicaDj('1948', null));
   const Rc = await import('../src/utils/retirosContables');
   const mr = Rc.movimientosDeRetiros([{ id: 'a', voucherNumber: 1, date: '2026-05-01', lines: [{ accountId: 'r', accountCode: '1', accountName: 'R', debit: 100, credit: 0 }, { accountId: 'x', debit: 0, credit: 100 }] }, { id: 'b', voucherNumber: 2, date: '2026-06-01', lines: [{ accountId: 'r', debit: 0, credit: 30, auxiliaryRut: R(1) }] }, { id: 'c', voucherNumber: 3, date: '2026-12-31', origin: 'CIERRE_ANIO', lines: [{ accountId: 'r', debit: 0, credit: 70 }] }] as any, ['r'], 2026, { 'a|0': R(1) });
@@ -1590,7 +1607,7 @@ import { crearPdfLiquidacion } from '../src/utils/liquidacionPdf';
     ok('Res. 19: sin respuestas, el estado de RAI/DDAN/REX es exigible y provisorio', X.evaluarRegistrosRes19('14A', X.RESPUESTAS_VACIAS).find(e => e.id === 'RAI_DDAN_REX')!.faltaResponder === true); }
   { const R = await import('../src/utils/rentaAnual');
     const datos: any = { ingresos: 1000, gastos: 400, utilidadContable: 600, activos: 0, pasivos: 0, patrimonioContable: 0, capitalSugerido: 0, comprobantesUsados: 1, comprobantesDescuadrados: 0 };
-    const hoja: any = { ...R.hojaInicial('14_A_SEMI_INTEGRADO', datos), ajustes: [
+    const hoja: any = { ...R.hojaInicial('14_A_SEMI_INTEGRADO', datos, 2026), ajustes: [
       { id: '1', concepto: 'Gastos rechazados', tipo: 'AGREGADO', monto: 100 },
       { id: '2', concepto: 'Depreciación tributaria', tipo: 'DEDUCCION', monto: 200 },
       { id: '3', concepto: 'Incentivo al ahorro (Art. 14 E)', tipo: 'DEDUCCION', monto: 50 } ], pagoVoluntarioIdpc: 30 };

@@ -98,7 +98,7 @@ const descargarCsv = (f: { nombre: string; contenido: string }) => {
 };
 export const CsvSii = ({ at, dj, lista, generar, enPantalla }: { at: number; dj: TipoDj; lista: boolean; generar?: () => { nombre: string; contenido: string }; enPantalla?: string }) => {
   const [msg, setMsg] = useState('');
-  if (!csvHabilitado(at, dj) || !generar) return <p className="text-xs text-slate-600">El CSV para el Importador de Datos del SII se habilitará cuando el SII publique el formato {at} de esta declaración.</p>;
+  if (!csvHabilitado(at, dj) || !generar) return <p className="text-xs text-slate-600">El CSV para el Importador de Datos del SII se habilitará cuando el SII publique el formato {at} de esta declaración. Mientras tanto, los datos se pueden copiar en el formulario en pantalla de sii.cl.</p>;
   return (
     <section className="bg-white border border-slate-200 rounded-xl p-3 space-y-2 text-xs text-slate-700">
       <div className="flex flex-wrap items-center gap-3">

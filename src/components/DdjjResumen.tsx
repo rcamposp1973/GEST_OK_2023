@@ -4,7 +4,7 @@ import { db } from '../lib/firebase';
 import type { Company } from '../types';
 import { ddjjDelRegimen, type RegimenDj } from '../ddjj';
 
-export const NOMBRE_REGIMEN: Record<RegimenDj, string> = { '14A': 'Régimen General (14 A)', '14D3': 'Pro Pyme General (14 D N° 3)', '14D8': 'Pro Pyme Transparente (14 D N° 8)', PRESUNTA: 'Renta presunta' };
+export const NOMBRE_REGIMEN: Record<RegimenDj, string> = { '14A': 'Régimen General (14 A)', '14D3': 'Pro Pyme General (14 D N° 3)', '14D8': 'Pro Pyme Transparente (14 D N° 8)', PRESUNTA: 'Renta presunta o contabilidad simplificada (14 B)' };
 const VALOR: Record<RegimenDj, string> = { '14A': '14_A_SEMI_INTEGRADO', '14D3': '14_D3_PROPYME_GENERAL', '14D8': '14_D8_PROPYME_TRANSPARENTE', PRESUNTA: 'RENTA_PRESUNTA' };
 
 /** DDJJ que le tocan a la empresa según su régimen. Si no está definido, lo pregunta. */

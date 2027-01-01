@@ -12,10 +12,12 @@ export { beneficioDeUso, calcular1909, columnas1909, TIPOS_BENEFICIARIO } from '
 export type { Fila1909, Resultado1909, TipoBeneficiario, Uso1909 } from './dj1909';
 export { calcular1947, columnas1947, TOTALES_1947_VACIOS } from './dj1947';
 export type { Fila1947, Resultado1947, Totales1947 } from './dj1947';
+export { calcular1943, columnas1943, rentaPresunta } from './dj1943';
+export type { Actividad1943, Datos1943, Fila1943, Resultado1943 } from './dj1943';
 export { csv1835, csv1909, csv1947, csv1948, csvHabilitado } from './csv';
 export { aplicaDj, ddjjDelRegimen } from './regimen';
 export type { RegimenDj } from './regimen';
 export { COMUNAS } from './comunas';
-export { archivo1835, archivo1948, archivo1909, archivo1947, archivo1879, archivo1887, faltaDelDeclarante, REGISTROS } from './archivo';
+export { archivo1835, archivo1948, archivo1909, archivo1943, archivo1947, archivo1879, archivo1887, faltaDelDeclarante, REGISTROS } from './archivo';
 export type { Certificacion, OpcionesArchivo } from './archivo';
 export { rutValido, normalizarRut } from './comun';

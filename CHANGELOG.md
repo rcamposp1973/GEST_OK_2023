@@ -559,6 +559,17 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.106.0 — 01/01/2027
+
+**DJ 1943 y tasas de la reforma tributaria (Leyes 21.850 y 21.866)**
+
+- DJ 1943 para renta presunta y contabilidad simplificada: calcula la renta por predio o vehículo, propone el crédito, reparte por participación e informa los retiros. Queda fuera para personas naturales y empresarios individuales.
+- Tasa de Primera Categoría por año comercial en una sola tabla: 14 A 27 % en 2026, 25,5 % en 2027, 24 % en 2028 y 23 % desde 2029. Pro Pyme General pasa a 23 % desde 2029.
+- Corregido: Pro Pyme General 2024 sugería 10 % y es 12,5 %. Una hoja de Renta nueva usa la tasa del año que se está viendo.
+- Renta avisa si la tasa guardada no es la legal del año. El F29 avisa la rebaja del PPM de enero a marzo en 14 A.
+
+---
+
 ## 1.105.0 — 01/01/2027
 
 **CSV para el Importador de Datos del SII, DJ 1909 y DJ 1947**

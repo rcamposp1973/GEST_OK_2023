@@ -7,12 +7,13 @@
  *  - "Total de registros a transmitir" se cuenta con todos los registros, incluido el tipo 0.
  *  - Los registros se separan con CR+LF.
  *  - Checksum del declarante en cero.
- *  - En una rectificatoria, el código de presentación del folio anterior es M (Instrucciones Generales).
+ *  - En una rectificatoria de la 1887 y la 1879, el código del folio anterior es M (Instrucciones Generales). En la 1835 el formato dice I.
  *  - Folio de un RUT menor a 10.000.000: no se genera.
  */
 import type { Declarante } from './tipos';
 import type { Resultado1887 } from './dj1887';
 import type { Resultado1879 } from './dj1879';
+import type { Resultado1835 } from './dj1835';
 import { normalizarRut, rutValido } from './comun';
 import type { TipoDj } from './versiones';
 
@@ -42,6 +43,13 @@ export const REGISTROS: Record<TipoDj, { largo: number; tipos: Record<string, Ca
     'R1.1': [['tipo', 'N', 1], ['orden', 'N', 1], ['at00', 'N', 6], ['form', 'N', 4], ['pres', 'C', 1], ['folio', 'N', 7], ...folioAnterior, ...rut('rut'), ['razon', 'C', 30], ['direccion', 'C', 35], ['comuna', 'C', 15], ['correo', 'C', 30], ...fax, ...fono, ['empresa', 'C', 2], ['cliente', 'N', 4], ...caja],
     'R2': [...cuerpo, ['C3', 'N', 12], ['C4', 'N', 12], ['C5', 'N', 12], ...MES12.map((i): Campo => [`C${12 + i}`, 'C', 1]), ['C25', 'N', 15], ['C11', 'N', 7], ['b', 'C', 102]],
     'R3.1': [...resumen, ['C7', 'N', 15], ['C8', 'N', 15], ['C9', 'N', 15], ['C27', 'N', 18], ['C10', 'N', 10], ['C28', 'N', 18], ...pie, ['b', 'C', 72]],
+  } },
+  '1835': { largo: 111, tipos: {
+    'R0': control(7, 111),
+    'R1.1': [['tipo', 'N', 1], ['orden', 'N', 1], ['at', 'N', 4], ['form', 'N', 4], ['pres', 'C', 1], ['folio', 'N', 7], ...folioAnterior.slice(0, -1), ['b', 'C', 1], ...rut('rut'), ['razon', 'C', 30], ['direccion', 'C', 35]],
+    'R1.2': [['tipo', 'N', 1], ['orden', 'N', 1], ['comuna', 'C', 15], ['correo', 'C', 30], ...fax, ...fono, ['empresa', 'C', 2], ['cliente', 'N', 4], ...caja, ['b', 'C', 23]],
+    'R2': [...cuerpo.slice(0, -2), ['tipoDeclarante', 'C', 1], ['manzana', 'N', 5], ['predio', 'N', 3], ['comunaCod', 'N', 3], ['comunaNom', 'C', 15], ...rut('C3'), ...rut('C4'), ['C5', 'N', 15], ...MES12.map((i): Campo => [`C${8 + i}`, 'C', 1]), ['C20', 'N', 1], ['C21', 'N', 1], ['C22', 'C', 1], ['C23', 'N', 1], ['b', 'C', 12]],
+    'R3': [['tipo', 'N', 1], ['form', 'N', 4], ['pres', 'C', 1], ['folio', 'N', 7], ...rut('rut'), ['C6', 'N', 7], ['C7', 'N', 18], ...pie, ['b', 'C', 46]],
   } },
   '1887': { largo: 323, tipos: {
     'R0': control(7, 323),
@@ -79,7 +87,7 @@ const grabar = (campos: Campo[], v: Valores): string => campos.map(([k, tipo, la
   if (k === 'cero') return '0'.repeat(largo);
   const x = v[k];
   if (x === undefined) throw new Error(`Archivo DDJJ: falta el campo ${k}.`);
-  if (tipo === 'N') {
+  if (tipo === 'N' && x !== '') { // '' = campo que el formato pide en blanco
     const n = Number(x);
     if (!Number.isInteger(n) || n < 0 || String(n).length > largo) throw new Error(`Archivo DDJJ: el valor ${x} no cabe en el campo ${k}.`);
     return String(n).padStart(largo, '0');
@@ -98,7 +106,7 @@ function armar(dj: TipoDj, at: number, d: Declarante, o: OpcionesArchivo, filas:
   const base: Valores = {
     at, at00: at * 100, form: Number(dj), ...conRut('rut', d.rut), registros: filas.length + claves.length - 1, empresa: c.codigoEmpresa, cliente: c.numeroCliente, version: c.numeroVersion,
     pres: 'I', tipoDj: original ? 'O' : 'R', folio,
-    ...(original ? { rutAnterior: 0, rutAnteriorDv: '0', presAnterior: ' ', folioAnterior: 0 } : { ...conRut('rutAnterior', d.rut), presAnterior: 'M', folioAnterior: folio - 1 }),
+    ...(original ? { rutAnterior: 0, rutAnteriorDv: '0', presAnterior: ' ', folioAnterior: 0 } : { ...conRut('rutAnterior', d.rut), presAnterior: dj === '1835' ? 'I' : 'M', folioAnterior: folio - 1 }),
     razon: limpio(d.razonSocial), direccion: limpio(d.direccion!), comuna: limpio(d.comuna!), correo: texto(d.correo!.trim()), pais: 56, area: Number(fono9.slice(0, 2)), telefono: Number(fono9.slice(2)),
     ...conRut('rep', d.rutRepresentante!), ...totales,
   };
@@ -122,6 +130,13 @@ export function archivo1887(r: Resultado1887, d: Declarante, o: OpcionesArchivo)
     ...Object.fromEntries(MES12.map(i => [`C${49 + i}`, r.ingresoMensualTotal[i]])),
     C13: a.rentaNeta, C14: a.impuestoUnico, C15: a.mayorRetencion, C16: a.noGravada, C35: a.exenta, C17: a.zonaExtrema, C18: r.filas.length,
   });
+}
+export function archivo1835(r: Resultado1835, d: Declarante, o: OpcionesArchivo) {
+  if (!r.lista) throw new Error('La declaración todavía tiene errores o datos pendientes.');
+  return armar('1835', r.at, d, o, r.filas.map(f => ({
+    tipoDeclarante: r.tipoDeclarante, manzana: f.manzana, predio: f.predio, comunaCod: f.comuna, comunaNom: limpio(f.comunaNombre), ...conRut('C3', f.arrendador), ...(f.arrendatario ? conRut('C4', f.arrendatario) : { C4: '', C4Dv: '' }),
+    C5: f.monto, ...Object.fromEntries(MES12.map(i => [`C${8 + i}`, f.letras[i]])), C20: f.amoblado, C21: f.destino, C22: f.dfl2 ? 'X' : '', C23: f.naturaleza,
+  })), { C6: r.filas.length, C7: r.total });
 }
 export function archivo1879(r: Resultado1879, d: Declarante, o: OpcionesArchivo) {
   if (!r.lista) throw new Error('La declaración todavía tiene errores o datos pendientes.');

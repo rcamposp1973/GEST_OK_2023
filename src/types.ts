@@ -1376,6 +1376,8 @@ export interface ConfirmacionesDdjj {
   /** clave: RUT|fecha de término */
   terminos?: Record<string, { finiquitado?: boolean; noGravada?: number; renta?: number }>;
   sinIslaPascua?: boolean; restoHonorarios?: boolean;
+  /** DJ 1835: A arrendataria, C corredora */
+  tipoDeclarante1835?: 'A' | 'C';
   tipoHonorario?: Record<string, 'DIRECTOR_10' | 'DIRECTOR_35'>;
 }
 export interface ContratoLaboral {

@@ -10,6 +10,7 @@ import CertificadosOficialesSiiModal from './CertificadosOficialesSiiModal';
 import CuadraturaRetencionesView from './CuadraturaRetencionesView';
 import { Dj1887Panel, Dj1879Panel, FactoresEditor, useFactores } from './DdjjRentaPaneles';
 import { Dj1887Motor, Dj1879Motor } from './DdjjMotorPaneles';
+import { Dj1835Motor } from './DdjjArriendos';
 import { VERSIONES } from '../ddjj';
 import { calcularDj1887, calcularDj1879 } from '../utils/ddjjRenta';
 
@@ -37,7 +38,7 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
   // Desde el AT 2027 se usa el motor nuevo; los años anteriores quedan con el cálculo que ya tenían
   const conMotor = !!VERSIONES[selectedYear + 1];
   const factoresConfirmados = fact.oficial || fact.guardados;
-  const [activeDjTab, setActiveDjTab] = useState<'DJ_1887' | 'DJ_1879' | 'DJ_1847' | 'CUADRATURA'>('CUADRATURA');
+  const [activeDjTab, setActiveDjTab] = useState<'DJ_1887' | 'DJ_1879' | 'DJ_1835' | 'DJ_1847' | 'CUADRATURA'>('CUADRATURA');
 
   // Modal de Certificados Oficiales SII
   const [showCertModal, setShowCertModal] = useState<boolean>(false);
@@ -65,7 +66,7 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
             </h2>
           </div>
           <p className="text-xs text-slate-300 mt-1">
-            Confección de declaraciones juradas oficiales (DJ 1887, DJ 1879, DJ 1847) y emisión de certificados legales para trabajadores y profesionales
+            Confección de declaraciones juradas oficiales (DJ 1887, DJ 1879, DJ 1835) y emisión de certificados legales para trabajadores y profesionales
           </p>
         </div>
 
@@ -86,7 +87,7 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
       </div>
 
       {/* TABS DE DDJJ */}
-      <div className="flex border-b border-slate-200 gap-2">
+      <div className="flex border-b border-slate-200 gap-2 overflow-x-auto whitespace-nowrap">
         <button
           onClick={() => setActiveDjTab('CUADRATURA')}
           className={`pb-3 px-4 text-xs font-bold border-b-2 transition-all cursor-pointer ${
@@ -121,6 +122,16 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
           </span>
         </button>
 
+        {conMotor && <button
+          onClick={() => setActiveDjTab('DJ_1835')}
+          className={`pb-3 px-4 text-xs font-bold border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
+            activeDjTab === 'DJ_1835' ? 'border-sky-600 text-sky-950 font-extrabold' : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Building2 className="w-4 h-4 text-sky-600" />
+          <span>DJ 1835 - Arriendos</span>
+        </button>}
+
         <button
           onClick={() => setActiveDjTab('DJ_1847')}
           className={`pb-3 px-4 text-xs font-bold border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
@@ -142,9 +153,12 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
 
       {/* CONTENIDO TAB DJ 1887 (SUELDOS Y REMUNERACIONES) */}
       {/* ========================================================================= */}
-      {(activeDjTab === 'DJ_1887' || activeDjTab === 'DJ_1879') && (
+      {(activeDjTab === 'DJ_1887' || activeDjTab === 'DJ_1879' || (activeDjTab === 'DJ_1835' && conMotor)) && (
         <FactoresEditor company={company} anio={selectedYear} factores={fact.factores} setFactores={fact.setFactores} propuesta={fact.propuesta} guardados={fact.guardados} oficial={fact.oficial} />
       )}
+      {activeDjTab === 'DJ_1835' && (conMotor
+        ? <Dj1835Motor company={company} anio={selectedYear} factores={fact.factores} factoresConfirmados={factoresConfirmados} vouchers={vouchers} accounts={accounts} />
+        : <p className="bg-white border border-slate-200 rounded-xl p-4 text-xs text-slate-700">La DJ 1835 está disponible desde el año comercial 2026.</p>)}
       {activeDjTab === 'DJ_1887' && conMotor && (
         <Dj1887Motor company={company} anio={selectedYear} slips={savedSlips} employees={employees} factores={fact.factores} factoresConfirmados={factoresConfirmados} />
       )}

@@ -3,18 +3,19 @@ import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { AlertTriangle, CheckCircle2, CircleHelp, FileSpreadsheet, Lock, Save } from 'lucide-react';
 import { db } from '../lib/firebase';
 import type { Company, ConfirmacionesDdjj, Employee, PayrollSlip, RCVDocument } from '../types';
+import type { TipoDj } from '../ddjj/versiones';
 import { calcular1879, calcular1887, columnas1879, columnas1887, faltaDelDeclarante, motivoSinArchivo, versionDe, type Observacion } from '../ddjj';
 import { declaranteDe, pagosParaDj, terminosDelAnio, trabajadoresParaDj } from '../utils/ddjjAdaptador';
 import { escucharFiniquitos, type FiniquitoGuardado } from '../utils/finiquitosGuardados';
 import { formatearRut } from '../utils/rutFormato';
 import { factoresCompletos, MESES_DJ, type Factores } from '../utils/ddjjRenta';
 
-const pesos = (n: number) => Math.round(n || 0).toLocaleString('es-CL');
+export const pesos = (n: number) => Math.round(n || 0).toLocaleString('es-CL');
 const fecha = (f: string) => f.split('-').reverse().join('/');
 type Cambiar = (f: (c: ConfirmacionesDdjj) => ConfirmacionesDdjj) => void;
 
 /** Respuestas del contador de un año: se editan en pantalla y se guardan con el botón. */
-function useConfirmaciones(company: Company, anio: number) {
+export function useConfirmaciones(company: Company, anio: number) {
   const [conf, setConf] = useState<ConfirmacionesDdjj>({});
   const [sucio, setSucio] = useState(false);
   const [cargado, setCargado] = useState(false);
@@ -39,18 +40,18 @@ function useConfirmaciones(company: Company, anio: number) {
 }
 
 /** Datos de la empresa que pide el archivo: no afectan los montos, por eso son aviso. */
-const avisoEmpresa = (c: Company): Observacion[] => {
+export const avisoEmpresa = (c: Company): Observacion[] => {
   const f = faltaDelDeclarante(declaranteDe(c));
   return f.length ? [{ nivel: 'AVISO', codigo: 'DECLARANTE', mensaje: `Completa en la ficha de la empresa: ${f.join(', ')}. Los pide el archivo del SII.` }] : [];
 };
 
-const Casilla = ({ marcada, onChange, children }: { marcada?: boolean; onChange: (x: boolean) => void; children: React.ReactNode }) => (
+export const Casilla = ({ marcada, onChange, children }: { marcada?: boolean; onChange: (x: boolean) => void; children: React.ReactNode }) => (
   <label className="flex items-start gap-2 text-xs text-slate-800 cursor-pointer">
     <input type="checkbox" checked={!!marcada} onChange={e => onChange(e.target.checked)} className="mt-0.5" /><span>{children}</span>
   </label>
 );
 
-function Estado({ lista, observaciones, at, dj }: { lista: boolean; observaciones: Observacion[]; at: number; dj: '1887' | '1879' }) {
+export function Estado({ lista, observaciones, at, dj }: { lista: boolean; observaciones: Observacion[]; at: number; dj: TipoDj }) {
   const grupos: [Observacion['nivel'], string, string, React.ReactNode][] = [
     ['ERROR', 'Errores', 'bg-rose-50 border-rose-200 text-rose-900', <AlertTriangle className="w-4 h-4" />],
     ['PENDIENTE', 'Falta confirmar', 'bg-amber-50 border-amber-200 text-amber-900', <CircleHelp className="w-4 h-4" />],
@@ -73,7 +74,7 @@ function Estado({ lista, observaciones, at, dj }: { lista: boolean; observacione
   );
 }
 
-const Guardar = ({ c }: { c: ReturnType<typeof useConfirmaciones> }) => (
+export const Guardar = ({ c }: { c: ReturnType<typeof useConfirmaciones> }) => (
   <div className="flex items-center gap-2">
     <button onClick={c.guardar} disabled={!c.sucio} className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40"><Save className="w-3.5 h-3.5" /> Guardar respuestas</button>
     {c.msg && <span className="text-xs text-slate-700">{c.msg}</span>}
@@ -81,19 +82,19 @@ const Guardar = ({ c }: { c: ReturnType<typeof useConfirmaciones> }) => (
   </div>
 );
 
-function planilla(nombre: string, filas: (string | number)[][]) {
+export function planilla(nombre: string, filas: (string | number)[][]) {
   const url = URL.createObjectURL(new Blob(['\ufeff' + filas.map(f => f.map(x => (typeof x === 'number' ? x : `"${String(x).replace(/"/g, '""')}"`)).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a'); a.href = url; a.download = nombre; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
-const Encabezado = ({ titulo, at, n, onPlanilla }: { titulo: string; at: number; n: number; onPlanilla: () => void }) => (
+export const Encabezado = ({ titulo, at, dj, n, onPlanilla }: { titulo: string; at: number; dj: TipoDj; n: number; onPlanilla: () => void }) => (
   <div className="flex flex-wrap items-center justify-between gap-2">
-    <p className="text-xs text-slate-600">{titulo} · Año tributario {at} · {n} informado(s) · Vence el {fecha(versionDe(at).vencimiento)}</p>
+    <p className="text-xs text-slate-600">{titulo} · Año tributario {at} · {n} informado(s) · Vence el {fecha(versionDe(at).vencimientos[dj])}</p>
     <button disabled={!n} onClick={onPlanilla} title="Borrador con los códigos del formulario. No es el archivo para subir al SII."
       className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40"><FileSpreadsheet className="w-3.5 h-3.5" /> Planilla de revisión</button>
   </div>
 );
-const Totales = ({ titulo, items }: { titulo: string; items: [string, string, number][] }) => (
+export const Totales = ({ titulo, items }: { titulo: string; items: [string, string, number][] }) => (
   <div className="bg-white border border-slate-200 rounded-xl p-3">
     <p className="font-semibold text-slate-900 text-xs mb-2">{titulo}</p>
     <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-1 text-xs">
@@ -101,8 +102,8 @@ const Totales = ({ titulo, items }: { titulo: string; items: [string, string, nu
     </dl>
   </div>
 );
-const TH = ({ children, der }: { children?: React.ReactNode; der?: boolean }) => <th className={`px-2 py-1.5 ${der ? 'text-right' : 'text-left'}`}>{children}</th>;
-const Num = ({ v }: { v: number }) => <td className="px-2 py-1 text-right tabular-nums">{pesos(v)}</td>;
+export const TH = ({ children, der }: { children?: React.ReactNode; der?: boolean }) => <th className={`px-2 py-1.5 ${der ? 'text-right' : 'text-left'}`}>{children}</th>;
+export const Num = ({ v }: { v: number }) => <td className="px-2 py-1 text-right tabular-nums">{pesos(v)}</td>;
 
 interface Comun { company: Company; anio: number; factores: Factores; factoresConfirmados: boolean }
 
@@ -123,7 +124,7 @@ export function Dj1887Motor({ company, anio, factores, factoresConfirmados, slip
   const monto = (x: string) => (x.replace(/\D/g, '') === '' ? undefined : Number(x.replace(/\D/g, '')));
   return (
     <div className="space-y-3" data-dj="1887">
-      <Encabezado titulo="DJ 1887" at={r.at} n={r.filas.length} onPlanilla={() => planilla(`DJ1887_revision_AT${r.at}.csv`, [versionDe(r.at).columnas['1887'], ...r.filas.map(f => columnas1887(f, r.at))])} />
+      <Encabezado titulo="DJ 1887" at={r.at} dj="1887" n={r.filas.length} onPlanilla={() => planilla(`DJ1887_revision_AT${r.at}.csv`, [versionDe(r.at).columnas['1887'], ...r.filas.map(f => columnas1887(f, r.at))])} />
       <Estado lista={r.lista && !borradores} observaciones={todas} at={r.at} dj="1887" />
       {r.filas.length > 0 && (
         <section className="bg-white border border-slate-200 rounded-xl p-3 space-y-3">
@@ -190,7 +191,7 @@ export function Dj1879Motor({ company, anio, factores, factoresConfirmados, rcv 
   const tipo = (rut: string, x: string) => cambiar(p => { const m = { ...p.tipoHonorario }; if (x) m[rut] = x as 'DIRECTOR_10'; else delete m[rut]; return { ...p, tipoHonorario: m }; });
   return (
     <div className="space-y-3" data-dj="1879">
-      <Encabezado titulo="DJ 1879" at={r.at} n={r.filas.length} onPlanilla={() => planilla(`DJ1879_revision_AT${r.at}.csv`, [versionDe(r.at).columnas['1879'], ...r.filas.map(f => columnas1879(f, r.at))])} />
+      <Encabezado titulo="DJ 1879" at={r.at} dj="1879" n={r.filas.length} onPlanilla={() => planilla(`DJ1879_revision_AT${r.at}.csv`, [versionDe(r.at).columnas['1879'], ...r.filas.map(f => columnas1879(f, r.at))])} />
       <Estado lista={r.lista} observaciones={r.filas.length ? [...r.observaciones, ...avisoEmpresa(company)] : r.observaciones} at={r.at} dj="1879" />
       {r.filas.length > 0 && (
         <section className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">

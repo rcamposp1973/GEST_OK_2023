@@ -559,6 +559,17 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.103.0 — 01/01/2027
+
+**DJ 1835: bienes raíces arrendados (AT 2027)**
+
+- Nueva pestaña en Declaraciones Juradas: ficha por propiedad con rol, comuna, arrendadores, destino y arriendo de cada mes. La ficha queda guardada y cada año solo se agregan los montos.
+- Propone los montos desde la contabilidad, según la cuenta de arriendo y el RUT del arrendador.
+- Sirve para la empresa arrendataria y para el corredor de propiedades.
+- Aplica las validaciones del SII y arma el archivo con el formato oficial. El archivo sigue bloqueado hasta la certificación.
+
+---
+
 ## 1.102.0 — 01/01/2027
 
 **DJ 1887 y 1879: archivo con el formato oficial AT 2027 y validaciones del SII**

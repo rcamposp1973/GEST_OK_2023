@@ -15,7 +15,7 @@ const fecha = (f: string) => f.split('-').reverse().join('/');
 type Cambiar = (f: (c: ConfirmacionesDdjj) => ConfirmacionesDdjj) => void;
 
 /** Un año nuevo parte con la configuración del anterior (cuentas, socios), nunca con sus respuestas ni montos. */
-const configuracionHeredada = (a?: ConfirmacionesDdjj): ConfirmacionesDdjj => (a ? { cuentasRetiros: a.cuentasRetiros, cuentasRechazados: a.cuentasRechazados, clasif1847: a.clasif1847, ajustes1926: a.ajustes1926, ante1847: a.ante1847 ? { actividad: a.ante1847.actividad, entidad: a.ante1847.entidad, anioIfrs: a.ante1847.anioIfrs } : undefined, cuentasSinBeneficiario: a.cuentasSinBeneficiario, porAcciones: a.porAcciones, rutElaborador: a.rutElaborador, tipoDeclarante1835: a.tipoDeclarante1835, propietarios: a.propietarios?.map(({ acciones: _, ...p }) => p) } : {});
+const configuracionHeredada = (a?: ConfirmacionesDdjj): ConfirmacionesDdjj => (a ? { cuentasRetiros: a.cuentasRetiros, cuentasRechazados: a.cuentasRechazados, cuentasExterior: a.cuentasExterior, beneficiarios1946: a.beneficiarios1946, pagadorNatural: a.pagadorNatural, clasif1847: a.clasif1847, ajustes1926: a.ajustes1926, ante1847: a.ante1847 ? { actividad: a.ante1847.actividad, entidad: a.ante1847.entidad, anioIfrs: a.ante1847.anioIfrs } : undefined, cuentasSinBeneficiario: a.cuentasSinBeneficiario, porAcciones: a.porAcciones, rutElaborador: a.rutElaborador, tipoDeclarante1835: a.tipoDeclarante1835, propietarios: a.propietarios?.map(({ acciones: _, ...p }) => p) } : {});
 
 /** Respuestas del contador de un año: se editan en pantalla y se guardan con el botón. */
 export function useConfirmaciones(company: Company, anio: number) {

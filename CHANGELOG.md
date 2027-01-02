@@ -559,6 +559,16 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.108.0 — 01/01/2027
+
+**DJ 1946, pagos a personas sin residencia en Chile**
+
+- Ficha de cada beneficiario en el exterior, que queda para los años siguientes, y una línea por pago con sus datos del F50.
+- Los pagos se pueden traer desde las cuentas donde se contabilizan; avisa los que falta informar.
+- Solo ofrece los códigos del F50 que el SII admite para cada operación. Entrega el CSV para el Importador de Datos.
+
+---
+
 ## 1.107.0 — 01/01/2027
 
 **DJ 1847 y DJ 1926 (régimen general 14 A)**

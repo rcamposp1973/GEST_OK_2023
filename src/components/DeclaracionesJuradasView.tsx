@@ -14,6 +14,7 @@ import { Dj1835Motor } from './DdjjArriendos';
 import { Dj1948Motor } from './DdjjRetiros';
 import { Dj1909Motor } from './DdjjRechazados';
 import { Dj1947Motor } from './DdjjTransparente';
+import { Dj1946Motor } from './DdjjExterior';
 import { Dj1847Motor, Dj1926Motor } from './DdjjBalance';
 import { Dj1943Motor } from './DdjjPresunta';
 import { DdjjResumen } from './DdjjResumen';
@@ -45,7 +46,7 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
   // Desde el AT 2027 se usa el motor nuevo; los años anteriores quedan con el cálculo que ya tenían
   const conMotor = !!VERSIONES[selectedYear + 1];
   const factoresConfirmados = fact.oficial || fact.guardados;
-  const [activeDjTab, setActiveDjTab] = useState<'RESUMEN' | 'DJ_1887' | 'DJ_1879' | 'DJ_1835' | 'DJ_1948' | 'DJ_1909' | 'DJ_1947' | 'DJ_1943' | 'DJ_1847' | 'DJ_1926' | 'CUADRATURA'>('RESUMEN');
+  const [activeDjTab, setActiveDjTab] = useState<'RESUMEN' | 'DJ_1887' | 'DJ_1879' | 'DJ_1835' | 'DJ_1948' | 'DJ_1909' | 'DJ_1947' | 'DJ_1943' | 'DJ_1847' | 'DJ_1926' | 'DJ_1946' | 'CUADRATURA'>('RESUMEN');
   // Solo se muestran las DDJJ del régimen de la empresa
   const regimenDe = (x?: string): RegimenDj | null => { const r = regimenRes19(x); return r === 'SIN_DEFINIR' ? null : r; };
   const [regimen, setRegimen] = useState<RegimenDj | null>(() => regimenDe(company.regimenTributario));
@@ -215,6 +216,16 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
           <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
           <span>DJ 1926 - Base imponible</span>
         </button>}
+
+        {conMotor && regimen && <button
+          onClick={() => setActiveDjTab('DJ_1946')}
+          className={`pb-3 px-4 text-xs font-bold border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
+            activeDjTab === 'DJ_1946' ? 'border-emerald-600 text-emerald-950 font-extrabold' : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+          <span>DJ 1946 - Pagos al exterior</span>
+        </button>}
       </div>
 
       {/* ========================================================================= */}
@@ -255,6 +266,7 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
       )}
       {/* ========================================================================= */}
       {activeDjTab === 'DJ_1847' && ve1847 && <Dj1847Motor company={company} anio={selectedYear} vouchers={vouchers} accounts={accounts} />}
+      {activeDjTab === 'DJ_1946' && conMotor && <Dj1946Motor company={company} anio={selectedYear} vouchers={vouchers} accounts={accounts} />}
       {activeDjTab === 'DJ_1926' && ve1847 && <Dj1926Motor company={company} anio={selectedYear} vouchers={vouchers} accounts={accounts} />}
 
       {/* MODAL OFICIAL DE EMISIÓN DE CERTIFICADOS SII */}

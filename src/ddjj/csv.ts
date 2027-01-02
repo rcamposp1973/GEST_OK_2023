@@ -5,7 +5,7 @@
  *  - Celdas en blanco con cero, excepto los meses del año.
  *  - Formato múltiple: primero el tipo de sección y todas las columnas; las de otras secciones quedan vacías.
  * El manual publicado todavía es el del año anterior. Solo se habilitan las DJ cuyas columnas coinciden, campo a campo y largo a largo,
- * con el formato de registro AT 2027: 1835, 1847, 1909, 1926, 1947 y 1948. La 1887 y la 1879 cambiaron (ya no llevan el préstamo del 3 %) y esperan el manual 2027.
+ * con el formato de registro AT 2027: 1835, 1847, 1909, 1926, 1946, 1947 y 1948. La 1887 y la 1879 cambiaron (ya no llevan el préstamo del 3 %) y esperan el manual 2027.
  * La 1943 también espera: el manual pide secciones B y C que el formato 2027 ya no tiene.
  */
 import type { Fila1835, Resultado1835 } from './dj1835';
@@ -14,11 +14,12 @@ import { COL_1909, type Resultado1909 } from './dj1909';
 import { COL_1947, type Resultado1947 } from './dj1947';
 import type { Resultado1847 } from './dj1847';
 import type { Resultado1926 } from './dj1926';
+import { valores1946, type Resultado1946 } from './dj1946';
 import { normalizarRut } from './comun';
 import { limpio } from './archivo';
 import type { TipoDj } from './versiones';
 
-const CSV_HABILITADO: Record<number, TipoDj[]> = { 2027: ['1835', '1847', '1909', '1926', '1947', '1948'] };
+const CSV_HABILITADO: Record<number, TipoDj[]> = { 2027: ['1835', '1847', '1909', '1926', '1946', '1947', '1948'] };
 export const csvHabilitado = (at: number, dj: TipoDj): boolean => !!CSV_HABILITADO[at]?.includes(dj);
 type Celda = string | number;
 const rut = (x?: string): Celda[] => { const r = normalizarRut(x || ''); return r ? r.split('-') : [0, 0]; };
@@ -47,3 +48,6 @@ export const csv1847 = (r: Resultado1847) => { const a = r.antecedentes; return 
 export const csv1926 = (r: Resultado1926) => armar('1926', r.at, r.lista, [
   [1, ...r.folios, ...vacias(12)], ...r.filas.map((f): Celda[] => [2, '', '', f.partida || 0, f.cuenta || 0, soloTexto(f.descripcion, 50) || 0, f.monto, f.tipo, ...vacias(7)]),
 ], 15);
+const LARGOS_1946: Record<number, number> = { 14: 150, 15: 40, 18: 180, 19: 30, 21: 60, 24: 150, 25: 40, 26: 15, 31: 180, 32: 30, 36: 150, 37: 40, 38: 15 };
+/** 39 columnas; los decimales llevan punto. */
+export const csv1946 = (r: Resultado1946) => armar('1946', r.at, r.lista, r.filas.map(f => valores1946(f, r).map((x, i): Celda => (x === '' ? 0 : LARGOS_1946[i] ? limpio(String(x)).slice(0, LARGOS_1946[i]).trim() || 0 : x))), 39);

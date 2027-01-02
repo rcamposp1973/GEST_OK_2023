@@ -1382,6 +1382,8 @@ export interface ConfirmacionesDdjj {
   /** DJ 1909: cuentas de gastos rechazados, a quién benefició cada gasto ('NO' = a ningún propietario) y uso de bienes */
   cuentasRechazados?: string[]; cuentasSinBeneficiario?: string[]; beneficiarioPorMovimiento?: Record<string, string>; sinMasBeneficios?: boolean; sinBeneficios1909?: boolean;
   usos1909?: { rut: string; clase: 'AUTO' | 'RAIZ' | 'OTRO' | 'GARANTIA'; detalle?: string; valor?: number; depreciacion?: number; meses?: number; pagado?: number }[];
+  /** DJ 1946: beneficiarios en el exterior, pagos del año y cuentas donde se contabilizan */
+  cuentasExterior?: string[]; sinPagosExterior?: boolean; pagadorNatural?: { apellidos?: string; nombre?: string }; beneficiarios1946?: import('./ddjj').Beneficiario1946[]; pagos1946?: import('./ddjj').Pago1946[];
   /** DJ 1847 y 1926: códigos del SII confirmados por cuenta y por ajuste, valores tributarios y antecedentes */
   clasif1847?: Record<string, { c: string; p?: number }>; vt1847?: Record<string, number>; vtRevisados?: boolean; extras1847?: { nombre: string; clasif?: string; vt?: number }[];
   ante1847?: { actividad?: number; entidad?: 'CMF' | 'OTRA' | 'NO APLICA'; anioIfrs?: number; folioInicio?: number; folioFinal?: number; ajustesRli?: boolean };

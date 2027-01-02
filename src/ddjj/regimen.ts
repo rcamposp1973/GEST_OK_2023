@@ -12,7 +12,7 @@ const TODAS: Def[] = [
   { dj: '1943', nombre: 'Renta presunta o contabilidad simplificada', cuando: 'Si es sociedad, EIRL, comunidad o cooperativa. No la presentan personas naturales ni empresarios individuales', vence: '29/03/2027', lista: true, regimenes: ['PRESUNTA'] },
   { dj: '1847', nombre: 'Balance de 8 columnas', cuando: 'Siempre', vence: '30/06/2027', lista: true, regimenes: ['14A'] },
   { dj: '1926', nombre: 'Base imponible (RLI) y datos del balance', cuando: 'Siempre', vence: '30/06/2027', lista: true, regimenes: ['14A'] },
-  { dj: '1946', nombre: 'Operaciones en Chile con no residentes', cuando: 'Si pagó o remesó rentas a personas sin residencia en Chile', vence: '30/06/2027', lista: false },
+  { dj: '1946', nombre: 'Operaciones en Chile con no residentes', cuando: 'Si pagó o remesó rentas a personas sin residencia en Chile', vence: '30/06/2027', lista: true },
 ];
 /** DDJJ de una empresa del AT 2027. Las que dependen de un hecho del año se muestran con su condición. */
 export const ddjjDelRegimen = (r: RegimenDj): DjAplicable[] => TODAS.filter(d => !d.regimenes || d.regimenes.includes(r)).map(({ regimenes: _, ...d }) => d);

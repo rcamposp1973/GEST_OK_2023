@@ -21,10 +21,13 @@ export { calcular1847, columnas1847, llevaValorTributario, proponerVt } from './
 export type { Cuenta1847, Resultado1847 } from './dj1847';
 export { calcular1926, columnas1926 } from './dj1926';
 export type { Ajuste1926, Datos1926, Resultado1926 } from './dj1926';
-export { csv1835, csv1847, csv1926, csv1909, csv1947, csv1948, csvHabilitado } from './csv';
+export { MONEDAS_1946, PAISES_1946 } from './anexo1946';
+export { calcular1946, CODIGOS_F50, esAfecta, OPERACIONES_1946, RELACIONES, TIPOS_JURIDICOS, TIPOS_RENTA_1946, valores1946 } from './dj1946';
+export type { Beneficiario1946, Pago1946, Resultado1946 } from './dj1946';
+export { csv1835, csv1847, csv1926, csv1946, csv1909, csv1947, csv1948, csvHabilitado } from './csv';
 export { aplicaDj, ddjjDelRegimen } from './regimen';
 export type { RegimenDj } from './regimen';
 export { COMUNAS } from './comunas';
-export { archivo1835, archivo1948, archivo1847, archivo1909, archivo1926, archivo1943, archivo1947, archivo1879, archivo1887, faltaDelDeclarante, REGISTROS } from './archivo';
+export { archivo1835, archivo1948, archivo1847, archivo1909, archivo1926, archivo1946, archivo1943, archivo1947, archivo1879, archivo1887, faltaDelDeclarante, REGISTROS } from './archivo';
 export type { Certificacion, OpcionesArchivo } from './archivo';
 export { rutValido, normalizarRut } from './comun';

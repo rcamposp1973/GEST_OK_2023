@@ -16,6 +16,7 @@ import type { Resultado1879 } from './dj1879';
 import type { Resultado1835 } from './dj1835';
 import { COL_1909, type Resultado1909 } from './dj1909';
 import type { Resultado1847 } from './dj1847';
+import { valores1946, type Resultado1946 } from './dj1946';
 import type { Resultado1926 } from './dj1926';
 import { COL_1943, TOTAL_1943, type Resultado1943 } from './dj1943';
 import { COL_1947, type Resultado1947 } from './dj1947';
@@ -42,6 +43,9 @@ const cuerpo: Campo[] = [['tipo', 'N', 1], ['form', 'N', 4], ['pres', 'C', 1], [
 const resumen: Campo[] = [['tipo', 'N', 1], ['orden', 'N', 1], ['form', 'N', 4], ['pres', 'C', 1], ['folio', 'N', 7], ...rut('rut')];
 const pie: Campo[] = [['cero', 'N', 2], ['b', 'C', 3], ['cero', 'N', 4], ...rut('rep')];
 
+/** DJ 1946: tipo y largo de sus 39 campos, en el orden de valores1946. */
+const CAMPOS_1946: Campo[] = ([['N', 2], ['N', 2], ['N', 15], ['N', 5], ['N', 15], ['N', 15], ['N', 15], ['N', 15], ['N', 3], ['N', 15], ['N', 8], ['C', 3], ['N', 6], ['N', 1], ['C', 150], ['C', 40], ['N', 8], ['C', 1], ['C', 180], ['C', 30], ['N', 2], ['C', 60],
+  ['N', 1], ['C', 2], ['C', 150], ['C', 40], ['C', 15], ['N', 8], ['C', 1], ['N', 8], ['N', 1], ['C', 180], ['C', 30], ['C', 2], ['N', 1], ['C', 2], ['C', 150], ['C', 40], ['C', 15]] as ['N' | 'C', number][]).map(([t, l], i): Campo => [`V${i}`, t, l]);
 // Claves con R adelante: un objeto de JavaScript reordena las claves que son números enteros.
 export const REGISTROS: Record<TipoDj, { largo: number; tipos: Record<string, Campo[]> }> = {
   '1879': { largo: 204, tipos: {
@@ -80,6 +84,12 @@ export const REGISTROS: Record<TipoDj, { largo: number; tipos: Record<string, Ca
     'R1.1': [['tipo', 'N', 1], ['orden', 'N', 1], ['at00', 'N', 6], ['form', 'N', 4], ['pres', 'C', 1], ['folio', 'N', 7], ...folioAnterior, ...rut('rut'), ['razon', 'C', 30], ['direccion', 'C', 35], ['comuna', 'C', 15], ['correo', 'C', 30], ...fax, ...fono, ['empresa', 'C', 2], ['cliente', 'N', 4], ...caja, ['b', 'C', 65]],
     'R2': [...cuerpo.slice(0, -2), ['seccion', 'N', 1], ['C23', 'N', 10], ['C24', 'N', 10], ['partida', 'N', 4], ['C3', 'C', 15], ['C4', 'C', 50], ['C5', 'S', 15], ['C6', 'N', 1], ['C8', 'C', 15], ['C9', 'C', 15], ['C10', 'C', 50], ...['C11', 'C12', 'C13', 'C14'].map((c): Campo => [c, 'N', 15])],
     'R3.1': [...resumen, ['C27', 'S', 18], ['C16', 'N', 18], ['C17', 'N', 18], ['C25', 'N', 18], ['C28', 'S', 18], ...['C19', 'C20', 'C21', 'C22'].map((c): Campo => [c, 'N', 18]), ['C15', 'N', 10], ...pie, ['b', 'C', 56]],
+  } },
+  '1946': { largo: 1260, tipos: {
+    'R0': control(10, 1260),
+    'R1.1': [['tipo', 'N', 1], ['orden', 'N', 1], ['at00', 'N', 6], ['form', 'N', 4], ['pres', 'C', 1], ['folio', 'N', 7], ...folioAnterior, ...rut('rut'), ['razon', 'C', 30], ['direccion', 'C', 35], ['comuna', 'C', 15], ['correo', 'C', 30], ...fax, ...fono, ['empresa', 'C', 2], ['cliente', 'N', 4], ...caja, ['b', 'C', 1056]],
+    'R2': [...cuerpo.slice(0, -2), ...CAMPOS_1946],
+    'R3.1': [...resumen, ...['C46', 'C47', 'C48', 'C49'].map((c): Campo => [c, 'N', 20]), ['C50', 'N', 10], ...pie, ['b', 'C', 1129]],
   } },
   '1947': { largo: 271, tipos: {
     'R0': control(10, 271),
@@ -207,6 +217,12 @@ export function archivo1926(r: Resultado1926, d: Declarante, o: OpcionesArchivo)
     { ...c, seccion: 1, C23: r.folios[0], C24: r.folios[1], partida: 0, C3: '', C4: '', C5: 0, C6: 0 },
     ...r.filas.map(f => ({ ...c, seccion: 2, C23: 0, C24: 0, partida: f.partida, C3: f.cuenta, C4: limpio(f.descripcion), C5: f.monto, C6: f.tipo })),
   ], { C27: r.financiero, C16: r.agregados, C17: r.deducciones, C25: r.ahorro, C28: r.rli, C19: 0, C20: 0, C21: 0, C22: 0, C15: r.filas.length });
+}
+export function archivo1946(r: Resultado1946, d: Declarante, o: OpcionesArchivo) {
+  if (!r.lista) throw new Error('La declaración todavía tiene errores o datos pendientes.');
+  const t = r.totales;
+  return armar('1946', r.at, d, o, r.filas.map(f => Object.fromEntries(valores1946(f, r).map((x, i): [string, string | number] => [`V${i}`, CAMPOS_1946[i][1] === 'C' ? limpio(String(x)) : i === 3 || i === 12 ? Math.round(Number(x || 0) * 100) : Number(x || 0)]))),
+    { C46: t.bruta, C47: t.impuesto, C48: t.creditos, C49: t.liquida, C50: r.filas.length });
 }
 export function archivo1909(r: Resultado1909, d: Declarante, o: OpcionesArchivo) {
   if (!r.lista) throw new Error('La declaración todavía tiene errores o datos pendientes.');

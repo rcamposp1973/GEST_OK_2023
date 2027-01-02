@@ -5,18 +5,20 @@
  *  - Celdas en blanco con cero, excepto los meses del año.
  *  - Formato múltiple: primero el tipo de sección y todas las columnas; las de otras secciones quedan vacías.
  * El manual publicado todavía es el del año anterior. Solo se habilitan las DJ cuyas columnas coinciden, campo a campo y largo a largo,
- * con el formato de registro AT 2027: 1835, 1909, 1947 y 1948. La 1887 y la 1879 cambiaron (ya no llevan el préstamo del 3 %) y esperan el manual 2027.
+ * con el formato de registro AT 2027: 1835, 1847, 1909, 1926, 1947 y 1948. La 1887 y la 1879 cambiaron (ya no llevan el préstamo del 3 %) y esperan el manual 2027.
  * La 1943 también espera: el manual pide secciones B y C que el formato 2027 ya no tiene.
  */
 import type { Fila1835, Resultado1835 } from './dj1835';
 import type { Fila1948, Resultado1948 } from './dj1948';
 import { COL_1909, type Resultado1909 } from './dj1909';
 import { COL_1947, type Resultado1947 } from './dj1947';
+import type { Resultado1847 } from './dj1847';
+import type { Resultado1926 } from './dj1926';
 import { normalizarRut } from './comun';
 import { limpio } from './archivo';
 import type { TipoDj } from './versiones';
 
-const CSV_HABILITADO: Record<number, TipoDj[]> = { 2027: ['1835', '1909', '1947', '1948'] };
+const CSV_HABILITADO: Record<number, TipoDj[]> = { 2027: ['1835', '1847', '1909', '1926', '1947', '1948'] };
 export const csvHabilitado = (at: number, dj: TipoDj): boolean => !!CSV_HABILITADO[at]?.includes(dj);
 type Celda = string | number;
 const rut = (x?: string): Celda[] => { const r = normalizarRut(x || ''); return r ? r.split('-') : [0, 0]; };
@@ -34,3 +36,14 @@ export const csv1948 = (r: Resultado1948) => armar('1948', r.at, r.lista, r.fila
 /** El manual pone primero el RUT del beneficiario y después el del fondo de inversión, que una empresa no usa. */
 export const csv1909 = (r: Resultado1909) => armar('1909', r.at, r.lista, r.filas.map(f => [...rut(f.rut), 0, 0, f.tipo, ...COL_1909.map(c => f.v[c]), 0, f.certificado]), 12);
 export const csv1947 = (r: Resultado1947) => armar('1947', r.at, r.lista, r.filas.map(f => [...rut(f.rut), ...COL_1947.map(c => f.v[c]), f.certificado]), 14);
+const vacias = (n: number): Celda[] => new Array(n).fill('');
+const soloTexto = (x: string, largo: number) => limpio(x).replace(/[^A-Z0-9 ]/g, ' ').replace(/ +/g, ' ').trim().slice(0, largo).trim();
+/** Correlativo, tipo de sección, 6 columnas de antecedentes y 13 de cuentas. El manual no dice cómo escribir un negativo: se usa el signo "-". */
+export const csv1847 = (r: Resultado1847) => { const a = r.antecedentes; return armar('1847', r.at, r.lista, [
+  [1, 1, a.actividad!, a.entidad!, a.anioIfrs || 0, a.folioInicio!, a.folioFinal!, a.ajustesRli ? 1 : 2, ...vacias(13)],
+  ...r.filas.map((f, i): Celda[] => [i + 2, 2, ...vacias(6), f.codigo, f.clasif, soloTexto(f.nombre, 100), ...f.v, f.concepto, f.vt]),
+], 21); };
+/** Tipo de sección, 2 folios, 5 columnas de ajustes y 7 de patrimonio (no se informan). */
+export const csv1926 = (r: Resultado1926) => armar('1926', r.at, r.lista, [
+  [1, ...r.folios, ...vacias(12)], ...r.filas.map((f): Celda[] => [2, '', '', f.partida || 0, f.cuenta || 0, soloTexto(f.descripcion, 50) || 0, f.monto, f.tipo, ...vacias(7)]),
+], 15);

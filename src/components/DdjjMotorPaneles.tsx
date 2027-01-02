@@ -15,7 +15,7 @@ const fecha = (f: string) => f.split('-').reverse().join('/');
 type Cambiar = (f: (c: ConfirmacionesDdjj) => ConfirmacionesDdjj) => void;
 
 /** Un año nuevo parte con la configuración del anterior (cuentas, socios), nunca con sus respuestas ni montos. */
-const configuracionHeredada = (a?: ConfirmacionesDdjj): ConfirmacionesDdjj => (a ? { cuentasRetiros: a.cuentasRetiros, cuentasRechazados: a.cuentasRechazados, cuentasSinBeneficiario: a.cuentasSinBeneficiario, porAcciones: a.porAcciones, rutElaborador: a.rutElaborador, tipoDeclarante1835: a.tipoDeclarante1835, propietarios: a.propietarios?.map(({ acciones: _, ...p }) => p) } : {});
+const configuracionHeredada = (a?: ConfirmacionesDdjj): ConfirmacionesDdjj => (a ? { cuentasRetiros: a.cuentasRetiros, cuentasRechazados: a.cuentasRechazados, clasif1847: a.clasif1847, ajustes1926: a.ajustes1926, ante1847: a.ante1847 ? { actividad: a.ante1847.actividad, entidad: a.ante1847.entidad, anioIfrs: a.ante1847.anioIfrs } : undefined, cuentasSinBeneficiario: a.cuentasSinBeneficiario, porAcciones: a.porAcciones, rutElaborador: a.rutElaborador, tipoDeclarante1835: a.tipoDeclarante1835, propietarios: a.propietarios?.map(({ acciones: _, ...p }) => p) } : {});
 
 /** Respuestas del contador de un año: se editan en pantalla y se guardan con el botón. */
 export function useConfirmaciones(company: Company, anio: number) {
@@ -130,7 +130,7 @@ export const Totales = ({ titulo, items }: { titulo: string; items: [string, str
   <div className="bg-white border border-slate-200 rounded-xl p-3">
     <p className="font-semibold text-slate-900 text-xs mb-2">{titulo}</p>
     <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-1 text-xs">
-      {items.map(([c, t, v]) => <div key={c} className="flex justify-between gap-2"><dt className="text-slate-600">{c} {t}</dt><dd className="font-semibold tabular-nums">{pesos(v)}</dd></div>)}
+      {items.map(([c, t, v]) => <div key={`${c}${t}`} className="flex justify-between gap-2"><dt className="text-slate-600">{c} {t}</dt><dd className="font-semibold tabular-nums">{pesos(v)}</dd></div>)}
     </dl>
   </div>
 );

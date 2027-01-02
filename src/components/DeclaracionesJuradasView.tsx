@@ -14,6 +14,7 @@ import { Dj1835Motor } from './DdjjArriendos';
 import { Dj1948Motor } from './DdjjRetiros';
 import { Dj1909Motor } from './DdjjRechazados';
 import { Dj1947Motor } from './DdjjTransparente';
+import { Dj1847Motor, Dj1926Motor } from './DdjjBalance';
 import { Dj1943Motor } from './DdjjPresunta';
 import { DdjjResumen } from './DdjjResumen';
 import { aplicaDj, VERSIONES, type RegimenDj } from '../ddjj';
@@ -44,7 +45,7 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
   // Desde el AT 2027 se usa el motor nuevo; los años anteriores quedan con el cálculo que ya tenían
   const conMotor = !!VERSIONES[selectedYear + 1];
   const factoresConfirmados = fact.oficial || fact.guardados;
-  const [activeDjTab, setActiveDjTab] = useState<'RESUMEN' | 'DJ_1887' | 'DJ_1879' | 'DJ_1835' | 'DJ_1948' | 'DJ_1909' | 'DJ_1947' | 'DJ_1943' | 'DJ_1847' | 'CUADRATURA'>('RESUMEN');
+  const [activeDjTab, setActiveDjTab] = useState<'RESUMEN' | 'DJ_1887' | 'DJ_1879' | 'DJ_1835' | 'DJ_1948' | 'DJ_1909' | 'DJ_1947' | 'DJ_1943' | 'DJ_1847' | 'DJ_1926' | 'CUADRATURA'>('RESUMEN');
   // Solo se muestran las DDJJ del régimen de la empresa
   const regimenDe = (x?: string): RegimenDj | null => { const r = regimenRes19(x); return r === 'SIN_DEFINIR' ? null : r; };
   const [regimen, setRegimen] = useState<RegimenDj | null>(() => regimenDe(company.regimenTributario));
@@ -52,8 +53,8 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
   const de1948 = conMotor && (regimen === '14A' || regimen === '14D3') ? regimen : null;
   const ve1947 = conMotor && regimen === '14D8';
   const ve1943 = conMotor && regimen === 'PRESUNTA';
-  const ve1847 = aplicaDj('1847', regimen);
-  useEffect(() => { if (((activeDjTab === 'DJ_1948' || activeDjTab === 'DJ_1909') && !de1948) || (activeDjTab === 'DJ_1947' && !ve1947) || (activeDjTab === 'DJ_1943' && !ve1943) || (activeDjTab === 'DJ_1847' && !ve1847)) setActiveDjTab('RESUMEN'); }, [activeDjTab, de1948, ve1947, ve1943, ve1847]);
+  const ve1847 = conMotor && aplicaDj('1847', regimen);
+  useEffect(() => { if (((activeDjTab === 'DJ_1948' || activeDjTab === 'DJ_1909') && !de1948) || (activeDjTab === 'DJ_1947' && !ve1947) || (activeDjTab === 'DJ_1943' && !ve1943) || ((activeDjTab === 'DJ_1847' || activeDjTab === 'DJ_1926') && !ve1847)) setActiveDjTab('RESUMEN'); }, [activeDjTab, de1948, ve1947, ve1943, ve1847]);
 
   // Modal de Certificados Oficiales SII
   const [showCertModal, setShowCertModal] = useState<boolean>(false);
@@ -202,7 +203,17 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
           }`}
         >
           <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-          <span>DJ 1847 - Balance 8 Columnas e Inventario</span>
+          <span>DJ 1847 - Balance 8 columnas</span>
+        </button>}
+
+        {ve1847 && <button
+          onClick={() => setActiveDjTab('DJ_1926')}
+          className={`pb-3 px-4 text-xs font-bold border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
+            activeDjTab === 'DJ_1926' ? 'border-emerald-600 text-emerald-950 font-extrabold' : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+          <span>DJ 1926 - Base imponible</span>
         </button>}
       </div>
 
@@ -243,37 +254,8 @@ export const DeclaracionesJuradasView: React.FC<DeclaracionesJuradasViewProps> =
         <Dj1879Panel company={company} anio={selectedYear} rcv={rcvDocuments} factores={fact.factores} />
       )}
       {/* ========================================================================= */}
-      {/* CONTENIDO TAB DJ 1847 (BALANCE 8 COLUMNAS E INVENTARIO) */}
-      {/* ========================================================================= */}
-      {activeDjTab === 'DJ_1847' && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-xs">
-          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border-b border-slate-100 pb-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-bold text-sm text-slate-900">
-                  DJ 1847 - Balance de 8 Columnas e Inventario para la Renta
-                </h3>
-                <span className="text-[10px] bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded font-bold border border-emerald-200">
-                  Art. 14 LIR
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Declaración Anual del Balance Tributario consolidado al 31 de Diciembre del ejercicio {selectedYear}
-              </p>
-            </div>
-          </div>
-
-          <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              <span>Balance General Consolidado para Declaración Jurada 1847</span>
-            </div>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              La Declaración Jurada N° 1847 se nutre automáticamente del <strong>Balance de 8 Columnas</strong> generado por el motor de centralización contable. Todas las cuentas de activo, pasivo, patrimonio, resultado y activo fijo se encuentran calculadas para su reporte anual ante el SII.
-            </p>
-          </div>
-        </div>
-      )}
+      {activeDjTab === 'DJ_1847' && ve1847 && <Dj1847Motor company={company} anio={selectedYear} vouchers={vouchers} accounts={accounts} />}
+      {activeDjTab === 'DJ_1926' && ve1847 && <Dj1926Motor company={company} anio={selectedYear} vouchers={vouchers} accounts={accounts} />}
 
       {/* MODAL OFICIAL DE EMISIÓN DE CERTIFICADOS SII */}
       <CertificadosOficialesSiiModal

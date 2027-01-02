@@ -559,6 +559,17 @@ Agentes: preguntas escritas y agente Coordinador (sin IA todavía):
 
 ---
 
+## 1.107.0 — 01/01/2027
+
+**DJ 1847 y DJ 1926 (régimen general 14 A)**
+
+- DJ 1847: toma el Balance de 8 Columnas, propone el código del SII y el concepto de resultado de cada cuenta, y el contador los confirma una vez. Propone los valores tributarios y los compara con el capital propio de Gest_Rta.
+- DJ 1926: toma los ajustes guardados en Gest_Rta, propone sus códigos y comprueba que la renta líquida cuadre con el balance y con lo guardado.
+- Ambas entregan el CSV para el Importador de Datos del SII.
+- Gest_Rta guarda el detalle de la renta líquida. Las rentas guardadas antes de esta versión se deben abrir y guardar otra vez.
+
+---
+
 ## 1.106.0 — 01/01/2027
 
 **DJ 1943 y tasas de la reforma tributaria (Leyes 21.850 y 21.866)**

@@ -1382,6 +1382,10 @@ export interface ConfirmacionesDdjj {
   /** DJ 1909: cuentas de gastos rechazados, a quién benefició cada gasto ('NO' = a ningún propietario) y uso de bienes */
   cuentasRechazados?: string[]; cuentasSinBeneficiario?: string[]; beneficiarioPorMovimiento?: Record<string, string>; sinMasBeneficios?: boolean; sinBeneficios1909?: boolean;
   usos1909?: { rut: string; clase: 'AUTO' | 'RAIZ' | 'OTRO' | 'GARANTIA'; detalle?: string; valor?: number; depreciacion?: number; meses?: number; pagado?: number }[];
+  /** DJ 1847 y 1926: códigos del SII confirmados por cuenta y por ajuste, valores tributarios y antecedentes */
+  clasif1847?: Record<string, { c: string; p?: number }>; vt1847?: Record<string, number>; vtRevisados?: boolean; extras1847?: { nombre: string; clasif?: string; vt?: number }[];
+  ante1847?: { actividad?: number; entidad?: 'CMF' | 'OTRA' | 'NO APLICA'; anioIfrs?: number; folioInicio?: number; folioFinal?: number; ajustesRli?: boolean };
+  ajustes1926?: Record<string, { p: number; c: string }>; folios1926?: { folioInicio?: number; folioFinal?: number }; sinAjustesPatrimonio?: boolean;
   /** DJ 1943: renta presunta y contabilidad simplificada; retiros por RUT si la contabilidad no está en el sistema */
   datos1943?: { presunta?: boolean; simplificada?: boolean; actividades?: { clase: 'AGRICOLA' | 'PASAJEROS' | 'CARGA' | 'MINERA'; detalle?: string; valor?: number }[]; totales?: { C15?: number; C19?: number; C20?: number; C21?: number; C32?: number; C33?: number } };
   retirosManuales?: Record<string, number>;

@@ -17,7 +17,7 @@ import { documentoRegistros, documentosRenta, documentosTransparente } from '../
 import { ChevronDown, ChevronRight, Download, Printer, Lock, Save, Unlock, AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import { db, auth } from '../lib/firebase';
 import type { ChartOfAccount, Company, PayrollSlip, RCVAccountingParams, RCVDocument, Voucher } from '../types';
-import { datosContablesDelAnio, movimientoCuentaDelAnio, sugerirCuentaPpm } from '../utils/rentaAnual';
+import { datosContablesDelAnio, esquemaAnexo2, movimientoCuentaDelAnio, sugerirCuentaPpm } from '../utils/rentaAnual';
 import { pendientesAlCorte } from '../utils/gestRta/pendientes';
 import {
   asignarPropietarios, calcularCptSimplificado, CptSimplificado, Propietario, propuestaTransparente,
@@ -173,11 +173,14 @@ export const GestRtaView: React.FC<Props> = ({ studyId, company, accounts, vouch
   const guardar = async (h: HojaGestRta, accion: string) => {
     setGuardando(true);
     try {
+      // Detalle de la RLI, tal como se determinó: lo usa la DJ 1926
+      const rli = general && rentaRes ? esquemaAnexo2(datosContablesDelAnio(vouchers as any, accounts, anio), rentaRes.hoja, anio) : null;
+      const determinacionRli = rli && rentaRes ? { resultado: rli.resultadoBalance, voluntario: rli.rebajaVoluntario, rli: rli.rliOPerdida, ajustes: rentaRes.hoja.ajustes.map(a => ({ concepto: a.concepto || '', tipo: a.tipo, monto: Math.round(Number(a.monto) || 0) })).filter(a => a.monto) } : null;
       const conHistorial = registrar(accion, h);
       await setDoc(refAnio, {
         hoja: { ...conHistorial, cpt: (h.cptInicialManual || cptInicialAuto === null) ? h.cpt : { ...h.cpt, cptInicial: cptInicialAuto } }, anioComercial: anio, regimen: h.regimen,
         resumen: general && rentaRes
-          ? { baseImponible: rentaRes.res.rli - rentaRes.res.perdidaTributaria, rli: rentaRes.res.rli, idpc: rentaRes.res.idpc, cptFinal: rentaRes.res.cpt, registrosFinales: registrosRes?.finales || null, registrosMov: movRegistros }
+          ? { baseImponible: rentaRes.res.rli - rentaRes.res.perdidaTributaria, rli: rentaRes.res.rli, idpc: rentaRes.res.idpc, cptFinal: rentaRes.res.cpt, registrosFinales: registrosRes?.finales || null, registrosMov: movRegistros, determinacionRli }
           : { baseImponible: res.baseImponible, totalIngresos: res.totalIngresos, totalEgresos: res.totalEgresos, cptFinal: cpt.final, ppm: ppmActualizado, ppmHistorico: ppm, ppmCm },
         actualizadoPor: auth.currentUser?.email || '', actualizadoEn: new Date().toISOString(),
       });
